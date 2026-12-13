@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { makeTextures, ROAD, TEX } from './textures.js';
 import { ORDER, BIOMES, lightingAt, biomeAt } from './biomes.js';
-import { Road, SEA_Y } from './road.js';
+import { Road, SEA_Y, WIND } from './road.js';
 import { buildCar, buildModelCar, loadModels, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
@@ -66,6 +66,7 @@ function applyGfx() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, ultra ? 2 : 1.5));
   sun.shadow.mapSize.set(ultra ? 4096 : 2048, ultra ? 4096 : 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   $('gfx-t').textContent = ultra ? 'Максимум' : 'Высокая';
+  if (road) road.lodNear = ultra ? 230 : 150;
   resize();
 }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
@@ -338,7 +339,7 @@ function lighting(dt, t) {
   scene.fog.color.setHex(L.fogColor); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
   renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom + lighting.tun * 0.25;
   // ночь: окна, фонари, звёзды, фары
-  const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22);
+  const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22);
   M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
   sky.position.copy(camera.position);
   const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
@@ -510,7 +511,7 @@ function frame() {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER);
   traffic = new Traffic(scene, road);
-  await loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb']]);
+  await loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb']]);
   car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);
   skids = new Skids(scene); smoke = new Smoke(scene);
   // свечение стоп-сигналов (ореол вокруг фонарей)
@@ -534,5 +535,5 @@ function frame() {
   $('load').textContent = 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · мышью/пальцем — обзор · P — пауза';
   showBest();
   frame();
-  window.__sm = { skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; } };
+  window.__sm = { skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
 })();
