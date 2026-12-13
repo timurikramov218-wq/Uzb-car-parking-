@@ -16,7 +16,7 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .screen { position: fixed; inset: 0; z-index: 20; padding: max(28px, env(safe-area-inset-top)) max(32px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(32px, env(safe-area-inset-left)); }
 
 /* ---------- меню ---------- */
-.menu { display: grid; grid-template-rows: auto 1fr auto; gap: 20px; background: linear-gradient(180deg, rgba(6,7,10,0.75) 0, rgba(6,7,10,0) 30%, rgba(6,7,10,0) 45%, rgba(6,7,10,0.85) 100%); }
+.menu { touch-action: none; display: grid; grid-template-rows: auto 1fr auto; gap: 20px; background: linear-gradient(180deg, rgba(6,7,10,0.75) 0, rgba(6,7,10,0) 30%, rgba(6,7,10,0) 45%, rgba(6,7,10,0.85) 100%); }
 .m-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
 .logo { display: flex; align-items: baseline; gap: 12px; font-family: var(--display); font-style: italic; text-transform: uppercase; line-height: 0.9; letter-spacing: -0.01em; }
 .logo span { font-weight: 700; font-size: clamp(36px, 6vw, 64px); }
@@ -66,6 +66,13 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .tl { top: max(16px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); display: flex; gap: 10px; }
 .rb { width: 44px; height: 44px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); display: grid; place-items: center; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .rb svg { width: 19px; height: 19px; }
+.pill { height: 44px; padding: 0 14px 0 10px; border-radius: 22px; background: var(--panel); border: 1px solid var(--line); display: flex; align-items: center; gap: 8px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.pill svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; flex: none; }
+.pill span { display: grid; line-height: 1.05; }
+.pill small { font: 700 9px var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.pill b { font: italic 900 15px var(--display); text-transform: uppercase; letter-spacing: 0.02em; }
+.pill:active, .pill.flash { border-color: var(--acc); }
+#btn-lights.on svg { stroke: #ffe9a8; filter: drop-shadow(0 0 4px #ffd36a); }
 #btn-pause svg { fill: currentColor; stroke: none; width: 14px; height: 14px; }
 .total { top: max(16px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: baseline; gap: 10px; padding: 6px 16px; background: var(--panel); border-radius: 3px; }
 .total small { font: 800 11px var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }

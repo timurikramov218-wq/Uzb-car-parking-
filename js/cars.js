@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TEX } from './textures.js';
 
 // Машины потока: процедурные кузова с вырезанными колёсными арками, остеклением со стойками,
 // фарами и фонарями, бамперами, номерами, ручками, зеркалами и колёсами с дисками.
@@ -151,7 +152,7 @@ export function buildCar(type, color) {
   if (T.truck) {
     buildTruck(T, add, P, brake);
     for (const z of [L / 2 - 1.55, -L / 2 + 1.35, -L / 2 + 2.65]) for (const sx of [-1, 1]) {
-      const w = wheel(T.R, 0.42, sx, 2, MAT.rimS); w.position.set(sx * (W / 2 - 0.3), T.R, z); g.add(w); wheels.push({ m: w, front: z > 0 });
+      const w = wheel(T.R, 0.42, sx, 2, MAT.rimS); w.position.set(sx * (W / 2 - 0.3), T.R, z); g.add(w); wheels.push({ m: w, spin: w, front: z > 0 });
     }
     finish(body, parts, [P, MAT.trailer]);
     g.userData = { len: L, wid: W, wheels, brake, body, R: T.R };
@@ -251,7 +252,7 @@ export function buildCar(type, color) {
   if (T.rails) for (const sx of [-1, 1]) add(MAT.trim, box(0.04, 0.05, (cab[iTop1].x - cab[iTop0].x) + 0.3, sx * (Wc / 2 - 0.12), maxY + 0.09, (cab[iTop0].x + cab[iTop1].x) / 2));
   // колёса
   for (const zc of axles) for (const sx of [-1, 1]) {
-    const w = wheel(R, 0.25, sx, style, rimM); w.position.set(sx * (W / 2 - 0.16), R, zc); g.add(w); wheels.push({ m: w, front: zc > 0 });
+    const w = wheel(R, 0.25, sx, style, rimM); w.position.set(sx * (W / 2 - 0.16), R, zc); g.add(w); wheels.push({ m: w, spin: w, front: zc > 0 });
   }
   finish(body, parts, [P, MAT.glass, roofM]);
   g.userData = { len: L, wid: W, wheels, brake, body, R };
@@ -339,14 +340,41 @@ export function buildModelCar(id, len = 4.55) {
   // где фонари (задняя часть модели) — для свечения стоп-сигналов
   const wheels = []; let R = 0.34;
   sc.traverse(o => { if (/^wheel\d$/.test(o.name)) wheels.push(o); });
+  // в модели передние колёса стоят вывернутыми (~33°): выравниваем их как задние того же борта
+  {
+    const ctr = o => new THREE.Box3().setFromObject(o.children.find(c => /tyre/i.test(c.name)) || o).getCenter(new THREE.Vector3());
+    const side = o => Math.sign(g.worldToLocal(ctr(o)).x), zz = o => g.worldToLocal(ctr(o)).z;
+    for (const f of wheels) {
+      if (zz(f) <= 0) continue;
+      const r = wheels.find(o => o !== f && zz(o) < 0 && side(o) === side(f)); if (!r || r.parent !== f.parent) continue;
+      const before = ctr(f); f.quaternion.copy(r.quaternion); f.updateMatrixWorld(true);
+      const after = ctr(f), d = before.sub(after); f.parent.updateMatrixWorld(true);
+      const lp = f.parent.worldToLocal(f.getWorldPosition(new THREE.Vector3()).add(d)); f.position.copy(lp); f.updateMatrixWorld(true);
+    }
+  }
   const out = [];
   for (const w of wheels) {
-    const wb = new THREE.Box3().setFromObject(w), wc = wb.getCenter(new THREE.Vector3()); R = (wb.max.y - wb.min.y) / 2;
-    const pivot = new THREE.Group(); pivot.rotation.order = 'YXZ'; pivot.position.copy(g.worldToLocal(wc.clone())); g.add(pivot); g.updateMatrixWorld(true);
-    pivot.attach(w);
-    out.push({ m: pivot, front: pivot.position.z > 0 });
+    // центр и радиус — по шине (суппорт смещён и не должен влиять на ось)
+    const tyre = w.children.find(c => /tyre/i.test(c.name)) || w;
+    const wb = new THREE.Box3().setFromObject(tyre), wc = wb.getCenter(new THREE.Vector3()); R = (wb.max.y - wb.min.y) / 2;
+    // поворот руля — внешняя группа, вращение колеса — внутренняя; суппорт держим на поворотной (он не крутится)
+    const steer = new THREE.Group(); steer.position.copy(g.worldToLocal(wc.clone())); g.add(steer);
+    const spin = new THREE.Group(); steer.add(spin); g.updateMatrixWorld(true);
+    const calip = w.children.filter(c => /red/i.test(c.name));
+    spin.attach(w); for (const c of calip) steer.attach(c);
+    out.push({ m: steer, spin, front: steer.position.z > 0, side: Math.sign(steer.position.x) });
   }
-  g.userData = { len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox };
+  const blurMat = wheelBlur(out, R, g);
+  // фары: где лампы (для ореолов и лучей)
+  const headBox = new THREE.Box3();
+  // лампы фар — передние треугольники материала bulb (тот же меш содержит и задние фонари заднего хода)
+  g.updateMatrixWorld(true);
+  sc.traverse(o => {
+    if (!o.isMesh || o.material !== headM) return;
+    const pos = o.geometry.attributes.position, v = new THREE.Vector3(), inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); if (v.z > size.z * 0.25) headBox.expandByPoint(v); }
+  });
+  g.userData = { len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
   return g;
 }
 
@@ -396,7 +424,7 @@ export function buildNPC(key) {
     const wb = new THREE.Box3().setFromObject(w); if (wb.isEmpty()) continue;
     const wc = wb.getCenter(new THREE.Vector3()); R = (wb.max.y - wb.min.y) / 2;
     const pivot = new THREE.Group(); pivot.position.copy(wc); g.add(pivot); g.updateMatrixWorld(true); pivot.attach(w);
-    wheels.push({ m: pivot, front: /^on|_on/.test(w.name) });
+    wheels.push({ m: pivot, spin: pivot, front: /^on|_on/.test(w.name) });
   }
   // фонари: ореолы стоп-сигналов и фар (текстура кузова сама не светится)
   if (!NPC_HEAD.mat) NPC_HEAD.mat = new THREE.SpriteMaterial({ color: 0xfff1d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -406,7 +434,35 @@ export function buildNPC(key) {
     const t = new THREE.Sprite(brake); t.position.set(sx * (W / 2 - 0.25), ty, -size.z / 2 - 0.05); t.scale.set(0.75, 0.45, 1); body.add(t);
     const h = new THREE.Sprite(NPC_HEAD.mat); h.position.set(sx * (W / 2 - 0.32), hy, size.z / 2 + 0.08); h.scale.set(1.3, 0.8, 1); body.add(h);
   }
-  // тень-пятно
+  // пятно света фар на асфальте (ночью)
+  if (!NPC_HEAD.pool) { NPC_HEAD.pool = new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xffe6c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }); NPC_HEAD.poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); }
+  const pool = new THREE.Mesh(NPC_HEAD.poolGeo, NPC_HEAD.pool); pool.scale.set(W * 1.9, 1, 13); pool.position.set(0, 0.06, size.z / 2 + 6); pool.renderOrder = 1; g.add(pool);
   g.userData = { len: size.z, wid: size.x * 0.94, wheels, brake, body, R, type: cls, key };
   return g;
+}
+
+// ----- размытие диска на скорости: как в кино — спицы сливаются в круг, а не «стоят» (стробоскоп) -----
+let blurTex = null;
+function blurTexture() {
+  if (blurTex) return blurTex;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(40,40,44,0.95)'); gr.addColorStop(0.12, 'rgba(70,70,76,0.9)'); gr.addColorStop(0.2, 'rgba(25,25,28,0.85)');
+  gr.addColorStop(0.55, 'rgba(48,48,54,0.7)'); gr.addColorStop(0.8, 'rgba(90,90,98,0.75)'); gr.addColorStop(0.9, 'rgba(150,150,160,0.8)'); gr.addColorStop(0.97, 'rgba(60,60,66,0.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(128, 128, 128, 0, Math.PI * 2); g.fill();
+  // тонкие концентрические полосы — следы спиц
+  for (let r = 30; r < 118; r += 3) { g.strokeStyle = `rgba(255,255,255,${0.02 + Math.random() * 0.05})`; g.lineWidth = 1; g.beginPath(); g.arc(128, 128, r, 0, Math.PI * 2); g.stroke(); }
+  blurTex = new THREE.CanvasTexture(c); blurTex.colorSpace = THREE.SRGBColorSpace; return blurTex;
+}
+function wheelBlur(list, R, g) {
+  const mat = new THREE.MeshStandardMaterial({ map: blurTexture(), transparent: true, opacity: 0, roughness: 0.35, metalness: 0.6, depthWrite: false });
+  for (const w of list) {
+    // наружная плоскость колеса в координатах поворотной группы
+    const b = new THREE.Box3().setFromObject(w.spin), wx = g.worldToLocal(b.max.clone()).x, wn = g.worldToLocal(b.min.clone()).x;
+    const out = (w.side > 0 ? Math.max(wx, wn) : Math.min(wx, wn)) - w.m.position.x;
+    const d = new THREE.Mesh(new THREE.CircleGeometry(R * 0.86, 40), mat);
+    d.rotation.y = w.side > 0 ? Math.PI / 2 : -Math.PI / 2; d.position.x = out + w.side * 0.006; d.renderOrder = 2;
+    w.m.add(d); w.blur = d;
+  }
+  return mat;
 }

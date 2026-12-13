@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { Sky } from 'three/addons/objects/Sky.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -12,11 +11,12 @@ import { buildCar, buildModelCar, loadModels, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
+import { SkySystem } from './sky.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
 const SAVE = 'shashki-mania-v1';
-const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0 }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0, lights: 0 }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
 
 // ---------- рендер: HDR, тени, ACES, свечение (bloom) ----------
@@ -72,23 +72,19 @@ function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h
 addEventListener('resize', resize);
 
 // ---------- небо, солнце, окружение для отражений ----------
-const sky = new Sky(); sky.scale.setScalar(8000); scene.add(sky);
-const skyU = sky.material.uniforms; skyU.mieCoefficient.value = 0.004; skyU.mieDirectionalG.value = 0.85;
+const skySys = new SkySystem(renderer), sky = skySys.mesh; scene.add(sky);
+const skyFog = new THREE.Color(), skyPol = new THREE.Color();
 const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 }); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6); scene.add(hemi);
-const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene(), envSky = new Sky(); envSky.scale.setScalar(1000); envSky.material = sky.material; envScene.add(envSky);
+const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene(); envScene.add(skySys.envMesh);
 let envRT = null, envT = -99;
 function updateEnv(night) {
   if (envRT) envRT.dispose();
   envRT = pmrem.fromScene(envScene, 0.02);
   scene.environment = envRT.texture;
 }
-// звёзды для ночи
-const stars = (() => { const n = 2500, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const u = Math.random() * 2 - 1, a = Math.random() * 6.28, r = 3500, s = Math.sqrt(1 - u * u); p.set([Math.cos(a) * s * r, Math.abs(u) * r * 0.9 + 80, Math.sin(a) * s * r], i * 3); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-  const m = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false })); scene.add(m); return m; })();
 // снег
 const snow = (() => { const n = 5000, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) p.set([Math.random() * 120 - 60, Math.random() * 40, Math.random() * 120 - 60], i * 3);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
@@ -102,7 +98,7 @@ let ring, ringAmp = 1;
 // ---------- игрок ----------
 const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'Enter' && !playing && !$('menu').hidden) startRun(); });
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'Enter' && !playing && !$('menu').hidden) startRun(); });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -244,10 +240,18 @@ const CAMS = [
   { name: 'Сзади далеко', dist: 8.6, hgt: 2.5, look: 1.0, fov: 58 },
   { name: 'Капот', inside: true, z: 0.35, y: 1.22, fov: 70 },
   { name: 'Бампер', inside: true, z: 2.45, y: 0.55, fov: 72 },
+  { name: 'Дрон', dist: 13, hgt: 6.5, look: 0.4, fov: 55 },
+  { name: 'Кино', cine: true },
 ];
+let cine = null;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
 const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9 };
-function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; if (playing) toast('Камера: ' + CAMS[save.cam].name); }
+function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; if (playing) toast('Камера: ' + CAMS[save.cam].name); }
+// фары: Авто (ночью и в тоннеле), Ближний, Дальний, Выкл
+const LIGHTS = ['Авто', 'Ближний', 'Дальний', 'Выкл'];
+function nextLights() { save.lights = (save.lights + 1) % LIGHTS.length; persist(); $('lights-t').textContent = LIGHTS[save.lights]; if (playing) toast('Фары: ' + LIGHTS[save.lights]); }
+$('btn-lights').onclick = e => { e.stopPropagation(); nextLights(); };
+$('cam-t').textContent = CAMS[save.cam % CAMS.length].name; $('lights-t').textContent = LIGHTS[save.lights % LIGHTS.length];
 $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
 {
   const cv = $('game');
@@ -259,13 +263,31 @@ $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
   });
   const up = e => { if (orbit.drag && orbit.drag.id === e.pointerId) orbit.drag = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  // в меню: крутить машину пальцем/мышью (как в автосалоне)
+  const mn = $('menu');
+  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  addEventListener('pointermove', e => { const d = showroom.drag; if (!d || d.id !== e.pointerId) return; showroom.yaw -= (e.clientX - d.x) * 0.008; showroom.pitch = Math.max(-0.1, Math.min(0.9, showroom.pitch + (e.clientY - d.y) * 0.004)); d.x = e.clientX; d.y = e.clientY; showroom.idle = 0; });
+  addEventListener('pointerup', e => { if (showroom.drag && showroom.drag.id === e.pointerId) showroom.drag = null; });
 }
+const showroom = { yaw: 0, pitch: 0.12, drag: null, idle: 9 };
 function updateCamera(dt) {
   const C = CAMS[save.cam], f = road.frame(P.s, fr), carH = f.h + P.psi;
   const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = f.y, sp = Math.min(1.2, P.v / 80);
   // обзор: пока палец на экране — держим, потом плавно возвращаем назад
   if (!orbit.drag) { orbit.idle += dt; if (orbit.idle > 1.2) { const k = 1 - Math.exp(-dt * 2.5); orbit.yaw -= orbit.yaw * k; orbit.pitch -= orbit.pitch * k; } }
   orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
+  if (C.cine) {
+    // «кино»: камера стоит у обочины впереди и провожает машину телеобъективом, потом переставляется
+    if (!cine || P.s > cine.s + 22 || P.s < cine.s - 260) { const cs = P.s + 80 + Math.random() * 60, tun = road.frame(cs, {}).tun, L = Math.random() < 0.5;
+      cine = { s: cs, u: tun ? (L ? -7.6 : 11.6) : L ? -9.6 - Math.random() * 1.5 : 13 + Math.random() * 1.5, h: tun ? 0.7 + Math.random() * 2.5 : 0.6 + Math.random() * 4.5 }; }
+    const cf = road.frame(cine.s, {});
+    camera.position.set(cf.x + cf.rx * cine.u, cf.y + cine.h, cf.z + cf.rz * cine.u);
+    camLook.set(x, y + 0.7, z); camera.lookAt(camLook);
+    const d = camera.position.distanceTo(camLook), fovT = THREE.MathUtils.clamp(2 * Math.atan(4.2 / d) * 180 / Math.PI, 9, 55);
+    camera.fov = snapCam ? fovT : camera.fov + (fovT - camera.fov) * (1 - Math.exp(-dt * 4)); camera.updateProjectionMatrix(); snapCam = false;
+    shake = Math.max(0, shake - dt * 1.8);
+    return;
+  }
   if (C.inside) {
     // вид из машины: камера жёстко на кузове, обзор — поворот головы
     const fx = Math.sin(carH), fz = Math.cos(carH);
@@ -305,7 +327,6 @@ function lighting(dt, t) {
   const L = lightingAt(P.s, ORDER), f = road.frame(P.s, fr);
   const el = THREE.MathUtils.degToRad(L.sunEl), az = THREE.MathUtils.degToRad(L.sunAz);
   sunDir.setFromSphericalCoords(1, Math.PI / 2 - el, az);
-  skyU.sunPosition.value.copy(sunDir); skyU.turbidity.value = L.turbidity; skyU.rayleigh.value = L.rayleigh;
   // в тоннеле темнее
   const tun = f.tun ? 1 : 0; lighting.tun = (lighting.tun || 0) + (tun - (lighting.tun || 0)) * (1 - Math.exp(-dt * 3));
   const dark = 1 - lighting.tun * 0.85;
@@ -318,9 +339,9 @@ function lighting(dt, t) {
   renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom + lighting.tun * 0.25;
   // ночь: окна, фонари, звёзды, фары
   const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22);
-  M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.15 + L.night * 1.6 + lighting.tun * 1.2;
-  stars.material.opacity = L.night; stars.position.set(px, 0, pz); sky.position.copy(camera.position);
-  sky.material.uniforms.rayleigh.value = L.night > 0.5 ? 0.15 : L.rayleigh;
+  M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
+  sky.position.copy(camera.position);
+  const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
   snow.material.opacity = L.snow * 0.9; snow.position.set(camera.position.x, camera.position.y - 10, camera.position.z);
   if (L.snow > 0.01) { const p = snow.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - dt * 4; if (y < 0) y += 40; p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(t + i) * dt * 0.4); } p.needsUpdate = true; }
   // море рядом с побережьем
@@ -329,10 +350,48 @@ function lighting(dt, t) {
   ring.position.set(px, f.y - 30, pz); const amp = { city: 0.3, desert: 0.6, canyon: 1.1, mountains: 2.6, pass: 3.4, forest: 0.7, snow: 2.8, coast: 0.8 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.color.setHex(L.fogColor).multiplyScalar(0.82);
   // отражения: окружение из неба раз в несколько секунд
-  if (t - envT > 3) { envT = t; updateEnv(L.night); }
+  if (t - envT > 3 || (skyChanged && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
   { const G = GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms; u.uSat.value += (G[0] - u.uSat.value) * k; u.uCon.value += (G[1] - u.uCon.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
     u.uBlur.value += ((playing ? Math.max(0, P.v / 80 - 0.45) * 1.6 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
   if (L.key !== lastBiome && playing) { lastBiome = L.key; banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
+}
+
+// ---------- фары игрока: прожекторы, видимые лучи в воздухе, ореолы ламп ----------
+const HL = { spots: [], beams: [], glows: [], streaks: [], on: 0, high: 0 };
+const beamMat = new THREE.ShaderMaterial({
+  uniforms: { uI: { value: 0 }, uCol: { value: new THREE.Color(0xfff0d8) } },
+  vertexShader: 'varying float vT; varying vec3 vN, vV, vA; void main(){ vT = 1.0 - uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vA = normalize(normalMatrix * vec3(0.0, 0.0, 1.0)); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+  // яркость ~ длина пути взгляда через конус: максимум сбоку, слабее при взгляде вдоль луча; у лампы — мягкое начало
+  fragmentShader: 'uniform float uI; uniform vec3 uCol; varying float vT; varying vec3 vN, vV, vA; void main(){ vec3 v = normalize(vV); float e = pow(abs(dot(normalize(vN), v)), 2.0); float along = abs(dot(normalize(vA), v)); float a = uI * e * (1.0 - 0.85 * along * along) * pow(1.0 - vT, 2.0) * smoothstep(0.02, 0.3, vT); gl_FragColor = vec4(uCol * a, 1.0); }',
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+});
+function buildHeadlights() {
+  const hb = car.userData.headBox, y = hb ? (hb.min.y + hb.max.y) / 2 + 0.03 : 0.65, z = hb ? hb.max.z + 0.04 : car.userData.len / 2 - 0.1, xs = hb ? hb.max.x - 0.17 : 0.62;
+  const cone = new THREE.ConeGeometry(2.6, 16, 24, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 8);
+  for (const sx of [-1, 1]) {
+    const sp = new THREE.SpotLight(0xfff1dc, 0, 140, 0.5, 0.65, 1.5); sp.position.set(sx * xs, y, z); sp.target.position.set(sx * 1.2, 0, 26); car.add(sp, sp.target); HL.spots.push(sp);
+    const bm = new THREE.Mesh(cone, beamMat); bm.position.set(sx * xs, y, z); bm.rotation.set(0.05, sx * 0.03, 0); bm.renderOrder = 3; car.add(bm); HL.beams.push(bm);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xfff3e0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    gl.position.set(sx * xs, y, z + 0.02); car.add(gl); HL.glows.push(gl);
+    const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xcfe0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    st.position.copy(gl.position); st.scale.set(4.2, 0.12, 1); car.add(st); HL.streaks.push(st);
+  }
+  headL = HL.spots;
+}
+function updateHeadlights(dt, lit) {
+  const m = save.lights, want = m === 3 ? 0 : m === 0 ? (lit > 0.25 ? 1 : 0) : 1, high = m === 2 ? 1 : 0;
+  const k = 1 - Math.exp(-dt * 14); HL.on += (want - HL.on) * k; HL.high += (high - HL.high) * k;
+  const on = HL.on, dark = Math.max(lit, 0.08);
+  for (const sp of HL.spots) { sp.intensity = on * (320 + HL.high * 650); sp.angle = 0.5 - HL.high * 0.12; sp.distance = 140 + HL.high * 120; }
+  HL.spots.forEach((sp, i) => sp.target.position.set((i ? 1 : -1) * 1.2, HL.high * 0.9, 26 + HL.high * 50));
+  beamMat.uniforms.uI.value = on * dark * (0.07 + HL.high * 0.05);
+  for (const b of HL.beams) { b.rotation.x = 0.05 - HL.high * 0.04; b.scale.set(1 - HL.high * 0.25, 1 - HL.high * 0.25, 1 + HL.high * 0.9); }
+  // ореол и блик видны только спереди (сзади их закрывает кузов, а широкий блик торчал бы по бокам)
+  const front = THREE.MathUtils.smoothstep(car.worldToLocal(V1.copy(camera.position)).z, 1.6, 4);
+  for (const g of HL.glows) { g.material.opacity = (0.25 + on * 0.55) * (0.3 + front * 0.7); const sc = 0.3 + on * (0.3 + dark * 0.35 + HL.high * 0.2); g.scale.set(sc, sc, 1); }
+  for (const st of HL.streaks) st.material.opacity = on * dark * front * (0.3 + HL.high * 0.3);
+  if (car.userData.head) car.userData.head.emissiveIntensity = 1.2 + on * 7;
+  $('btn-lights').classList.toggle('on', want > 0);
 }
 
 // ---------- машина игрока ----------
@@ -348,14 +407,18 @@ function placePlayer(dt) {
   const R = car.userData.R;
   for (const w of car.userData.wheels) {
     const k = w.front ? 1 : P.lock > 0.5 ? 0 : 1 + P.spin * 0.8;
-    w.m.rotation.x += P.vx * dt / R * k;
+    // на скорости реальный шаг поворота за кадр больше угла между спицами — глаз видит «стоящее» колесо.
+    // Ограничиваем видимый шаг и накрываем диск размытием, как на видео с выдержкой.
+    const dA = P.vx * dt / R * k;
+    w.spin.rotation.x += Math.sign(dA) * Math.min(Math.abs(dA), 0.32);
     if (w.front) w.m.rotation.y = P.steer;
   }
+  if (car.userData.blurMat) car.userData.blurMat.opacity = P.lock > 0.5 ? 0 : Math.min(0.92, Math.max(0, (Math.abs(P.vx) * (1 + P.spin * 0.8) - 7) / 14));
   // фонари: габариты всегда, стоп-сигнал ярко; ночью и в тоннеле фары светят
   const lit = Math.max(curL.night, lighting.tun || 0), braking = (P.brk > 0.1 && P.vx > 0.5) || input.hand;
   car.userData.brake.emissiveIntensity = braking ? 10 : 1.6 + lit * 2;
   for (const g of brakeGlow) g.material.opacity = braking ? 0.9 : 0.12 + lit * 0.35;
-  for (const sp of headL) sp.intensity = lit * 60; if (car.userData.head) car.userData.head.emissiveIntensity = 0.6 + lit * 3;
+  updateHeadlights(dt, lit);
   // следы и дым из-под колёс при заносе, пробуксовке, ручнике
   const burn = P.spin > 0.35 && P.v < 22, rear = P.slideR > 0.025 || burn || P.lock > 0.5, front = P.slideF > 0.05;
   const amt = Math.min(1, P.slideR * 4 + (burn ? P.spin * 0.6 : 0) + P.lock * 0.6);
@@ -421,9 +484,9 @@ function frame() {
   curL = lightingAt(P.s, ORDER);
   if (playing && !paused) {
     physics(dt); scoring(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night);
-    if (NPC_HEAD.mat) NPC_HEAD.mat.opacity = Math.max(curL.night, lighting.tun || 0) * 0.85;
+    if (NPC_HEAD.mat) NPC_HEAD.mat.opacity = Math.max(curL.night, lighting.tun || 0) * 0.85; if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
-    road.update(P.s); placePlayer(dt); updateCamera(dt); lighting(dt, t);
+    road.update(P.s); placePlayer(dt); updateCamera(dt); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car); lighting(dt, t);
     $('speed').textContent = Math.round(P.v * 3.6); $('score').textContent = fmt(run.score); $('dist').textContent = (P.s / 1000).toFixed(1);
     $('gear').textContent = P.vx < -0.3 ? 'R' : P.gear;
     $('mult').textContent = '×' + run.mult; $('mult').classList.toggle('hot', run.mult >= 5);
@@ -434,8 +497,9 @@ function frame() {
   } else if (!playing && $('over').hidden) {
     // меню: машина сама едет по трассе, камера облетает
     P.s += dt * 26; P.v = P.vx = 26; P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
-    const f = road.frame(P.s, fr), a = t * 0.15, x = f.x + f.rx * P.u, z = f.z + f.rz * P.u;
-    camera.position.set(x + Math.sin(a + f.h + 1.2) * 8.5, f.y + 2.2, z + Math.cos(a + f.h + 1.2) * 8.5); camera.lookAt(x, f.y + 0.8, z);
+    showroom.idle += dt; if (!showroom.drag && showroom.idle > 3) showroom.yaw += dt * 0.15;
+    const f = road.frame(P.s, fr), a = showroom.yaw, x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, cp = Math.cos(showroom.pitch);
+    camera.position.set(x + Math.sin(a + f.h + 1.2) * 8.5 * cp, f.y + 0.9 + Math.sin(showroom.pitch) * 8.5, z + Math.cos(a + f.h + 1.2) * 8.5 * cp); camera.lookAt(x, f.y + 0.8, z);
     camera.fov = 50; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
   } else audio.update(null, false);
   composer.render();
@@ -456,7 +520,7 @@ function frame() {
     g.position.set(x, (tb.min.y + tb.max.y) / 2, tb.min.z - 0.05); g.scale.set(0.9, 0.5, 1); car.userData.body.add(g); brakeGlow.push(g);
   }
   // фары: два прожектора, днём выключены (число источников постоянное — шейдеры не пересобираются)
-  headL = []; for (const sx of [-0.55, 0.55]) { const sp = new THREE.SpotLight(0xfff1dc, 0, 90, 0.42, 0.55, 1.6); sp.position.set(sx, 0.7, car.userData.len / 2 - 0.2); sp.target.position.set(sx * 1.4, 0, 30); car.add(sp, sp.target); headL.push(sp); }
+  buildHeadlights();
   // мягкая тень-пятно под машиной
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(car.userData.wid * 1.5, car.userData.len * 1.25).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.NormalBlending }));
   sh.material.alphaMap = TEX.glow; sh.position.y = 0.03; sh.renderOrder = 1; car.add(sh);
@@ -470,5 +534,5 @@ function frame() {
   $('load').textContent = 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · мышью/пальцем — обзор · P — пауза';
   showBest();
   frame();
-  window.__sm = { P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; } };
+  window.__sm = { skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; } };
 })();

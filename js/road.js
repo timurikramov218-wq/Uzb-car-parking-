@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fogHook } from './sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BIOMES, biomeAt } from './biomes.js';
 import { TEX, ROAD } from './textures.js';
@@ -77,6 +78,7 @@ export class Road {
     // крупные пятна тона (без видимого повтора) и лужи на мокрой дороге — блестят в свете фар и фонарей
     M.road.userData.wet = { value: 0 };
     M.road.onBeforeCompile = sh => {
+      fogHook(sh);
       sh.uniforms.macroMap = { value: TEX.macro }; sh.uniforms.uWet = M.road.userData.wet;
       sh.fragmentShader = 'uniform sampler2D macroMap; uniform float uWet; float puddle = 0.0;\n' + sh.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
