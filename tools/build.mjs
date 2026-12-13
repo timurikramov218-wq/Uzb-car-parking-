@@ -1,0 +1,19 @@
+// Сборка в один HTML-файл: модули склеиваются esbuild, three.js — с CDN, модели (если есть) — внутрь base64.
+// Запуск: npm i && node tools/build.mjs dist/shashki-mania.html
+import { build } from 'esbuild';
+import fs from 'fs';
+import path from 'path';
+const out = process.argv[2] || 'dist/shashki-mania.html';
+const res = await build({ entryPoints: ['js/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*'], minify: true, target: 'es2020' });
+const js = res.outputFiles[0].text;
+let html = fs.readFileSync('index.html', 'utf8');
+const css = fs.readFileSync('style.css', 'utf8');
+html = html.replace('<link rel="stylesheet" href="style.css">', `<style>${css}</style>`);
+html = html.replace('{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }',
+  '{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }');
+const models = fs.existsSync('models') ? fs.readdirSync('models').filter(f => f.endsWith('.glb')) : [];
+const data = Object.fromEntries(models.map(f => [path.basename(f, '.glb'), fs.readFileSync(path.join('models', f)).toString('base64')]));
+html = html.replace('<script type="module" src="js/main.js"></script>', `<script>window.__MODELS=${JSON.stringify(data)};</script>\n<script type="module">${js}</script>`);
+fs.mkdirSync(path.dirname(out), { recursive: true });
+fs.writeFileSync(out, html);
+console.log(out, (fs.statSync(out).size / 1024 / 1024).toFixed(2) + ' MB', 'models:', models.length);

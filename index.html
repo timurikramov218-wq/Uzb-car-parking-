@@ -3,131 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#0b0b0c">
-<title>UZB Car Parking</title>
+<meta name="theme-color" content="#07080b">
+<title>Шашки Мания</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Manrope:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
 </head>
 <body>
 <canvas id="game"></canvas>
-<div class="vignette" id="vignette"></div>
 
 <!-- HUD -->
 <div id="hud" hidden>
-  <button class="hud-btn" id="btn-pause" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg></button>
-  <div class="hud-money" id="money">0</div>
-  <div class="hud-level" id="level-panel" hidden>
-    <div class="lv-top"><b id="lvl-name"></b><span id="lvl-time">0:00</span><span class="lv-hits"><i>касаний</i> <span id="lvl-hits">0</span></span></div>
-    <div id="lvl-hint" class="lv-hint"></div>
-  </div>
-  <div class="hud-signal" id="signal" hidden><i class="r"></i><i class="y"></i><i class="g"></i><span id="signal-t"></span></div>
-  <canvas id="minimap" width="280" height="280" title="Открыть карту (M)"></canvas>
-  <button class="hud-btn siren-btn" id="btn-siren" aria-label="Сирена" hidden><svg viewBox="0 0 24 24"><path d="M7 18v-6a5 5 0 0 1 10 0v6M5 21h14v-3H5zM12 3v2M4.5 6.5 6 8M19.5 6.5 18 8"/></svg></button>
-  <button class="hud-btn map-btn" id="btn-map" aria-label="Карта"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="2"/></svg></button>
-  <div class="hud-speed"><b id="speed">0</b><span>км/ч</span><i id="gear">N</i><div class="speed-bar"><em id="speed-bar"></em></div></div>
-  <div class="hud-gauges"><div class="gauge" title="Бензин"><svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M14 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3"/><path d="M7 8h4"/></svg><div class="gbar"><em id="fuel-bar"></em></div></div>
-    <div class="gauge" title="Состояние"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><div class="gbar"><em id="hp-bar"></em></div></div></div>
-  <button class="svc-btn" id="svc-btn" hidden></button>
-  <div class="nav-pill" id="nav" hidden><svg viewBox="0 0 24 24" id="nav-arrow"><path d="M12 3l6 16-6-4-6 4z" fill="currentColor" stroke="none"/></svg><b id="nav-dist"></b><button id="nav-x" aria-label="Сбросить маршрут"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-  <div id="toast" class="toast"></div>
+  <button class="pause" id="btn-pause" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg></button>
+  <div class="score"><small>Очки</small><b id="score">0</b><span id="mult" class="mult">×1</span></div>
+  <div class="dist"><b id="dist">0.0</b><small>км</small></div>
+  <div class="banner" id="banner"></div>
+  <div class="pops" id="pops"></div>
+  <div class="speed"><b id="speed">0</b><small>км/ч</small><div class="nitro"><i id="nitro"></i></div></div>
 </div>
 
 <!-- Сенсорное управление -->
 <div id="touch" hidden>
-  <div class="t-left">
-    <button data-k="left" aria-label="Влево"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
-    <button data-k="right" aria-label="Вправо"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
-  </div>
-  <div class="t-right">
-    <div class="t-small">
-      <button data-k="cam" class="sm" aria-label="Камера"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="3.5"/><path d="M4 8h3l2-2h6l2 2h3v11H4z"/></svg></button>
-      <button data-k="brake" class="sm" aria-label="Ручник">P</button>
-    </div>
-    <button data-k="down" class="pedal" aria-label="Тормоз"><span>Т</span></button>
-    <button data-k="up" class="pedal gas" aria-label="Газ"><span>Г</span></button>
-  </div>
+  <div class="t-steer"><button data-k="left" aria-label="Влево"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><button data-k="right" aria-label="Вправо"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
+  <div class="t-pedals"><button data-k="nitro" class="n" aria-label="Нитро">N₂O</button><button data-k="down" class="brake" aria-label="Тормоз">Т</button><button data-k="up" class="gas" aria-label="Газ">ГАЗ</button></div>
 </div>
 
-<!-- Большая карта -->
-<section id="bigmap" class="bigmap" hidden>
-  <canvas id="bigmap-c"></canvas>
-  <header class="bm-head"><h2>Карта</h2>
-    <div class="bm-tabs"><button data-go="city" class="on">Весь город</button><button data-go="me">Где я</button></div><span class="bm-hint">Нажми на карту — проложу маршрут</span>
-    <button class="close" id="bm-close" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
-  <div class="bm-zoom"><button id="bm-in" aria-label="Приблизить">+</button><button id="bm-out" aria-label="Отдалить">−</button></div>
-  <div class="bm-legend"><span><i class="l-mount"></i>Районы</span><span><i class="l-sight"></i>Мосты и башня</span><span><i class="l-park"></i>Парки</span><span><i class="l-city"></i>Места</span></div>
-</section>
-
-<!-- Заставка -->
-<section id="menu" class="screen title">
-  <div class="title-box">
-    <div class="wordmark"><span>UZB</span><b>CAR PARKING</b></div>
-    <i class="hair"></i>
-    <button class="start" id="btn-start">Начать</button>
-    <div class="title-progress" id="title-progress"><i id="title-bar"></i></div>
+<!-- Меню -->
+<section id="menu" class="screen menu">
+  <div class="logo"><span>ШАШКИ</span><b>МАНИЯ</b></div>
+  <p class="tag">Проходи плотный поток на скорости. Чем ближе обгон — тем больше очков.</p>
+  <div class="modes">
+    <button class="mode" id="btn-run"><i>01</i><span>Шашки</span><small>Трасса через 7 биомов: ночной город, пустыня, каньон, горы с тоннелями, лес, снег, побережье</small></button>
+    <button class="mode soon" id="btn-world" disabled><i>02</i><span>Открытый мир</span><small>Скоро — делаю следующим</small></button>
   </div>
-  <footer class="menu-foot">
-    <button class="link" id="btn-credits">Авторы моделей</button>
-    <p class="credits" id="credits" hidden></p>
-  </footer>
+  <div class="best" id="best"></div>
+  <div class="foot"><span id="load">Загрузка…</span><button class="link" id="btn-gfx"></button></div>
 </section>
 
-<!-- Уровни -->
-<section id="levels" class="screen sheet-screen" hidden>
-  <div class="sheet">
-    <header class="sheet-head"><h2>Парковка</h2><button class="close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
-    <div id="level-grid" class="level-grid"></div>
+<!-- Пауза -->
+<section id="pause" class="screen sheet" hidden>
+  <div class="card"><h2>Пауза</h2><button class="btn primary" id="btn-resume">Продолжить</button><button class="btn" id="btn-restart">Заново</button><button class="btn" id="btn-menu">В меню</button></div>
+</section>
+
+<!-- Итог -->
+<section id="over" class="screen sheet" hidden>
+  <div class="card">
+    <h2 id="over-title">Авария</h2>
+    <div class="big" id="over-score">0</div>
+    <div class="stats" id="over-stats"></div>
+    <button class="btn primary" id="btn-again">Ещё заезд</button>
+    <button class="btn" id="btn-menu2">В меню</button>
   </div>
 </section>
-
-<!-- Гараж: машина в центре, иконки слева, «Ехать» справа, стрелки снизу -->
-<section id="garage" class="screen garage-screen" hidden>
-  <header class="topbar">
-    <div class="wordmark small"><span>UZB</span><b>CAR PARKING</b></div>
-    <div class="wallet" id="garage-money"></div>
-  </header>
-  <nav class="side-icons">
-    <button class="ic on" data-tab="cars"><svg viewBox="0 0 24 24"><path d="M5 16l1.5-5.5A2 2 0 0 1 8.4 9h7.2a2 2 0 0 1 1.9 1.5L19 16"/><rect x="3" y="15" width="18" height="4" rx="1"/><circle cx="7" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></svg><span>Машины</span></button>
-    <button class="ic" data-tab="paint"><svg viewBox="0 0 24 24"><path d="M19 11V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1z"/><path d="M19 8h2v5l-9 2v5"/></svg><span>Покраска</span></button>
-    <button class="ic" data-tab="tune"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Тюнинг</span></button>
-    <button class="ic" id="btn-levels"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9.5 16V8h3a2.5 2.5 0 0 1 0 5h-3"/></svg><span>Парковка</span></button>
-    <button class="ic" id="btn-home"><svg viewBox="0 0 24 24"><path d="M10 17l-5-5 5-5M5 12h11a4 4 0 0 1 4 4v1"/></svg><span>Выход</span></button>
-  </nav>
-  <aside class="gpanel" id="gpanel" hidden>
-    <div class="gtab" id="tab-paint" hidden>
-      <div class="label">Кузов</div><div class="swatches" id="color-list"></div>
-      <div class="label">Диски</div><div class="swatches" id="rim-list"></div>
-    </div>
-    <div class="gtab" id="tab-tune" hidden><div class="tune-list" id="tune-list"></div></div>
-  </aside>
-  <div class="carbar">
-    <button class="arrow" id="car-prev" aria-label="Предыдущая машина"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
-    <div class="gname"><b id="menu-car-name"></b><small id="car-desc"></small></div>
-    <button class="arrow" id="car-next" aria-label="Следующая машина"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
-  </div>
-  <div class="specs" id="car-specs"></div>
-  <button class="go" id="btn-play"><span>Ехать</span><small id="play-sub">Открытый город</small></button>
-  <div class="car-list" id="car-tabs" hidden></div>
-</section>
-
-<!-- Итог уровня -->
-<section id="result" class="screen sheet-screen" hidden>
-  <div class="sheet small center">
-    <h2 id="res-title"></h2>
-    <div id="res-stars" class="stars"></div>
-    <p id="res-text" class="muted"></p>
-    <div class="row2">
-      <button class="btn" id="res-retry">Заново</button>
-      <button class="btn primary" id="res-next">Дальше</button>
-    </div>
-    <button class="link" id="res-menu">В меню</button>
-  </div>
-</section>
-
-<div class="city-wait" id="city-wait" hidden><b>Город строится…</b><div class="bar"><i id="load-bar"></i></div></div>
 
 <script type="module" src="js/main.js"></script>
 </body>
