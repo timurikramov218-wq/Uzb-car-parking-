@@ -23,6 +23,11 @@ export const BIOMES = {
     fog: [0xb9cde0, 260, 2400], sky: { turbidity: 2.5, rayleigh: 0.9 }, exposure: 0.8, bloom: 0.2,
     ground: [0x5f6b4a, 0x6e6a63, 0x8a867e], wet: 0.8, curve: 0.006, grade: 0.045, traffic: 0.9, lamps: 0, rails: true, tunnels: true,
   },
+  pass: {
+    name: 'Горный перевал', night: false, sun: [34, 190], sunColor: 0xfff2dc, sunI: 3.3, hemi: [0xd4e6ff, 0x55604c, 0.75],
+    fog: [0xc4d6e8, 320, 3200], sky: { turbidity: 2.2, rayleigh: 0.8 }, exposure: 0.8, bloom: 0.2,
+    ground: [0x5d6a48, 0x6f6b64, 0x8c877f], wet: 0.8, curve: 0.011, grade: 0.05, maxGrade: 0.09, traffic: 0.75, lamps: 0, rails: true, pass: true, len: 5200,
+  },
   forest: {
     name: 'Лес и поля', night: false, sun: [22, 120], sunColor: 0xfff0d2, sunI: 3.0, hemi: [0xd8ecff, 0x46603a, 0.8],
     fog: [0xc6d8e4, 200, 2000], sky: { turbidity: 3.5, rayleigh: 1.3 }, exposure: 0.85, bloom: 0.2,
@@ -39,15 +44,18 @@ export const BIOMES = {
     ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.6, curve: 0.0025, grade: 0.01, traffic: 0.9, lamps: 22, rails: true, sea: true,
   },
 };
-export const ORDER = ['city', 'desert', 'canyon', 'mountains', 'forest', 'snow', 'coast'];
-export const BIOME_LEN = 2400, BLEND = 320;          // длина биома и зона перехода, м
+export const ORDER = ['city', 'desert', 'canyon', 'mountains', 'pass', 'forest', 'snow', 'coast'];
+export const BIOME_LEN = 2400, BLEND = 320;          // обычная длина биома и зона перехода, м
+export const blen = k => (BIOMES[k]?.len || BIOME_LEN);
 
-// какой биом на расстоянии s и доля перехода к следующему
+// какой биом на расстоянии s, доля перехода к следующему и где внутри биома (f — метры от начала)
 export function biomeAt(s, order) {
-  const i = Math.floor(s / BIOME_LEN), f = s - i * BIOME_LEN;
-  const a = order[i % order.length], b = order[(i + 1) % order.length];
-  const t = f > BIOME_LEN - BLEND ? (f - (BIOME_LEN - BLEND)) / BLEND : 0;
-  return { a, b, t: t * t * (3 - 2 * t), index: i };
+  const cyc = order.reduce((a, k) => a + blen(k), 0), loop = Math.floor(s / cyc);
+  let r = s - loop * cyc, i = 0;
+  while (r >= blen(order[i])) { r -= blen(order[i]); i++; }
+  const a = order[i], b = order[(i + 1) % order.length], L = blen(a);
+  const t = r > L - BLEND ? (r - (L - BLEND)) / BLEND : 0;
+  return { a, b, t: t * t * (3 - 2 * t), index: loop * order.length + i, f: r, L, start: s - r };
 }
 
 // смешанные параметры освещения в точке трассы

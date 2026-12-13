@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BIOMES, BIOME_LEN, biomeAt } from './biomes.js';
+import { BIOMES, biomeAt } from './biomes.js';
 import { TEX, ROAD } from './textures.js';
 
 // Бесконечная трасса: центральная линия строится шагами по 2 м (плавная кривизна и уклон),
 // вокруг неё кусками по 120 м собираются дорога, рельеф, отбойники, фонари, тоннели, мосты и декор биома.
 const STEP = 2, CH = 120, AHEAD = 1700, BEHIND = 160;
 export const SEA_Y = -1.5;
-const BASE_Y = { city: 0, desert: 14, canyon: 40, mountains: 120, forest: 36, snow: 150, coast: 5 };
+const BASE_Y = { city: 0, desert: 14, canyon: 40, mountains: 120, pass: 140, forest: 36, snow: 150, coast: 5 };
 
 // детерминированный шум
 function h2(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -36,23 +36,27 @@ export class Road {
   extend(until) {
     const P = this.pts, S = this.state;
     while (!P.length || P[P.length - 1].s < until) {
-      const s = P.length * STEP, { a, t } = biomeAt(s, this.order), B = BIOMES[a];
+      const s = P.length * STEP, bi = biomeAt(s, this.order), { a, b: nb, t } = bi, B = BIOMES[a];
       const inTun = s < S.tunnelEnd, inBr = s < S.bridgeEnd;
       if (s >= S.next) {
         S.kt = rnd() < 0.25 ? 0 : (rnd() * 2 - 1) * B.curve;
         S.next = s + rr(160, 480);
+        if (B.pass) { S.kt = (S.kt >= 0 ? 1 : -1) * B.curve * rr(0.6, 1); S.side = -Math.sign(S.kt) || 1; S.next = s + rr(140, 260); }   // серпантин: поворот за поворотом
         if (B.tunnels && t === 0 && rnd() < 0.45) { S.tunnelEnd = s + rr(280, 620); S.kt *= 0.3; }
         if (B.sea && t === 0 && rnd() < 0.35) { S.bridgeEnd = s + rr(300, 520); S.kt *= 0.2; }
       }
       S.k += (S.kt - S.k) * 0.012;
       S.h += S.k * STEP;
       // высота тянется к уровню биома (подъёмы на перевалы, спуск к морю), но не круче лимита
-      const base = BASE_Y[a] + (BASE_Y[this.order[(Math.floor(s / BIOME_LEN) + 1) % this.order.length]] - BASE_Y[a]) * t;
-      const gt = Math.max(-0.065, Math.min(0.065, (base - S.y) * 0.004 + (fbm(s * 0.004, 3.1) - 0.5) * B.grade * 2));
+      let base = BASE_Y[a] + (BASE_Y[nb] - BASE_Y[a]) * t;
+      if (B.pass) { const ph = Math.min(1, bi.f / (bi.L * 0.9)); base += 0.07 * bi.L * 0.45 * Math.sin(Math.PI * ph); }   // подъём на перевал и спуск
+      const mg = B.maxGrade || 0.065;
+      const gt = Math.max(-mg, Math.min(mg, (base - S.y) * (B.pass ? 0.007 : 0.004) + (fbm(s * 0.004, 3.1) - 0.5) * B.grade * 2));
       S.g += ((inTun || inBr ? 0 : gt) - S.g) * 0.01;
       S.y += S.g * STEP;
       S.x += Math.sin(S.h) * STEP; S.z += Math.cos(S.h) * STEP;
-      P.push({ s, x: S.x, y: S.y, z: S.z, h: S.h, k: S.k, tun: inTun, br: inBr });
+      S.cliff = (S.cliff ?? 1) + ((S.side || 1) - (S.cliff ?? 1)) * 0.012;      // сторона скалы меняется плавно
+      P.push({ s, x: S.x, y: S.y, z: S.z, h: S.h, k: S.k, tun: inTun, br: inBr, cliff: S.cliff });
     }
   }
   // кадр в точке s: позиция, направление вперёд и вправо
@@ -138,6 +142,12 @@ export class Road {
       case 'desert': return -0.4 + sstep(8, 60, d) * (n2 * 10 + n * 22) + sstep(500, 900, d) * 120 * sstep(0.55, 0.62, n);
       case 'canyon': return -0.4 + sstep(10, 40, d) * (50 + n * 60) * sstep(0.25, 0.4, n * 0.6 + 0.25) + sstep(40, 120, d) * 30 * n2;
       case 'mountains': return -0.5 + sstep(9, 30, d) * (d - 9) * (0.7 + n * 0.9) + n2 * 6 * sstep(5, 20, d);
+      case 'pass': {
+        // с одной стороны скала вверх, с другой — обрыв в долину (стороны меняются на поворотах серпантина)
+        const wall = -0.5 + sstep(7, 24, d) * (d - 7) * (1.0 + n * 0.8) + n2 * 5 * sstep(4, 16, d);
+        const drop = -0.6 - sstep(6, 70, d) * Math.min(260, (d - 6) * (1.1 + n * 0.6)) + sstep(200, 600, d) * 140 * n;
+        const w = sstep(-0.6, 0.6, side * (pt.cliff ?? 1)); return drop + (wall - drop) * w;
+      }
       case 'forest': return -0.3 + sstep(15, 120, d) * (n * 26 - 6) + n2 * 1.5 * sstep(4, 12, d);
       case 'snow': return -0.4 + sstep(10, 80, d) * (n * 55) + sstep(80, 300, d) * 140 * n;
       case 'coast': {
@@ -151,6 +161,7 @@ export class Road {
   groundColor(key, h, d, n, c) {
     const B = BIOMES[key], g = B.ground;
     c.setHex(g[0]).lerp(new THREE.Color(g[1]), n);
+    if (key === 'pass') { c.lerp(new THREE.Color(g[2]), sstep(4, 20, Math.abs(h))); c.lerp(new THREE.Color(0xf4f6fa), sstep(260, 320, h + (this._py || 0))); }
     if (key === 'mountains' || key === 'canyon') { const rock = sstep(6, 26, h); c.lerp(new THREE.Color(g[2]), rock); if (key === 'mountains') c.lerp(new THREE.Color(0xf4f6fa), sstep(70, 110, h)); }
     if (key === 'snow') c.lerp(new THREE.Color(0x9aa3ad), sstep(0.62, 0.8, n) * 0.4);
     if (key === 'coast' && h < 1.5) c.setHex(0xe2cc9c);
@@ -187,7 +198,7 @@ export class Road {
             const inner = Math.sign(f.k) === side, d = inner ? Math.min(d0, Rmax) : d0, edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d;
             const ha = this.sideH(ka, s, d, side, f), hb = bt ? this.sideH(kb, s, d, side, f) : ha, h = ha + (hb - ha) * bt;
             pos.push(f.x + f.rx * u, f.y + h, f.z + f.rz * u); uv.push(u / 9, s / 9);
-            const nn = fbm(s * 0.03 + side, d * 0.03, 2); this.groundColor(key, h, d, nn, c); cols.push(c.r, c.g, c.b);
+            const nn = fbm(s * 0.03 + side, d * 0.03, 2); this._py = f.y; this.groundColor(key, h, d, nn, c); cols.push(c.r, c.g, c.b);
           }
         }
         const per = Ds.length * 2;
@@ -277,7 +288,7 @@ export class Road {
     const spot = (s, side, d) => { const f = F(s); const edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d; const h = this.sideH(key, s, d, side, f); return { x: f.x + f.rx * u, y: f.y + h, z: f.z + f.rz * u, f, h }; };
     const tun = F(s0).tun || F(s1).tun;
     if (key === 'city') this.cityBlocks(group, s0, s1, F, add);
-    const dens = { desert: 10, canyon: 8, mountains: 26, forest: 70, snow: 40, coast: 18 }[key] || 0;
+    const dens = { desert: 10, canyon: 8, mountains: 26, pass: 22, forest: 70, snow: 40, coast: 18 }[key] || 0;
     for (let i = 0; i < dens; i++) {
       const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, d = key === 'forest' ? rr(6, 140) : rr(8, 160), p = spot(s, side, d);
       if (p.f.tun || p.f.br) continue;
@@ -293,6 +304,7 @@ export class Road {
           else if (d > 30) { put(P.house, M.house, p.x, p.y, p.z, p.f.h + (side > 0 ? 0 : Math.PI), 1); put(P.roof, M.roofRed, p.x, p.y, p.z, p.f.h, 1); }
           break;
         }
+        case 'pass': if (side * (p.f.cliff ?? 1) < 0 && d < 14) break; if (p.f.y + p.h > 280) put(P.pineSnow, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.4)); else if (rnd() < 0.65) put(P.pine, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.5)); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(1, 3.5)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1); break;
         case 'snow': put(P.pineSnow, M.leaf, p.x, p.y, p.z, ry, rr(0.9, 1.7)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1.1); break;
         case 'coast': if (side > 0 || p.h > 0.3) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, rr(0.9, 1.2)); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, rr(0.9, 1.2)); } break;
       }

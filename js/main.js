@@ -164,7 +164,7 @@ function physics(dt) {
   const uMin = ROAD.left + 1.3, uMax = ROAD.right - 1.3;
   if (P.u < uMin || P.u > uMax) { P.u = Math.max(uMin, Math.min(uMax, P.u)); P.v *= Math.exp(-dt * 1.4); P.yaw *= 0.5; run.scrape += dt; if (run.scrape > 0.15) { run.scrape = 0; shake = Math.max(shake, 0.35); audio.hit(0.3); } run.combo = 0; run.mult = 1; }
   // гравитационная поправка на уклон
-  P.v = Math.max(0, P.v - f.grade * 9.81 * dt * 0.6);
+  P.v = Math.max(0, P.v - f.grade * 9.81 * dt * 0.85);           // в подъём тяжелее, на спуске разгоняет
 }
 // столкновения и близкие обгоны
 function scoring(dt) {
@@ -240,7 +240,7 @@ function lighting(dt, t) {
   // море рядом с побережьем
   const nearSea = [0, 400, 900].some(d => biomeAt(P.s + d, ORDER).a === 'coast' || (biomeAt(P.s + d, ORDER).b === 'coast' && biomeAt(P.s + d, ORDER).t > 0));
   sea.visible = nearSea; sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
-  ring.position.set(px, f.y - 30, pz); const amp = { city: 0.3, desert: 0.6, canyon: 1.1, mountains: 2.6, forest: 0.7, snow: 2.8, coast: 0.8 }[L.key] || 1;
+  ring.position.set(px, f.y - 30, pz); const amp = { city: 0.3, desert: 0.6, canyon: 1.1, mountains: 2.6, pass: 3.4, forest: 0.7, snow: 2.8, coast: 0.8 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.color.setHex(L.fogColor).multiplyScalar(0.82);
   // отражения: окружение из неба раз в несколько секунд
   if (t - envT > 3) { envT = t; updateEnv(L.night); }
