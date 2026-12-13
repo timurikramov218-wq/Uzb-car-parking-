@@ -17,17 +17,18 @@
 <!-- HUD -->
 <div id="hud" hidden>
   <button class="pause" id="btn-pause" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg></button>
+  <button class="cam" id="btn-cam" aria-label="Сменить камеру"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
   <div class="score"><small>Очки</small><b id="score">0</b><span id="mult" class="mult">×1</span></div>
   <div class="dist"><b id="dist">0.0</b><small>км</small></div>
   <div class="banner" id="banner"></div>
   <div class="pops" id="pops"></div>
-  <div class="speed"><b id="speed">0</b><small>км/ч</small><div class="nitro"><i id="nitro"></i></div></div>
+  <div class="speed"><div class="sp"><b id="speed">0</b><span class="gear" id="gear">1</span></div><small>км/ч</small><div class="rpm"><i id="rpm"></i></div><div class="nitro"><i id="nitro"></i></div></div>
 </div>
 
 <!-- Сенсорное управление -->
 <div id="touch" hidden>
   <div class="t-steer"><button data-k="left" aria-label="Влево"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><button data-k="right" aria-label="Вправо"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
-  <div class="t-pedals"><button data-k="nitro" class="n" aria-label="Нитро">N₂O</button><button data-k="down" class="brake" aria-label="Тормоз">Т</button><button data-k="up" class="gas" aria-label="Газ">ГАЗ</button></div>
+  <div class="t-pedals"><div class="t-col"><button data-k="nitro" class="n" aria-label="Нитро">N₂O</button><button data-k="hand" class="n hb" aria-label="Ручник">РУЧ</button></div><button data-k="down" class="brake" aria-label="Тормоз">Т</button><button data-k="up" class="gas" aria-label="Газ">ГАЗ</button></div>
 </div>
 
 <!-- Меню -->

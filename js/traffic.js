@@ -59,7 +59,7 @@ export class Traffic {
       m.position.set(f.x + f.rx * c.u, f.y + 0.02, f.z + f.rz * c.u);
       m.rotation.set(-Math.atan(f.grade) * c.dir, f.h + (c.dir < 0 ? Math.PI : 0) + (c.ut - c.u) * 0.04 * c.dir, 0);
       for (const w of m.userData.wheels) w.m.rotation.x += c.v * dt / m.userData.R;
-      m.userData.brake.emissiveIntensity = braking ? 3.5 : 0.6 + night * 0.8;
+      m.userData.brake.emissiveIntensity = braking ? 6 : 1 + night * 1.4;
     }
   }
 }

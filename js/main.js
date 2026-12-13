@@ -9,11 +9,13 @@ import { ORDER, BIOMES, lightingAt, biomeAt } from './biomes.js';
 import { Road, SEA_Y } from './road.js';
 import { buildCar, buildModelCar, loadModels } from './cars.js';
 import { Traffic } from './traffic.js';
+import { newState, step, rail } from './physics.js';
+import { Skids, Smoke } from './fx.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
 const SAVE = 'shashki-mania-v1';
-const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0 }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
 
 // ---------- рендер: HDR, тени, ACES, свечение (bloom) ----------
@@ -69,9 +71,9 @@ let sea;
 let ring, ringAmp = 1;
 
 // ---------- игрок ----------
-const input = { left: false, right: false, up: false, down: false, nitro: false };
-const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); });
+const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
+const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -80,7 +82,8 @@ document.querySelectorAll('#touch button').forEach(b => {
   b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
 });
 
-const P = { s: 0, u: 5.25, v: 0, yaw: 0, steer: 0, nitro: 1, crashed: false, crashT: 0, spin: 0 };
+const P = Object.assign(newState(), { yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0 });
+let skids, smoke;
 let road, traffic, car, headL = [], playing = false, paused = false, run = null;
 const fr = {};
 
@@ -98,11 +101,24 @@ const audio = {
       this.wg = c.createGain(); this.wg.gain.value = 0; n.connect(bp); bp.connect(this.wg); this.wg.connect(M); n.start();
     } catch { this.ctx = null; }
   },
-  update(v, gas, on) {
-    if (!this.ctx) return; const t = this.ctx.currentTime, gear = Math.min(5, Math.floor(v / 14)), rpm = 0.25 + ((v - gear * 14) / 14) * 0.75;
-    this.o1.frequency.setTargetAtTime(60 + rpm * 140 + gear * 8, t, 0.04); this.o2.frequency.setTargetAtTime(30 + rpm * 70 + gear * 4, t, 0.04);
-    this.lp.frequency.setTargetAtTime(500 + (gas ? 1200 : 300) * rpm, t, 0.08);
-    this.eg.gain.setTargetAtTime(on ? (gas ? 0.13 : 0.07) : 0, t, 0.1); this.wg.gain.setTargetAtTime(on ? Math.min(0.25, v * v / 25000) : 0, t, 0.2);
+  update(P, on) {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    if (!P) { this.eg.gain.setTargetAtTime(0, t, 0.1); this.wg.gain.setTargetAtTime(0, t, 0.2); this.squeal(0); return; }
+    // V8: основная гармоника — половина частоты вспышек; на газу ярче и громче
+    const rpm = P.rpm, f0 = rpm / 60 * 2;
+    this.o1.frequency.setTargetAtTime(f0, t, 0.03); this.o2.frequency.setTargetAtTime(f0 / 2, t, 0.03);
+    this.lp.frequency.setTargetAtTime(380 + P.thr * 1500 + rpm * 0.12, t, 0.05);
+    this.eg.gain.setTargetAtTime(on ? 0.05 + P.thr * 0.1 + (P.shiftT > 0 ? -0.04 : 0) : 0, t, 0.05);
+    this.wg.gain.setTargetAtTime(on ? Math.min(0.25, P.v * P.v / 25000) : 0, t, 0.2);
+  },
+  squeal(k) {
+    if (!this.ctx) return;
+    if (!this.sq) {
+      const c = this.ctx, buf = c.createBuffer(1, c.sampleRate, c.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const n = c.createBufferSource(); n.buffer = buf; n.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 5;
+      this.sq = c.createGain(); this.sq.gain.value = 0; n.connect(bp); bp.connect(this.sq); this.sq.connect(this.m); n.start(); this.sqf = bp;
+    }
+    const t = this.ctx.currentTime; this.sq.gain.setTargetAtTime(k * 0.22, t, 0.06); this.sqf.frequency.setTargetAtTime(1400 + k * 600, t, 0.1);
   },
   hit(k = 1) { if (!this.ctx) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(140, c.currentTime); o.frequency.exponentialRampToValueAtTime(35, c.currentTime + 0.4); g.gain.setValueAtTime(0.5 * k, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.5); o.connect(g); g.connect(this.m); o.start(); o.stop(c.currentTime + 0.5); },
   whoosh() { if (!this.ctx) return; const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 0.35, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length); const s = c.createBufferSource(); s.buffer = b; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; const g = c.createGain(); g.gain.value = 0.35; s.connect(f); f.connect(g); g.connect(this.m); s.start(); },
@@ -116,7 +132,8 @@ function banner(t) { const b = $('banner'); b.textContent = t; b.classList.add('
 function startRun() {
   audio.init();
   traffic.reset();
-  Object.assign(P, { s: 30, u: 5.25, v: 22, yaw: 0, steer: 0, nitro: 1, crashed: false, crashT: 0, spin: 0 });
+  Object.assign(P, newState(), { s: 30, u: 5.25, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0 });
+  skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0;
   run = { score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
   road.prime(P.s);
   for (const c of traffic.cars) c.passed = false;
@@ -141,30 +158,25 @@ $('btn-run').onclick = startRun; $('btn-again').onclick = startRun; $('btn-resta
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = save.gfx === 'ultra' ? 'high' : 'ultra'; persist(); applyGfx(); };
 
-// ---------- физика игрока (в координатах трассы) ----------
-const VMAX = 80, VNITRO = 92;     // 288 и 331 км/ч
+// ---------- физика игрока: см. physics.js ----------
+let curL = null;
 function physics(dt) {
-  if (P.crashed) { P.crashT += dt; P.v *= Math.exp(-dt * 1.6); P.spin += dt * P.v * 0.08; P.s += P.v * dt; return; }
-  const nitroOn = input.nitro && P.nitro > 0.02 && input.up;
-  const vmax = nitroOn ? VNITRO : VMAX;
-  let a = 0;
-  if (input.up) a = 10.5 * Math.pow(Math.max(0, 1 - P.v / vmax), 0.65) + (nitroOn ? 7 : 0);
-  if (input.down) a -= P.v > 1 ? 22 : 0;
-  a -= 0.6 + P.v * P.v * 0.00035;
-  P.v = Math.max(0, P.v + a * dt);
+  if (P.crashed) { P.crashT += dt; P.vx *= Math.exp(-dt * 1.6); P.v = Math.abs(P.vx); P.crashSpin += dt * P.v * 0.08; P.s += P.v * dt; return; }
+  const f = road.frame(P.s, fr), L = curL;
+  const mu = 1.06 * (1 - 0.16 * L.wet) * (1 - 0.25 * L.snow);
+  P.nitroOK = P.nitro > 0.02;
+  step(P, input, { k: f.k, grade: f.grade, mu }, dt);
+  const nitroOn = input.nitro && P.nitroOK && P.thr > 0.5;
   P.nitro = Math.max(0, Math.min(1, P.nitro + (nitroOn ? -dt / 4 : dt / 22)));
-  // руль: на скорости меньше угол, плавный возврат; машина сама выравнивается по дороге
-  const want = ((input.left ? 1 : 0) - (input.right ? 1 : 0)) * 0.42 / (1 + P.v * P.v / 900);
-  P.steer += Math.max(-dt * 2.4, Math.min(dt * 2.4, want - P.steer));
-  P.yaw += (P.v * P.steer / 2.7) * dt; P.yaw *= Math.exp(-dt * 2.2); P.yaw = Math.max(-0.45, Math.min(0.45, P.yaw));
-  const f = road.frame(P.s, fr);
-  P.u += (P.v * Math.sin(-P.yaw) + f.k * P.v * P.v * 0.0035) * dt;     // в повороте немного выносит наружу
-  P.s += P.v * Math.cos(P.yaw) * dt;
-  // отбойники/обочины: трение и искры
-  const uMin = ROAD.left + 1.3, uMax = ROAD.right - 1.3;
-  if (P.u < uMin || P.u > uMax) { P.u = Math.max(uMin, Math.min(uMax, P.u)); P.v *= Math.exp(-dt * 1.4); P.yaw *= 0.5; run.scrape += dt; if (run.scrape > 0.15) { run.scrape = 0; shake = Math.max(shake, 0.35); audio.hit(0.3); } run.combo = 0; run.mult = 1; }
-  // гравитационная поправка на уклон
-  P.v = Math.max(0, P.v - f.grade * 9.81 * dt * 0.85);           // в подъём тяжелее, на спуске разгоняет
+  // отбойники: удар, искры, скрежет; сильный удар — авария
+  const hit = rail(P, ROAD.left + 1.25, ROAD.right - 1.25);
+  if (P.u <= ROAD.left + 1.26 || P.u >= ROAD.right - 1.26) {
+    if (hit > 13) { P.crashed = true; shake = 1.2; audio.hit(1); endRun(); return; }
+    if (hit > 1) { shake = Math.max(shake, Math.min(1, hit * 0.08)); audio.hit(Math.min(1, 0.2 + hit * 0.06)); }
+    run.scrape += dt; if (run.scrape > 0.2) { run.scrape = 0; shake = Math.max(shake, 0.25); audio.hit(0.2); }
+    run.combo = 0; run.mult = 1;
+  }
+  P.yaw = P.psi;
 }
 // столкновения и близкие обгоны
 function scoring(dt) {
@@ -193,23 +205,64 @@ function scoring(dt) {
   if (P.u < -0.6 && P.v > 22) { run.oncomingT += dt; run.score += 40 * dt * run.mult; if (run.oncomingT > 1) { run.oncomingT = 0; pop('ВСТРЕЧНАЯ +' + fmt(40 * run.mult), 'hot'); } }
 }
 
-// ---------- камера ----------
-const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(); let snapCam = true, shake = 0;
+// ---------- камера: режимы (C или кнопка) и обзор пальцем/мышью ----------
+const CAMS = [
+  { name: 'Сзади', dist: 5.6, hgt: 1.5, look: 0.85, fov: 60 },
+  { name: 'Сзади далеко', dist: 8.6, hgt: 2.5, look: 1.0, fov: 58 },
+  { name: 'Капот', inside: true, z: 0.35, y: 1.22, fov: 70 },
+  { name: 'Бампер', inside: true, z: 2.45, y: 0.55, fov: 72 },
+];
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
+const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9 };
+function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; if (playing) pop('Камера: ' + CAMS[save.cam].name); }
+$('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
+{
+  const cv = $('game');
+  cv.addEventListener('pointerdown', e => { orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => {
+    const d = orbit.drag; if (!d || d.id !== e.pointerId) return;
+    orbit.yaw -= (e.clientX - d.x) * 0.008; orbit.pitch = Math.max(-0.35, Math.min(1.1, orbit.pitch + (e.clientY - d.y) * 0.006));
+    d.x = e.clientX; d.y = e.clientY; orbit.idle = 0;
+  });
+  const up = e => { if (orbit.drag && orbit.drag.id === e.pointerId) orbit.drag = null; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+}
 function updateCamera(dt) {
-  const f = road.frame(P.s, fr), h = f.h + P.yaw;
-  const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = f.y;
-  const fx = Math.sin(h), fz = Math.cos(h), sp = P.v / VMAX;
-  const dist = 5.6 + sp * 1.5, hgt = 1.55 + sp * 0.35;
-  const want = new THREE.Vector3(x - fx * dist, y + hgt, z - fz * dist);
-  const ah = road.frame(P.s + 16, {}), look = new THREE.Vector3(ah.x + ah.rx * P.u, ah.y + 0.85, ah.z + ah.rz * P.u).lerp(new THREE.Vector3(x + fx * 10, y + 0.85, z + fz * 10), 0.6);
-  const k = snapCam ? 1 : 1 - Math.exp(-dt * 7); snapCam = false;
-  camPos.lerp(want, k); camLook.lerp(look, k);
-  camera.position.copy(camPos); shake = Math.max(0, shake - dt * 1.8);
-  const sh = shake * 0.25 + (sp > 0.75 ? (sp - 0.75) * 0.06 : 0);
+  const C = CAMS[save.cam], f = road.frame(P.s, fr), carH = f.h + P.psi;
+  const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = f.y, sp = Math.min(1.2, P.v / 80);
+  // обзор: пока палец на экране — держим, потом плавно возвращаем назад
+  if (!orbit.drag) { orbit.idle += dt; if (orbit.idle > 1.2) { const k = 1 - Math.exp(-dt * 2.5); orbit.yaw -= orbit.yaw * k; orbit.pitch -= orbit.pitch * k; } }
+  orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
+  if (C.inside) {
+    // вид из машины: камера жёстко на кузове, обзор — поворот головы
+    const fx = Math.sin(carH), fz = Math.cos(carH);
+    camPos.set(x + fx * C.z, y + C.y + f.grade * C.z, z + fz * C.z);
+    const lh = carH + orbit.yaw, lp = orbit.pitch * 0.6 - 0.04;
+    camLook.set(camPos.x + Math.sin(lh) * 10, camPos.y + Math.sin(-lp) * 10 + f.grade * 10, camPos.z + Math.cos(lh) * 10);
+    camera.position.copy(camPos); camera.lookAt(camLook);
+    camera.rotation.z += -P.ay * 0.0025;
+    snapCam = false;
+  } else {
+    // погоня: камера следует за направлением движения (при заносе видно машину боком)
+    const beta = P.v > 4 ? Math.atan2(P.vy, Math.max(1, P.vx)) : 0;
+    const target = carH + beta * 0.75;
+    let dh = Math.atan2(Math.sin(target - camH), Math.cos(target - camH));
+    camH = snapCam ? target : camH + dh * (1 - Math.exp(-dt * 6));
+    const h = camH + orbit.yaw + Math.PI, pitch = orbit.pitch;
+    const dist = C.dist + sp * 1.4 + Math.max(0, pitch) * 1.5, hgt = C.hgt + sp * 0.3;
+    const la = 8 * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
+    V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
+    const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
+    const k = snapCam ? 1 : 1 - Math.exp(-dt * 9);
+    camPos.lerp(want, k); camLook.lerp(V2, snapCam ? 1 : 1 - Math.exp(-dt * 12)); snapCam = false;
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+    camera.rotation.z += -P.ay * 0.0018;
+  }
+  shake = Math.max(0, shake - dt * 1.8);
+  const sh = shake * 0.22 + (sp > 0.75 ? (sp - 0.75) * 0.05 : 0) + Math.min(0.04, P.slideR * 0.2);
   camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh;
-  camera.lookAt(camLook);
-  camera.rotation.z += P.steer * 0.04 * sp;
-  const fov = 60 + sp * 16 + (input.nitro && P.nitro > 0.02 && input.up ? 6 : 0);
+  const fov = C.fov + sp * 14 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 6 : 0);
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
 }
 
@@ -248,14 +301,38 @@ function lighting(dt, t) {
 }
 
 // ---------- машина игрока ----------
+const brakeGlow = [], WP = new THREE.Vector3(), WV = new THREE.Vector3();
 function placePlayer(dt) {
-  const f = road.frame(P.s, fr), h = f.h + P.yaw + P.spin;
+  const f = road.frame(P.s, fr), h = f.h + P.psi + P.crashSpin;
   car.position.set(f.x + f.rx * P.u, f.y + 0.02, f.z + f.rz * P.u);
   car.rotation.set(-Math.atan(f.grade), h, 0);
-  const b = car.userData.body; b.rotation.z = THREE.MathUtils.lerp(b.rotation.z, -P.steer * P.v * 0.004, 0.2); b.rotation.x = THREE.MathUtils.lerp(b.rotation.x, input.down ? 0.02 : input.up ? -0.012 : 0, 0.1);
-  for (const w of car.userData.wheels) { w.m.rotation.x += P.v * dt / car.userData.R; if (w.front) w.m.rotation.y = P.steer * 1.2; }
-  car.userData.brake.emissiveIntensity = input.down ? 4 : 0.8;
-  const nt = lightingAt(P.s, ORDER).night, tn = lighting.tun || 0; for (const sp of headL) sp.intensity = Math.max(nt, tn) * 60; if (car.userData.head) car.userData.head.emissiveIntensity = 0.6 + Math.max(nt, tn) * 3;
+  // крен в повороте и клевок/приседание от ускорений (подвеска)
+  const b = car.userData.body, kk = 1 - Math.exp(-dt * 7);
+  b.rotation.z += (Math.max(-0.065, Math.min(0.065, P.ay * 0.006)) - b.rotation.z) * kk;
+  b.rotation.x += (Math.max(-0.045, Math.min(0.035, -P.ax * 0.004)) - b.rotation.x) * kk;
+  const R = car.userData.R;
+  for (const w of car.userData.wheels) {
+    const k = w.front ? 1 : P.lock > 0.5 ? 0 : 1 + P.spin * 0.8;
+    w.m.rotation.x += P.vx * dt / R * k;
+    if (w.front) w.m.rotation.y = P.steer;
+  }
+  // фонари: габариты всегда, стоп-сигнал ярко; ночью и в тоннеле фары светят
+  const lit = Math.max(curL.night, lighting.tun || 0), braking = (P.brk > 0.1 && P.vx > 0.5) || input.hand;
+  car.userData.brake.emissiveIntensity = braking ? 10 : 1.6 + lit * 2;
+  for (const g of brakeGlow) g.material.opacity = braking ? 0.9 : 0.12 + lit * 0.35;
+  for (const sp of headL) sp.intensity = lit * 60; if (car.userData.head) car.userData.head.emissiveIntensity = 0.6 + lit * 3;
+  // следы и дым из-под колёс при заносе, пробуксовке, ручнике
+  const burn = P.spin > 0.35 && P.v < 22, rear = P.slideR > 0.025 || burn || P.lock > 0.5, front = P.slideF > 0.05;
+  const amt = Math.min(1, P.slideR * 4 + (burn ? P.spin * 0.6 : 0) + P.lock * 0.6);
+  WV.set(Math.sin(h) * P.vx, 0, Math.cos(h) * P.vx);
+  car.userData.wheels.forEach((w, i) => {
+    const on = (w.front ? front : rear) && P.v > 3 && !P.crashed;
+    car.localToWorld(WP.set(w.m.position.x, 0, w.m.position.z));
+    skids.mark(i, WP, on);
+    if (on && !w.front && Math.random() < 0.35 + amt) smoke.emit(WP, WV, 0.8 + amt);
+  });
+  smoke.update(dt, Math.max(0.15, 1 - curL.night * 0.75 - (lighting.tun || 0) * 0.5));
+  audio.squeal(P.v > 4 && !P.crashed ? Math.min(1, Math.max(P.slideR * 5, P.slideF * 4, burn ? P.spin * 0.6 : 0, P.lock)) : 0);
 }
 
 // ---------- цикл ----------
@@ -264,21 +341,23 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05); t += dt;
   if (!road) return;
+  curL = lightingAt(P.s, ORDER);
   if (playing && !paused) {
-    physics(dt); scoring(dt); traffic.update(dt, P, BIOMES[lightingAt(P.s, ORDER).key].traffic, lightingAt(P.s, ORDER).night);
+    physics(dt); scoring(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night);
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     road.update(P.s); placePlayer(dt); updateCamera(dt); lighting(dt, t);
     $('speed').textContent = Math.round(P.v * 3.6); $('score').textContent = fmt(run.score); $('dist').textContent = (P.s / 1000).toFixed(1);
+    $('gear').textContent = P.vx < -0.3 ? 'R' : P.gear; $('rpm').style.width = Math.min(100, P.rpm / 72) + '%'; $('rpm').classList.toggle('red', P.rpm > 6500);
     $('mult').textContent = '×' + run.mult; $('mult').classList.toggle('hot', run.mult >= 5); $('nitro').style.width = P.nitro * 100 + '%';
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
-    audio.update(P.v, input.up, !P.crashed);
+    audio.update(P, !P.crashed);
   } else if (!playing && $('over').hidden) {
     // меню: машина сама едет по трассе, камера облетает
-    P.s += dt * 26; P.v = 26; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
+    P.s += dt * 26; P.v = P.vx = 26; P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
     const f = road.frame(P.s, fr), a = t * 0.15, x = f.x + f.rx * P.u, z = f.z + f.rz * P.u;
     camera.position.set(x + Math.sin(a + f.h + 1.2) * 8.5, f.y + 2.2, z + Math.cos(a + f.h + 1.2) * 8.5); camera.lookAt(x, f.y + 0.8, z);
-    camera.fov = 50; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(0, false, false);
-  } else audio.update(0, false, false);
+    camera.fov = 50; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
+  } else audio.update(null, false);
   composer.render();
 }
 
@@ -289,6 +368,13 @@ function frame() {
   traffic = new Traffic(scene, road);
   await loadModels([['merc', 'models/merc.glb']]);
   car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);
+  skids = new Skids(scene); smoke = new Smoke(scene);
+  // свечение стоп-сигналов (ореол вокруг фонарей)
+  const tb = car.userData.tailBox;
+  if (tb) for (const x of [tb.min.x + 0.16, tb.max.x - 0.16]) {
+    const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xff2014, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+    g.position.set(x, (tb.min.y + tb.max.y) / 2, tb.min.z - 0.05); g.scale.set(0.9, 0.5, 1); car.userData.body.add(g); brakeGlow.push(g);
+  }
   // фары: два прожектора, днём выключены (число источников постоянное — шейдеры не пересобираются)
   headL = []; for (const sx of [-0.55, 0.55]) { const sp = new THREE.SpotLight(0xfff1dc, 0, 90, 0.42, 0.55, 1.6); sp.position.set(sx, 0.7, car.userData.len / 2 - 0.2); sp.target.position.set(sx * 1.4, 0, 30); car.add(sp, sp.target); headL.push(sp); }
   // мягкая тень-пятно под машиной
@@ -301,7 +387,7 @@ function frame() {
     g.computeVertexNormals(); ring = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x888888, side: THREE.BackSide, fog: false })); scene.add(ring); }
   applyGfx();
   road.prime(0); updateEnv(0);
-  $('load').textContent = 'Стрелки/WASD — руль и газ · Shift — нитро · P — пауза';
+  $('load').textContent = 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · мышью/пальцем — обзор · P — пауза';
   showBest();
   frame();
   window.__sm = { P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; } };

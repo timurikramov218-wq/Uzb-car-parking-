@@ -51,6 +51,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 #hud > * { position: absolute; }
 #hud button { pointer-events: auto; }
 .pause { top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); width: 44px; height: 44px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); display: grid; place-items: center; }
+.cam { top: max(14px, env(safe-area-inset-top)); left: calc(max(14px, env(safe-area-inset-left)) + 54px); width: 44px; height: 44px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); display: grid; place-items: center; }
+.cam svg { width: 20px; height: 20px; }
 .pause svg { fill: currentColor; stroke: none; width: 14px; height: 14px; }
 .score { top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: grid; justify-items: center; text-shadow: 0 2px 12px rgba(0,0,0,0.6); }
 .score small { font: 600 10px var(--body); letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
@@ -69,6 +71,11 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .speed { right: max(22px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); display: grid; justify-items: end; text-shadow: 0 3px 14px rgba(0,0,0,0.6); }
 .speed b { font-weight: 900; font-size: 76px; line-height: 0.9; font-style: italic; font-variant-numeric: tabular-nums; }
 .speed small { font: 700 11px var(--body); letter-spacing: 0.3em; color: var(--muted); }
+.sp { display: flex; align-items: flex-start; gap: 8px; }
+.gear { font: 900 22px var(--display); color: var(--acc); border: 1px solid var(--line); background: var(--panel); min-width: 34px; text-align: center; padding: 2px 6px; margin-top: 6px; font-style: normal; }
+.rpm { width: 160px; height: 3px; background: rgba(255,255,255,0.15); margin-top: 8px; overflow: hidden; }
+.rpm i { display: block; height: 100%; width: 0; background: var(--text); }
+.rpm i.red { background: var(--hot); }
 .nitro { width: 160px; height: 4px; background: rgba(255,255,255,0.15); margin-top: 10px; overflow: hidden; }
 .nitro i { display: block; height: 100%; width: 100%; background: var(--cool); transition: width .1s; }
 
@@ -80,7 +87,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .t-steer { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); display: flex; gap: 18px; }
 .t-steer button { width: 92px; height: 92px; border-radius: 50%; }
 .t-pedals { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; gap: 16px; }
-.t-pedals .n { width: 62px; height: 62px; border-radius: 50%; margin-bottom: 30px; font-size: 11px; }
+.t-col { display: flex; flex-direction: column; gap: 12px; margin-bottom: 4px; }
+.t-pedals .n { width: 62px; height: 62px; border-radius: 50%; font-size: 11px; }
 .t-pedals .brake { width: 80px; height: 96px; border-radius: 22px; }
 .t-pedals .gas { width: 92px; height: 132px; border-radius: 24px; }
 @media (pointer: coarse) { .speed { bottom: auto; top: max(64px, calc(env(safe-area-inset-top) + 64px)); } .speed b { font-size: 52px; } .dist { top: max(18px, env(safe-area-inset-top)); } }

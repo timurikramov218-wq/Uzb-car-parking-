@@ -1,95 +1,291 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// Машины. Пока нет твоих моделей — аккуратные процедурные кузова (профиль сбоку, выдавленный с фаской),
-// стёкла, колёса с дисками, фары/фонари со свечением. Когда пришлёшь GLB — подставятся вместо них.
-// Вперёд по +z, ширина по x.
-export const PAINTS = ['#e9e9e5', '#0f1013', '#a9adb2', '#4b4f55', '#1a2c4e', '#5a1219', '#a3141c', '#1f3a2e', '#c9c3b5', '#2f5f9e'];
+// Машины потока: процедурные кузова с вырезанными колёсными арками, остеклением со стойками,
+// фарами и фонарями, бамперами, номерами, ручками, зеркалами и колёсами с дисками.
+// Неподвижные детали одной машины сливаются по материалам — несколько вызовов отрисовки на машину.
+// Вперёд по +z, ширина по x, низ колёс на y = 0.
+export const PAINTS = ['#e9e9e5', '#0f1013', '#a9adb2', '#4b4f55', '#1a2c4e', '#5a1219', '#a3141c', '#1f3a2e', '#c9c3b5', '#2f5f9e', '#6b7a52', '#8a5a2b', '#f2f2ee', '#16181c'];
 
+// len, wid; профиль кузова и кабины: [доля длины от зада, высота]; axles — оси (доля длины), R — радиус колеса
 const TYPES = {
-  // len, wid, hgt; профиль кузова и стекла: [доля длины от зада, высота]
-  coupe: { len: 4.55, wid: 1.92, body: [[0, 0.36], [0.005, 0.6], [0.03, 0.78], [0.14, 0.84], [0.32, 0.86], [0.6, 0.84], [0.8, 0.74], [0.93, 0.62], [0.995, 0.48], [1, 0.36]], cab: [[0.13, 0.82], [0.24, 1.06], [0.36, 1.2], [0.5, 1.21], [0.6, 1.1], [0.71, 0.84]], wheelR: 0.35 },
-  sedan: { len: 4.7, wid: 1.82, body: [[0, 0.38], [0.005, 0.7], [0.03, 0.9], [0.2, 0.94], [0.5, 0.93], [0.72, 0.9], [0.88, 0.8], [0.985, 0.64], [1, 0.38]], cab: [[0.17, 0.92], [0.27, 1.3], [0.38, 1.43], [0.6, 1.44], [0.7, 1.3], [0.79, 0.9]], wheelR: 0.33 },
-  hatch: { len: 3.95, wid: 1.74, body: [[0, 0.38], [0.004, 0.75], [0.02, 0.95], [0.3, 0.97], [0.62, 0.95], [0.84, 0.84], [0.98, 0.66], [1, 0.38]], cab: [[0.03, 0.96], [0.07, 1.38], [0.16, 1.5], [0.52, 1.51], [0.64, 1.3], [0.77, 0.95]], wheelR: 0.31 },
-  suv: { len: 4.85, wid: 1.96, body: [[0, 0.5], [0.004, 0.9], [0.02, 1.1], [0.4, 1.12], [0.74, 1.1], [0.9, 1.0], [0.99, 0.84], [1, 0.5]], cab: [[0.03, 1.1], [0.06, 1.66], [0.12, 1.8], [0.6, 1.82], [0.68, 1.6], [0.79, 1.1]], wheelR: 0.39 },
-  van: { len: 5.2, wid: 2.0, body: [[0, 0.45], [0.005, 2.1], [0.8, 2.12], [0.92, 1.4], [1, 1.05], [1, 0.45]], cab: [[0.78, 1.95], [0.86, 1.92], [0.93, 1.38], [0.8, 1.36]], wheelR: 0.36 },
-  truck: { len: 11.5, wid: 2.5, truck: true, wheelR: 0.52 },
+  coupe: { len: 4.55, wid: 1.92, R: 0.35, axles: [0.2, 0.79], body: [[0, 0.34], [0.004, 0.62], [0.03, 0.8], [0.14, 0.86], [0.32, 0.88], [0.6, 0.86], [0.8, 0.76], [0.93, 0.64], [0.995, 0.5], [1, 0.34]], cab: [[0.13, 0.84], [0.24, 1.07], [0.36, 1.21], [0.5, 1.22], [0.6, 1.11], [0.71, 0.86]] },
+  sedan: { len: 4.75, wid: 1.84, R: 0.33, axles: [0.19, 0.8], body: [[0, 0.36], [0.005, 0.72], [0.03, 0.92], [0.2, 0.96], [0.5, 0.95], [0.72, 0.92], [0.88, 0.82], [0.985, 0.66], [1, 0.36]], cab: [[0.17, 0.94], [0.27, 1.31], [0.38, 1.44], [0.6, 1.45], [0.7, 1.31], [0.79, 0.92]] },
+  hatch: { len: 4.0, wid: 1.76, R: 0.31, axles: [0.17, 0.81], body: [[0, 0.36], [0.004, 0.76], [0.02, 0.96], [0.3, 0.98], [0.62, 0.96], [0.84, 0.86], [0.98, 0.68], [1, 0.36]], cab: [[0.03, 0.97], [0.07, 1.39], [0.16, 1.51], [0.52, 1.52], [0.64, 1.31], [0.77, 0.96]] },
+  suv: { len: 4.85, wid: 1.96, R: 0.39, axles: [0.18, 0.8], body: [[0, 0.46], [0.004, 0.92], [0.02, 1.12], [0.4, 1.14], [0.74, 1.12], [0.9, 1.02], [0.99, 0.86], [1, 0.46]], cab: [[0.03, 1.12], [0.06, 1.67], [0.12, 1.81], [0.6, 1.83], [0.68, 1.61], [0.79, 1.12]], rails: true },
+  pickup: { len: 5.3, wid: 1.98, R: 0.4, axles: [0.17, 0.8], body: [[0, 0.5], [0.004, 1.06], [0.02, 1.1], [0.45, 1.1], [0.6, 1.12], [0.74, 1.12], [0.9, 1.04], [0.99, 0.88], [1, 0.5]], cab: [[0.44, 1.1], [0.46, 1.78], [0.5, 1.86], [0.64, 1.86], [0.7, 1.62], [0.78, 1.12]], bed: [0.02, 0.43] },
+  van: { len: 5.2, wid: 2.0, R: 0.36, axles: [0.16, 0.82], body: [[0, 0.42], [0.005, 2.08], [0.02, 2.14], [0.78, 2.14], [0.86, 1.92], [0.93, 1.32], [0.99, 1.0], [1, 0.42]], cab: [[0.74, 2.0], [0.8, 1.98], [0.86, 1.8], [0.9, 1.4], [0.74, 1.36]], van: true },
+  truck: { len: 11.5, wid: 2.5, R: 0.52, truck: true },
 };
-export const TRAFFIC_TYPES = ['sedan', 'sedan', 'hatch', 'hatch', 'suv', 'van', 'truck'];
+export const TRAFFIC_TYPES = ['sedan', 'sedan', 'sedan', 'hatch', 'hatch', 'coupe', 'suv', 'suv', 'pickup', 'van', 'truck'];
 
 const MAT = {};
 function mats() {
   if (MAT.glass) return;
-  MAT.glass = new THREE.MeshPhysicalMaterial({ color: 0x0c1116, metalness: 0.2, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6 });
-  MAT.dark = new THREE.MeshStandardMaterial({ color: 0x101113, roughness: 0.6, metalness: 0.2 });
-  MAT.tire = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.9 });
-  MAT.rim = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.9, roughness: 0.25 });
-  MAT.head = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 1.2 });
-  MAT.tail = new THREE.MeshStandardMaterial({ color: 0x5a0508, emissive: 0xff1a1a, emissiveIntensity: 0.9 });
-  MAT.chrome = new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: 1, roughness: 0.15 });
-  MAT.trailer = new THREE.MeshStandardMaterial({ color: 0xdedcd6, roughness: 0.55, metalness: 0.2 });
+  MAT.glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1015, metalness: 0.1, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.8, side: THREE.DoubleSide });
+  MAT.dark = new THREE.MeshStandardMaterial({ color: 0x0d0e10, roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide });
+  MAT.trim = new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: 0.22, metalness: 0.3, envMapIntensity: 1.2 });
+  MAT.plastic = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.75 });
+  MAT.tire = new THREE.MeshStandardMaterial({ color: 0x161617, roughness: 0.92, side: THREE.DoubleSide });
+  MAT.rimS = new THREE.MeshStandardMaterial({ color: 0xc9cdd3, metalness: 0.95, roughness: 0.22, envMapIntensity: 1.3, side: THREE.DoubleSide });
+  MAT.rimD = new THREE.MeshStandardMaterial({ color: 0x2b2d31, metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide });
+  MAT.disc = new THREE.MeshStandardMaterial({ color: 0x55575b, metalness: 0.8, roughness: 0.45 });
+  MAT.chrome = new THREE.MeshStandardMaterial({ color: 0xe6e9ee, metalness: 1, roughness: 0.08, envMapIntensity: 1.5 });
+  MAT.head = new THREE.MeshStandardMaterial({ color: 0xf4f6f8, emissive: 0xfff3df, emissiveIntensity: 1.4, roughness: 0.1, metalness: 0.4 });
+  MAT.headIn = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 1, roughness: 0.12, envMapIntensity: 1.6 });
+  MAT.drl = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe8f0ff, emissiveIntensity: 3 });
+  MAT.amber = new THREE.MeshStandardMaterial({ color: 0x7a4a08, emissive: 0xff8a10, emissiveIntensity: 0.25 });
+  MAT.lens = new THREE.MeshStandardMaterial({ color: 0x3a0204, roughness: 0.08, metalness: 0.2, envMapIntensity: 1.4 });
+  MAT.plate = new THREE.MeshStandardMaterial({ color: 0xf1f1ec, roughness: 0.5 });
+  MAT.trailer = new THREE.MeshStandardMaterial({ color: 0xe0ded8, roughness: 0.5, metalness: 0.25 });
 }
+function tailMat() { return new THREE.MeshStandardMaterial({ color: 0x4a0306, emissive: 0xff1410, emissiveIntensity: 1, roughness: 0.15, metalness: 0.3 }); }
 const paintCache = new Map();
 export function paint(hex) {
-  if (!paintCache.has(hex)) paintCache.set(hex, new THREE.MeshPhysicalMaterial({ color: hex, metalness: 0.45, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.3 }));
+  if (!paintCache.has(hex)) {
+    const l = new THREE.Color(hex).getHSL({}).l;
+    paintCache.set(hex, new THREE.MeshPhysicalMaterial({ color: hex, metalness: l < 0.1 ? 0.3 : 0.55, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 }));
+  }
   return paintCache.get(hex);
 }
 
-function profileGeo(pts, L, W, bevel) {
-  // гладкий контур: кривая через контрольные точки, низ — прямой
-  const curve = new THREE.CatmullRomCurve3(pts.map(([f, y]) => new THREE.Vector3(f * L - L / 2, y, 0)), false, 'centripetal', 0.5);
-  const sm = curve.getPoints(Math.max(24, pts.length * 10));
-  const sh = new THREE.Shape(); sm.forEach((p, i) => (i ? sh.lineTo(p.x, p.y) : sh.moveTo(p.x, p.y))); sh.closePath();
-  const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.05, W - bevel * 2), bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 6, curveSegments: 12 });
-  g.translate(0, 0, -(W - bevel * 2) / 2); g.rotateY(-Math.PI / 2); g.computeVertexNormals();
+// ---------- геометрия ----------
+function curvePts(pts, L, n) {
+  const c = new THREE.CatmullRomCurve3(pts.map(([f, y]) => new THREE.Vector3(f * L - L / 2, y, 0)), false, 'centripetal', 0.5);
+  return c.getPoints(n).map(p => new THREE.Vector2(p.x, p.y));
+}
+// выдавить боковой профиль на ширину W; фаска не раздувает размеры (bevelOffset)
+function extrude(shape, W, bev, seg = 5) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.02, W - bev * 2), bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelOffset: -bev, bevelSegments: seg, curveSegments: 16 });
+  g.translate(0, 0, -(W - bev * 2) / 2); g.rotateY(-Math.PI / 2); g.deleteAttribute('uv'); g.computeVertexNormals();
+  return g;      // после поворота: профиль x → z (вперёд), ширина → x
+}
+// профиль кузова с вырезами под колёса
+function bodyShape(top, axles, R) {
+  const sh = new THREE.Shape(); top.forEach((p, i) => (i ? sh.lineTo(p.x, p.y) : sh.moveTo(p.x, p.y)));
+  const yb = top[top.length - 1].y, ra = R + 0.07, cy = R;
+  for (const zc of [...axles].sort((a, b) => b - a)) {
+    const th = Math.asin(Math.max(-1, Math.min(1, (yb - cy) / ra))), dx = Math.cos(th) * ra;
+    sh.lineTo(zc + dx, yb); sh.absarc(zc, cy, ra, th, Math.PI - th, false); sh.lineTo(zc - dx, yb);
+  }
+  sh.closePath(); return sh;
+}
+// z поверхности профиля на высоте y (спереди или сзади)
+function surfX(pts, y, front) {
+  let best = front ? -1e9 : 1e9;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1]; if ((a.y - y) * (b.y - y) > 0 || a.y === b.y) continue;
+    const x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y); best = front ? Math.max(best, x) : Math.min(best, x);
+  }
+  return best;
+}
+const box = (w, h, d, x, y, z, rx = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); g.translate(x, y, z); return g; };
+const cyl = (r, h, x, y, z, seg = 16) => new THREE.CylinderGeometry(r, r, h, seg).rotateX(Math.PI / 2).translate(x, y, z);
+// лента по 2D-ломаной профиля (z, y), шириной ±hw по x, приподнятая по нормали на off — лобовое/заднее стекло
+function ribbon(pts, hw, off) {
+  const pos = [], idx = [];
+  pts.forEach((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], tx = b.x - a.x, ty = b.y - a.y, l = Math.hypot(tx, ty) || 1;
+    let nx = ty / l, ny = -tx / l; if (ny < 0) { nx = -nx; ny = -ny; }
+    const z = p.x + nx * off, y = p.y + ny * off; pos.push(-hw, y, z, hw, y, z);
+    if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
+  });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
-function wheel(R, w) {
-  const g = new THREE.Group(); g.rotation.order = 'YXZ';
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(R, R, w, 24).rotateZ(Math.PI / 2), MAT.tire);
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.68, R * 0.68, w + 0.02, 10).rotateZ(Math.PI / 2), MAT.rim);
-  g.add(tire, rim); return g;
+// плоская фигура профиля, поставленная на бок машины (x = const), лицом наружу
+function sideShape(shape, x, sx) {
+  const g = new THREE.ShapeGeometry(shape), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const zz = p.getX(i), yy = p.getY(i); p.setXYZ(i, x, yy, zz); }
+  if (sx > 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } }
+  g.deleteAttribute('uv'); g.computeVertexNormals(); return g;
 }
 
-// собрать машину; возвращает группу с userData { len, wid, wheels, brake: [материалы стоп-сигналов] }
+// ---------- колёса (общие геометрии) ----------
+const WG = new Map();
+function wheelGeo(R, w, style) {
+  const key = R + ':' + w + ':' + style; if (WG.has(key)) return WG.get(key);
+  // шина: профиль с закруглённым плечом, вращение вокруг оси
+  const pr = [], ri = R * 0.66, hw = w / 2;
+  pr.push(new THREE.Vector2(ri, -hw * 0.92));
+  for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI; pr.push(new THREE.Vector2(R - 0.05 + Math.cos(a) * 0.05, hw * 0.885 * Math.sin(a))); }
+  pr.push(new THREE.Vector2(ri, hw * 0.92));
+  const tire = new THREE.LatheGeometry(pr, 28).rotateZ(Math.PI / 2); tire.deleteAttribute('uv');
+  // диск: обод, спицы, ступица; тормозной диск
+  const parts = [], rimR = ri + 0.01, face = hw * 0.55;
+  parts.push(new THREE.CylinderGeometry(rimR, rimR, w * 0.84, 24, 1, true).rotateZ(Math.PI / 2));
+  parts.push(new THREE.TorusGeometry(rimR - 0.012, 0.016, 6, 28).rotateY(Math.PI / 2).translate(face, 0, 0));
+  parts.push(new THREE.CylinderGeometry(R * 0.13, R * 0.15, 0.06, 12).rotateZ(Math.PI / 2).translate(face - 0.02, 0, 0));
+  const n = style === 0 ? 5 : style === 1 ? 10 : 6;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, sw = style === 1 ? 0.025 : 0.05;
+    const s = new THREE.BoxGeometry(0.035, rimR - R * 0.13, sw).translate(0, (rimR + R * 0.13) / 2, 0); s.rotateX(a); s.translate(face - 0.025, 0, 0); parts.push(s);
+  }
+  const prep = p => { p = p.index ? p.toNonIndexed() : p; p.deleteAttribute('uv'); return p; };
+  const g = { tire, rim: mergeGeometries(parts.map(prep)), disc: new THREE.CylinderGeometry(R * 0.5, R * 0.5, 0.03, 20).rotateZ(Math.PI / 2).translate(-0.02, 0, 0) };
+  WG.set(key, g); return g;
+}
+function wheel(R, w, side, style, rimM) {
+  const G = wheelGeo(R, w, style), g = new THREE.Group(); g.rotation.order = 'YXZ';
+  const inner = new THREE.Group(); inner.scale.x = side; g.add(inner);     // лицевая сторона диска — наружу
+  const t = new THREE.Mesh(G.tire, MAT.tire); t.castShadow = true;
+  inner.add(t, new THREE.Mesh(G.rim, rimM), new THREE.Mesh(G.disc, MAT.disc));
+  return g;
+}
+
+// ---------- сборка ----------
+function finish(body, parts, castMats) {
+  for (const [mat, geos] of parts) {
+    if (!geos.length) continue;
+    const m = new THREE.Mesh(mergeGeometries(geos.map(x => (x.index ? x.toNonIndexed() : x)).map(x => { if (x.attributes.uv) x.deleteAttribute('uv'); return x; })), mat);
+    m.castShadow = castMats.includes(mat); m.receiveShadow = true; body.add(m);
+  }
+}
+
 export function buildCar(type, color) {
   mats();
   const T = TYPES[type], L = T.len, W = T.wid, g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-  const brake = MAT.tail.clone(), head = MAT.head;
+  const brake = tailMat(), P = paint(color), parts = new Map(), add = (m, geo) => { if (!parts.has(m)) parts.set(m, []); parts.get(m).push(geo); };
+  const rimM = Math.random() < 0.35 ? MAT.rimD : MAT.rimS, style = Math.floor(Math.random() * 3);
+  const wheels = [];
   if (T.truck) {
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(W, 2.6, 2.3), paint(color)); cab.position.set(0, 1.85, L / 2 - 1.2); body.add(cab);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(W - 0.15, 0.9, 0.05), MAT.glass); win.position.set(0, 2.55, L / 2 - 0.03); body.add(win);
-    const tr = new THREE.Mesh(new THREE.BoxGeometry(W, 3.0, L - 2.8), MAT.trailer); tr.position.set(0, 2.2, -1.2); body.add(tr);
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(W - 0.3, 0.4, L - 0.6), MAT.dark); chassis.position.set(0, 0.7, 0); body.add(chassis);
-    for (const sx of [-1, 1]) { const hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.05), head); hl.position.set(sx * (W / 2 - 0.35), 1.0, L / 2 + 0.01); body.add(hl); const tl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.05), brake); tl.position.set(sx * (W / 2 - 0.25), 0.9, -L / 2 - 0.01); body.add(tl); }
-  } else {
-    const bev = 0.16;
-    body.add(new THREE.Mesh(profileGeo(T.body, L, W, bev), paint(color)));
-    const cab = new THREE.Mesh(profileGeo(T.cab, L, W - 0.18, 0.08), MAT.glass); body.add(cab);
-    // крыша поверх стекла (тонкая, цвета кузова)
-    const top = T.cab.slice(1, 3), roof = new THREE.Mesh(new THREE.BoxGeometry(W - 0.3, 0.05, (top[1][0] - top[0][0]) * L * 0.92), paint(color));
-    roof.position.set(0, Math.max(top[0][1], top[1][1]) + 0.07, ((top[0][0] + top[1][0]) / 2 - 0.5) * L); body.add(roof);
-    // фары, фонари, решётка, зеркала
-    const fy = T.body[T.body.length - 2][1] - 0.08, ry = T.body[1][1] - 0.1;
-    for (const sx of [-1, 1]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.06), head); hl.position.set(sx * (W / 2 - 0.32), fy, L / 2 - 0.02); body.add(hl);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.09, 0.06), brake); tl.position.set(sx * (W / 2 - 0.3), ry, -L / 2 + 0.02); body.add(tl);
-      const mir = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.14), paint(color)); mir.position.set(sx * (W / 2 + 0.06), T.cab[0][1] + 0.12, (T.cab[T.cab.length - 1][0] - 0.55) * L); body.add(mir);
+    buildTruck(T, add, P, brake);
+    for (const z of [L / 2 - 1.55, -L / 2 + 1.35, -L / 2 + 2.65]) for (const sx of [-1, 1]) {
+      const w = wheel(T.R, 0.42, sx, 2, MAT.rimS); w.position.set(sx * (W / 2 - 0.3), T.R, z); g.add(w); wheels.push({ m: w, front: z > 0 });
     }
-    // колёсные арки: тёмные проёмы по бокам
-    for (const z of [L * 0.32, -L * 0.33]) for (const sx of [-1, 1]) { const a = new THREE.Mesh(new THREE.CircleGeometry(T.wheelR + 0.07, 24), MAT.dark); a.rotation.y = sx * Math.PI / 2; a.position.set(sx * (W / 2 + 0.004), T.wheelR, z); body.add(a); }
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(W * 0.45, 0.16, 0.04), MAT.dark); grille.position.set(0, fy - 0.16, L / 2 - 0.01); body.add(grille);
-    const under = new THREE.Mesh(new THREE.BoxGeometry(W - 0.2, 0.16, L - 0.4), MAT.dark); under.position.y = T.body[0][1] - 0.04; body.add(under);
+    finish(body, parts, [P, MAT.trailer]);
+    g.userData = { len: L, wid: W, wheels, brake, body, R: T.R };
+    return g;
   }
+  const R = T.R, top = curvePts(T.body, L, 90), axles = T.axles.map(f => f * L - L / 2);
+  // кузов с арками
+  add(P, extrude(bodyShape(top, axles, R), W, 0.11, 5));
+  // подкрылки — тёмные полуцилиндры внутри арок
+  for (const zc of axles) add(MAT.dark, new THREE.CylinderGeometry(R + 0.065, R + 0.065, W - 0.14, 18, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, R, zc));
+  // днище
+  add(MAT.dark, box(W - 0.3, 0.08, axles[1] - axles[0] - 2 * R - 0.1, 0, top[0].y + 0.02, (axles[0] + axles[1]) / 2));
+  // кабина: крыша и стойки цвета кузова (иногда чёрная крыша), стёкла — поверх
+  const Wc = W - 0.2, cab = curvePts(T.cab, L, 60), roofM = !T.van && Math.random() < 0.18 ? MAT.trim : P;
+  const maxY = Math.max(...cab.map(p => p.y)), iTop0 = cab.findIndex(p => p.y > maxY - 0.03), iTop1 = cab.length - 1 - [...cab].reverse().findIndex(p => p.y > maxY - 0.03);
+  const belt = Math.min(cab[0].y, cab[cab.length - 1].y) + 0.06;
+  if (!T.van) {
+    const cabSh = new THREE.Shape(); cab.forEach((p, i) => (i ? cabSh.lineTo(p.x, p.y) : cabSh.moveTo(p.x, p.y))); cabSh.closePath();
+    add(roofM, extrude(cabSh, Wc, 0.07, 4));
+    const front = cab.slice(iTop1).filter(p => p.y > cab[cab.length - 1].y + 0.04), rear = cab.slice(0, iTop0 + 1).filter(p => p.y > cab[0].y + 0.04);
+    if (front.length > 2) add(MAT.glass, ribbon(front, Wc / 2 - 0.1, 0.012));
+    if (rear.length > 2) add(MAT.glass, ribbon(rear, Wc / 2 - 0.12, 0.012));
+  } else {
+    // фургон: лобовое по наклонной передней части кузова
+    const z0 = 0.79 * L - L / 2, z1 = 0.925 * L - L / 2, ws = top.filter(p => p.x > z0 && p.x < z1 && p.y > 1.34);
+    if (ws.length > 2) add(MAT.glass, ribbon(ws, W / 2 - 0.12, 0.012));
+  }
+  // боковые окна: профиль кабины, сжатый внутрь; стойка B; хромированная линия окон
+  const cx = cab.reduce((s, p) => s + p.x, 0) / cab.length, cy = cab.reduce((s, p) => s + p.y, 0) / cab.length;
+  const win = cab.map(p => { const dx = p.x - cx, dy = p.y - cy, l = Math.hypot(dx, dy) || 1; return new THREE.Vector2(p.x - dx / l * 0.07, Math.max(belt, p.y - dy / l * 0.07)); });
+  const winSh = new THREE.Shape(win), sideX = T.van ? W / 2 + 0.004 : Wc / 2 + 0.004;
+  const zMid = (cab[iTop0].x + cab[iTop1].x) / 2 - 0.05;
+  for (const sx of [-1, 1]) {
+    add(MAT.glass, sideShape(winSh, sx * sideX, sx));
+    if (!T.van && !T.bed) add(MAT.trim, box(0.012, maxY - belt - 0.08, 0.09, sx * (sideX + 0.004), (maxY + belt) / 2 - 0.04, zMid));
+    add(MAT.trim, box(0.012, 0.025, Math.abs(cab[cab.length - 1].x - cab[0].x) - 0.2, sx * (sideX + 0.002), belt - 0.005, (cab[0].x + cab[cab.length - 1].x) / 2));
+  }
+  // пикап: кузов под чёрной крышкой
+  if (T.bed) { const z0 = T.bed[0] * L - L / 2, z1 = T.bed[1] * L - L / 2; add(MAT.plastic, box(W - 0.26, 0.02, z1 - z0, 0, T.body[2][1] + 0.005, (z0 + z1) / 2)); }
+  // перёд и зад
+  const zF = y => surfX(top, y, true), zR = y => surfX(top, y, false);
+  const bodyTop = T.body.reduce((m, p) => Math.max(m, p[1]), 0);
+  const hy = T.van ? 0.98 : Math.min(bodyTop - 0.14, T.body[T.body.length - 2][1] + 0.02), ty = T.van ? 1.05 : T.body[1][1] + (T.body[2][1] - T.body[1][1]) * 0.5;
+  const hz = zF(hy), tz = zR(ty), headStyle = Math.floor(Math.random() * 3), ly = top[top.length - 1].y + 0.07;
+  const aF = axles[1], aR = axles[0], tStyle = Math.floor(Math.random() * 3);
+  for (const sx of [-1, 1]) {
+    // фары: тёмный корпус, хромированный отражатель, две линзы, ходовые огни
+    const hx = sx * (W / 2 - 0.38);
+    add(MAT.trim, box(0.56, 0.17, 0.04, hx, hy, hz - 0.014));
+    add(MAT.headIn, box(0.5, 0.13, 0.03, hx, hy, hz - 0.004));
+    add(MAT.head, box(0.13, 0.09, 0.03, hx + sx * 0.14, hy + 0.005, hz + 0.008));
+    add(MAT.head, box(0.11, 0.08, 0.03, hx - sx * 0.02, hy + 0.005, hz + 0.008));
+    if (headStyle === 0) add(MAT.drl, box(0.5, 0.02, 0.02, hx, hy - 0.06, hz + 0.01));
+    else if (headStyle === 1) { add(MAT.drl, box(0.02, 0.12, 0.02, hx - sx * 0.22, hy, hz + 0.01)); add(MAT.drl, box(0.36, 0.018, 0.02, hx - sx * 0.04, hy + 0.065, hz + 0.01)); }
+    else add(MAT.drl, box(0.06, 0.06, 0.02, hx - sx * 0.17, hy, hz + 0.01));
+    add(MAT.amber, box(0.08, 0.05, 0.02, sx * (W / 2 - 0.12), hy - 0.01, zF(hy - 0.01) - 0.03));
+    // противотуманки в бампере
+    add(MAT.headIn, cyl(0.045, 0.03, sx * (W / 2 - 0.3), ly, zF(ly) - 0.004, 14));
+    // фонари: красная линза, внутри — светящиеся секции (стоп-сигнал), поворотник, задний ход
+    const tx = sx * (W / 2 - 0.34);
+    add(MAT.trim, box(0.58, 0.17, 0.03, tx, ty, tz + 0.006));
+    add(MAT.lens, box(0.54, 0.14, 0.03, tx, ty, tz - 0.004));
+    if (tStyle === 0) { add(brake, box(0.5, 0.025, 0.02, tx, ty + 0.035, tz - 0.016)); add(brake, box(0.5, 0.025, 0.02, tx, ty - 0.02, tz - 0.016)); }
+    else if (tStyle === 1) { add(brake, box(0.46, 0.03, 0.02, tx, ty + 0.045, tz - 0.016)); add(brake, box(0.03, 0.11, 0.02, tx + sx * 0.23, ty, tz - 0.016)); add(brake, box(0.09, 0.05, 0.02, tx - sx * 0.05, ty - 0.01, tz - 0.016)); }
+    else add(brake, box(0.32, 0.08, 0.02, tx + sx * 0.08, ty + 0.01, tz - 0.016));
+    add(MAT.amber, box(0.12, 0.03, 0.02, tx - sx * 0.17, ty - 0.045, tz - 0.016));
+    add(MAT.plate, box(0.08, 0.03, 0.02, tx - sx * 0.05, ty - 0.045, tz - 0.016));
+    add(MAT.lens, box(0.1, 0.04, 0.02, sx * (W / 2 - 0.25), top[0].y + 0.1, zR(top[0].y + 0.1) - 0.02));
+    // зеркала: на ножке у основания стойки A
+    const mz = cab[cab.length - 1].x - 0.18, my = belt + 0.1, mx = T.van ? W / 2 : Wc / 2;
+    add(P, box(0.2, 0.13, 0.12, sx * (mx + 0.16), my, mz)); add(MAT.trim, box(0.008, 0.1, 0.09, sx * (mx + 0.16), my, mz - 0.065));
+    add(MAT.trim, box(0.1, 0.035, 0.06, sx * (mx + 0.05), my - 0.05, mz + 0.02));
+    // линии дверей (не заходят на арки), ручки, пороги
+    const lim = z => Math.min(aF - R - 0.14, Math.max(aR + R + 0.14, z));
+    const dz = (T.van ? [cab[cab.length - 1].x - 0.05, cab[0].x - 0.1] : [cab[cab.length - 1].x - 0.05, zMid, cab[0].x + 0.25]).map(lim);
+    const dy0 = top[0].y + 0.08, dy1 = belt - 0.03, xs = sx * (W / 2 - 0.002);
+    for (const z of dz) add(MAT.dark, box(0.008, dy1 - dy0, 0.012, xs, (dy0 + dy1) / 2, z));
+    for (let i = 0; i < dz.length - 1; i++) add(MAT.chrome, box(0.02, 0.03, 0.16, sx * (W / 2 + 0.005), belt - 0.12, dz[i] - 0.22));
+    add(MAT.plastic, box(0.04, 0.09, aF - aR - 2 * R - 0.2, sx * (W / 2 - 0.015), top[0].y + 0.04, (aF + aR) / 2));
+  }
+  // световая полоса через весь зад у части машин; номера; эмблема
+  if (!T.van && Math.random() < 0.45) add(brake, box(W - 1.4, 0.035, 0.03, 0, ty + 0.04, zR(ty + 0.04) - 0.006));
+  add(MAT.plate, box(0.52, 0.12, 0.02, 0, ty - 0.24, zR(ty - 0.24) - 0.01));
+  const yb = top[top.length - 1].y;
+  add(MAT.plate, box(0.52, 0.11, 0.02, 0, yb + 0.17, zF(yb + 0.17) + 0.012));
+  // решётка между фарами, хромированная рамка и планки; эмблема; нижний воздухозаборник; задний бампер
+  const gy = hy - 0.005, gz = zF(gy), gw = W - 1.38;
+  add(MAT.trim, box(gw, 0.15, 0.04, 0, gy, gz - 0.012));
+  add(MAT.chrome, box(gw + 0.04, 0.018, 0.03, 0, gy + 0.08, gz - 0.004));
+  for (let i = 0; i < 3; i++) add(MAT.chrome, box(gw - 0.04, 0.01, 0.02, 0, gy - 0.045 + i * 0.045, gz + 0.012));
+  add(MAT.chrome, cyl(0.055, 0.02, 0, gy, gz + 0.02, 16));
+  add(MAT.trim, box(W * 0.62, 0.09, 0.04, 0, ly, zF(ly) - 0.012));
+  add(MAT.plastic, box(W - 0.3, 0.1, 0.05, 0, top[0].y + 0.08, zR(top[0].y + 0.08) + 0.015));
+  // выхлоп
+  for (const sx of (Math.random() < 0.5 ? [1] : [-1, 1])) add(MAT.chrome, cyl(0.045, 0.16, sx * (W / 2 - 0.45), top[0].y + 0.02, -L / 2 + 0.04, 12));
+  // рейлинги
+  if (T.rails) for (const sx of [-1, 1]) add(MAT.trim, box(0.04, 0.05, (cab[iTop1].x - cab[iTop0].x) + 0.3, sx * (Wc / 2 - 0.12), maxY + 0.09, (cab[iTop0].x + cab[iTop1].x) / 2));
   // колёса
-  const wheels = [], R = T.wheelR, wb = T.truck ? [L / 2 - 1.6, -L / 2 + 1.4, -L / 2 + 2.7] : [L * 0.32, -L * 0.33];
-  for (const z of wb) for (const sx of [-1, 1]) { const w = wheel(R, T.truck ? 0.4 : 0.24); w.position.set(sx * (W / 2 - (T.truck ? 0.3 : 0.1)), R, z); g.add(w); wheels.push({ m: w, front: z > 0 }); }
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  for (const zc of axles) for (const sx of [-1, 1]) {
+    const w = wheel(R, 0.25, sx, style, rimM); w.position.set(sx * (W / 2 - 0.16), R, zc); g.add(w); wheels.push({ m: w, front: zc > 0 });
+  }
+  finish(body, parts, [P, MAT.glass, roofM]);
   g.userData = { len: L, wid: W, wheels, brake, body, R };
   return g;
 }
 
-// ----- загрузка твоих GLB-моделей (когда пришлёшь) -----
+function buildTruck(T, add, P, brake) {
+  const L = T.len, W = T.wid, cz = L / 2 - 1.2;
+  // кабина: скруглённая, лобовое, окна, решётка, фары, козырёк, зеркала
+  const cabSh = new THREE.Shape(); [[-1.15, 0.75], [-1.15, 3.2], [0.9, 3.25], [1.12, 2.7], [1.18, 1.7], [1.16, 0.75]].forEach(([z, y], i) => (i ? cabSh.lineTo(z, y) : cabSh.moveTo(z, y))); cabSh.closePath();
+  add(P, extrude(cabSh, W, 0.12, 4).translate(0, 0, cz));
+  add(MAT.glass, box(W - 0.3, 0.85, 0.04, 0, 2.62, cz + 1.12, -0.1));
+  for (const sx of [-1, 1]) add(MAT.glass, box(0.02, 0.7, 0.8, sx * (W / 2 + 0.005), 2.55, cz + 0.55));
+  add(MAT.trim, box(W - 0.6, 0.75, 0.05, 0, 1.45, cz + 1.18));
+  for (let i = 0; i < 5; i++) add(MAT.chrome, box(W - 0.65, 0.025, 0.03, 0, 1.15 + i * 0.15, cz + 1.21));
+  add(MAT.plastic, box(W, 0.32, 0.25, 0, 0.82, cz + 1.12));
+  for (const sx of [-1, 1]) { add(MAT.headIn, box(0.4, 0.18, 0.05, sx * (W / 2 - 0.35), 0.95, cz + 1.24)); add(MAT.head, box(0.16, 0.1, 0.03, sx * (W / 2 - 0.3), 0.95, cz + 1.27)); add(MAT.drl, box(0.36, 0.02, 0.02, sx * (W / 2 - 0.35), 1.06, cz + 1.27)); }
+  add(P, box(W - 0.1, 0.08, 0.5, 0, 3.32, cz + 0.85));
+  for (const sx of [-1, 1]) add(MAT.trim, box(0.06, 0.5, 0.06, sx * (W / 2 + 0.25), 2.4, cz + 1.0));
+  // рама, баки, прицеп с рёбрами, боковая защита, фонари, номер
+  add(MAT.dark, box(W - 0.5, 0.35, L - 0.4, 0, 0.75, 0));
+  for (const sx of [-1, 1]) add(MAT.chrome, new THREE.CylinderGeometry(0.3, 0.3, 0.9, 18).rotateX(Math.PI / 2).translate(sx * (W / 2 - 0.35), 0.85, cz - 1.8));
+  const tr0 = -L / 2 + 0.05, tr1 = cz - 1.3;
+  add(MAT.trailer, box(W, 2.9, tr1 - tr0, 0, 2.55, (tr0 + tr1) / 2));
+  for (let z = tr0 + 0.4; z < tr1; z += 0.62) for (const sx of [-1, 1]) add(MAT.trailer, box(0.04, 2.8, 0.06, sx * (W / 2 + 0.02), 2.55, z));
+  add(MAT.plastic, box(W + 0.02, 0.12, tr1 - tr0, 0, 1.06, (tr0 + tr1) / 2));
+  for (const sx of [-1, 1]) add(MAT.dark, box(0.05, 0.35, L - 5.2, sx * (W / 2 - 0.05), 0.72, -0.6));
+  add(MAT.dark, box(W - 0.2, 0.12, 0.12, 0, 0.55, -L / 2 + 0.2));
+  for (const sx of [-1, 1]) { add(brake, box(0.32, 0.16, 0.05, sx * (W / 2 - 0.3), 0.85, -L / 2 + 0.06)); add(MAT.amber, box(0.16, 0.16, 0.05, sx * (W / 2 - 0.62), 0.85, -L / 2 + 0.06)); add(MAT.plastic, box(0.5, 0.5, 0.02, sx * (W / 2 - 0.3), 0.4, -L / 2 + 1.0)); }
+  add(MAT.plate, box(0.52, 0.12, 0.02, 0, 0.85, -L / 2 + 0.06));
+  add(MAT.trim, box(0.02, 2.7, 0.02, 0, 2.55, -L / 2 + 0.04));
+}
+
+// ----- загрузка GLB-моделей -----
 export const MODELS = new Map();
 export async function loadModels(list) {
   if (!list.length) return;
@@ -105,14 +301,16 @@ export function buildModelCar(id, len = 4.55) {
   const src = MODELS.get(id); if (!src) return null;
   mats();
   const sc = src.clone(true);
-  // своя копия материалов: стоп-сигналы и фары меняют яркость
-  const brake = new THREE.MeshStandardMaterial({ color: 0x5a0508, emissive: 0xff1a1a, emissiveIntensity: 0.8 });
+  // задние фонари модели — материал bulb_red под тёмным стеклом; своя копия, чтобы менять яркость.
+  // (материал «material» — это красные суппорты, их не трогаем)
+  const brake = new THREE.MeshStandardMaterial({ color: 0x5a0306, emissive: 0xff1208, emissiveIntensity: 2, roughness: 0.3 });
   const headM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4e0, emissiveIntensity: 0.6 });
+  const tails = [];
   sc.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true;
     const n = o.material.name || '';
-    if (n === 'bulb_red' || n === 'red' || n === 'material') o.material = brake;
+    if (n === 'bulb_red') { o.material = brake; tails.push(o); }
     else if (n === 'bulb') o.material = headM;
     else { o.material = o.material.clone(); o.material.envMapIntensity = n === 'body' ? 1.35 : 1.1; }
   });
@@ -120,12 +318,25 @@ export function buildModelCar(id, len = 4.55) {
   const body = new THREE.Group(); body.add(inner);
   const g = new THREE.Group(); g.add(body);
   g.updateMatrixWorld(true);
-  let box = new THREE.Box3().setFromObject(g);
-  const k = len / (box.max.z - box.min.z); inner.scale.setScalar(k); g.updateMatrixWorld(true);
-  box = new THREE.Box3().setFromObject(g); const c = box.getCenter(new THREE.Vector3());
-  inner.position.set(-c.x, -box.min.y, -c.z); g.updateMatrixWorld(true);
-  box = new THREE.Box3().setFromObject(g); const size = box.getSize(new THREE.Vector3());
-  // колёса: оси в центре каждого колеса, руль и вращение на оси
+  let bx = new THREE.Box3().setFromObject(g);
+  const k = len / (bx.max.z - bx.min.z); inner.scale.setScalar(k); g.updateMatrixWorld(true);
+  bx = new THREE.Box3().setFromObject(g); const c = bx.getCenter(new THREE.Vector3());
+  inner.position.set(-c.x, -bx.min.y, -c.z); g.updateMatrixWorld(true);
+  bx = new THREE.Box3().setFromObject(g); const size = bx.getSize(new THREE.Vector3());
+  // общий меш «bulb_red» содержит и передние габариты: передние треугольники — янтарные, задние — стоп-сигнал
+  const tailBox = new THREE.Box3();
+  const amberM = new THREE.MeshStandardMaterial({ color: 0x6a3a06, emissive: 0xff7a10, emissiveIntensity: 0.6 });
+  for (const t of tails) {
+    const geo = t.geometry.clone(), pos = geo.attributes.position, ix = geo.index ? geo.index.array : [...Array(pos.count).keys()], v = new THREE.Vector3();
+    const back = [], fr = [];
+    for (let i = 0; i < ix.length; i += 3) {
+      let z = 0; const tri = [0, 1, 2].map(j => v.fromBufferAttribute(pos, ix[i + j]).applyMatrix4(t.matrixWorld).clone()); for (const q of tri) z += q.z;
+      if (z < 0) { back.push(ix[i], ix[i + 1], ix[i + 2]); for (const q of tri) tailBox.expandByPoint(q); } else fr.push(ix[i], ix[i + 1], ix[i + 2]);
+    }
+    geo.setIndex([...back, ...fr]); geo.clearGroups(); geo.addGroup(0, back.length, 0); geo.addGroup(back.length, fr.length, 1);
+    t.geometry = geo; t.material = [brake, amberM];
+  }
+  // где фонари (задняя часть модели) — для свечения стоп-сигналов
   const wheels = []; let R = 0.34;
   sc.traverse(o => { if (/^wheel\d$/.test(o.name)) wheels.push(o); });
   const out = [];
@@ -135,6 +346,6 @@ export function buildModelCar(id, len = 4.55) {
     pivot.attach(w);
     out.push({ m: pivot, front: pivot.position.z > 0 });
   }
-  g.userData = { len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true };
+  g.userData = { len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox };
   return g;
 }
