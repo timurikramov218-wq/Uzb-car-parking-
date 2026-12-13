@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { makeTextures, ROAD, TEX } from './textures.js';
 import { ORDER, BIOMES, lightingAt, biomeAt } from './biomes.js';
 import { Road, SEA_Y } from './road.js';
-import { buildCar } from './cars.js';
+import { buildCar, buildModelCar, loadModels } from './cars.js';
 import { Traffic } from './traffic.js';
 
 const $ = id => document.getElementById(id);
@@ -81,7 +81,7 @@ document.querySelectorAll('#touch button').forEach(b => {
 });
 
 const P = { s: 0, u: 5.25, v: 0, yaw: 0, steer: 0, nitro: 1, crashed: false, crashT: 0, spin: 0 };
-let road, traffic, car, playing = false, paused = false, run = null;
+let road, traffic, car, headL = [], playing = false, paused = false, run = null;
 const fr = {};
 
 // ---------- звук: мотор, ветер, нитро ----------
@@ -199,9 +199,9 @@ function updateCamera(dt) {
   const f = road.frame(P.s, fr), h = f.h + P.yaw;
   const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = f.y;
   const fx = Math.sin(h), fz = Math.cos(h), sp = P.v / VMAX;
-  const dist = 6.3 + sp * 1.6, hgt = 2.0 + sp * 0.4;
+  const dist = 5.6 + sp * 1.5, hgt = 1.55 + sp * 0.35;
   const want = new THREE.Vector3(x - fx * dist, y + hgt, z - fz * dist);
-  const ah = road.frame(P.s + 16, {}), look = new THREE.Vector3(ah.x + ah.rx * P.u, ah.y + 1.0, ah.z + ah.rz * P.u).lerp(new THREE.Vector3(x + fx * 10, y + 1, z + fz * 10), 0.6);
+  const ah = road.frame(P.s + 16, {}), look = new THREE.Vector3(ah.x + ah.rx * P.u, ah.y + 0.85, ah.z + ah.rz * P.u).lerp(new THREE.Vector3(x + fx * 10, y + 0.85, z + fz * 10), 0.6);
   const k = snapCam ? 1 : 1 - Math.exp(-dt * 7); snapCam = false;
   camPos.lerp(want, k); camLook.lerp(look, k);
   camera.position.copy(camPos); shake = Math.max(0, shake - dt * 1.8);
@@ -255,6 +255,7 @@ function placePlayer(dt) {
   const b = car.userData.body; b.rotation.z = THREE.MathUtils.lerp(b.rotation.z, -P.steer * P.v * 0.004, 0.2); b.rotation.x = THREE.MathUtils.lerp(b.rotation.x, input.down ? 0.02 : input.up ? -0.012 : 0, 0.1);
   for (const w of car.userData.wheels) { w.m.rotation.x += P.v * dt / car.userData.R; if (w.front) w.m.rotation.y = P.steer * 1.2; }
   car.userData.brake.emissiveIntensity = input.down ? 4 : 0.8;
+  const nt = lightingAt(P.s, ORDER).night, tn = lighting.tun || 0; for (const sp of headL) sp.intensity = Math.max(nt, tn) * 60; if (car.userData.head) car.userData.head.emissiveIntensity = 0.6 + Math.max(nt, tn) * 3;
 }
 
 // ---------- цикл ----------
@@ -286,7 +287,13 @@ function frame() {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER);
   traffic = new Traffic(scene, road);
-  car = buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);
+  await loadModels([['merc', 'models/merc.glb']]);
+  car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);
+  // фары: два прожектора, днём выключены (число источников постоянное — шейдеры не пересобираются)
+  headL = []; for (const sx of [-0.55, 0.55]) { const sp = new THREE.SpotLight(0xfff1dc, 0, 90, 0.42, 0.55, 1.6); sp.position.set(sx, 0.7, car.userData.len / 2 - 0.2); sp.target.position.set(sx * 1.4, 0, 30); car.add(sp, sp.target); headL.push(sp); }
+  // мягкая тень-пятно под машиной
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(car.userData.wid * 1.5, car.userData.len * 1.25).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.NormalBlending }));
+  sh.material.alphaMap = TEX.glow; sh.position.y = 0.03; sh.renderOrder = 1; car.add(sh);
   const seaMat = new THREE.MeshStandardMaterial({ color: 0x1c4a66, roughness: 0.06, metalness: 0.1, normalMap: TEX.noiseN.clone(), normalScale: new THREE.Vector2(0.35, 0.35) });
   seaMat.normalMap.repeat.set(220, 220); seaMat.normalMap.wrapS = seaMat.normalMap.wrapT = THREE.RepeatWrapping; seaMat.normalMap.needsUpdate = true;
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
@@ -297,5 +304,5 @@ function frame() {
   $('load').textContent = 'Стрелки/WASD — руль и газ · Shift — нитро · P — пауза';
   showBest();
   frame();
-  window.__sm = { P, road, traffic, input, startRun, renderer, scene, camera };
+  window.__sm = { P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; } };
 })();

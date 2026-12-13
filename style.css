@@ -85,3 +85,5 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .t-pedals .gas { width: 92px; height: 132px; border-radius: 24px; }
 @media (pointer: coarse) { .speed { bottom: auto; top: max(64px, calc(env(safe-area-inset-top) + 64px)); } .speed b { font-size: 52px; } .dist { top: max(18px, env(safe-area-inset-top)); } }
 @media (max-width: 640px) { .score b { font-size: 30px; } .modes { width: 100%; } }
+.cred { color: var(--muted); opacity: 0.7; }
+@media (max-width: 720px) { .cred { display: none; } }

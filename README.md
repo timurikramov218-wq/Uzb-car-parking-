@@ -34,3 +34,8 @@ npm i && npm run build              # один HTML-файл в dist/
 - `js/cars.js` — машины (временные процедурные; GLB-модели подключаются через `models/`)
 - `js/textures.js` — процедурные текстуры
 - `tools/build.mjs` — сборка в один файл
+
+## Модели
+| Файл | Модель | Автор | Лицензия |
+|---|---|---|---|
+| `models/merc.glb` | Cliff's Mercedes V8 Biturbo (сжата meshopt + WebP) | Libau Media — https://sketchfab.com/3d-models/cliffs-mercedes-v8-biturbo-f8c2e4a26fad4b139aa7b69d44b9b8b1 | CC BY 4.0 |

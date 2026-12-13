@@ -45,7 +45,7 @@ function profileGeo(pts, L, W, bevel) {
   return g;
 }
 function wheel(R, w) {
-  const g = new THREE.Group();
+  const g = new THREE.Group(); g.rotation.order = 'YXZ';
   const tire = new THREE.Mesh(new THREE.CylinderGeometry(R, R, w, 24).rotateZ(Math.PI / 2), MAT.tire);
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.68, R * 0.68, w + 0.02, 10).rotateZ(Math.PI / 2), MAT.rim);
   g.add(tire, rim); return g;
@@ -98,4 +98,43 @@ export async function loadModels(list) {
   await MeshoptDecoder.ready;
   const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
   await Promise.all(list.map(async ([id, url]) => { try { const b64 = window.__MODELS?.[id]; MODELS.set(id, (b64 ? await L.parseAsync(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer, '') : await L.loadAsync(url)).scene); } catch (e) { console.warn('model', id, e); } }));
+}
+
+// ----- главная машина из GLB: масштаб под реальную длину, колёса на отдельных осях, кузов отдельно (крен) -----
+export function buildModelCar(id, len = 4.55) {
+  const src = MODELS.get(id); if (!src) return null;
+  mats();
+  const sc = src.clone(true);
+  // своя копия материалов: стоп-сигналы и фары меняют яркость
+  const brake = new THREE.MeshStandardMaterial({ color: 0x5a0508, emissive: 0xff1a1a, emissiveIntensity: 0.8 });
+  const headM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4e0, emissiveIntensity: 0.6 });
+  sc.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    const n = o.material.name || '';
+    if (n === 'bulb_red' || n === 'red' || n === 'material') o.material = brake;
+    else if (n === 'bulb') o.material = headM;
+    else { o.material = o.material.clone(); o.material.envMapIntensity = n === 'body' ? 1.35 : 1.1; }
+  });
+  const inner = new THREE.Group(); inner.add(sc);
+  const body = new THREE.Group(); body.add(inner);
+  const g = new THREE.Group(); g.add(body);
+  g.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(g);
+  const k = len / (box.max.z - box.min.z); inner.scale.setScalar(k); g.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(g); const c = box.getCenter(new THREE.Vector3());
+  inner.position.set(-c.x, -box.min.y, -c.z); g.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(g); const size = box.getSize(new THREE.Vector3());
+  // колёса: оси в центре каждого колеса, руль и вращение на оси
+  const wheels = []; let R = 0.34;
+  sc.traverse(o => { if (/^wheel\d$/.test(o.name)) wheels.push(o); });
+  const out = [];
+  for (const w of wheels) {
+    const wb = new THREE.Box3().setFromObject(w), wc = wb.getCenter(new THREE.Vector3()); R = (wb.max.y - wb.min.y) / 2;
+    const pivot = new THREE.Group(); pivot.rotation.order = 'YXZ'; pivot.position.copy(g.worldToLocal(wc.clone())); g.add(pivot); g.updateMatrixWorld(true);
+    pivot.attach(w);
+    out.push({ m: pivot, front: pivot.position.z > 0 });
+  }
+  g.userData = { len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true };
+  return g;
 }
