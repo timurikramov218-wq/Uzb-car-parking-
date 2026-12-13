@@ -73,7 +73,22 @@ export class Road {
   // ---------- материалы и заготовки ----------
   makeMaterials() {
     const M = this.M = {};
-    M.road = new THREE.MeshStandardMaterial({ map: TEX.road, normalMap: TEX.roadN, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: TEX.roadR, roughness: 0.85, metalness: 0 });
+    M.road = new THREE.MeshStandardMaterial({ map: TEX.road, normalMap: TEX.roadN, normalScale: new THREE.Vector2(0.75, 0.75), roughnessMap: TEX.roadR, roughness: 1, metalness: 0 });
+    // крупные пятна тона (без видимого повтора) и лужи на мокрой дороге — блестят в свете фар и фонарей
+    M.road.userData.wet = { value: 0 };
+    M.road.onBeforeCompile = sh => {
+      sh.uniforms.macroMap = { value: TEX.macro }; sh.uniforms.uWet = M.road.userData.wet;
+      sh.fragmentShader = 'uniform sampler2D macroMap; uniform float uWet; float puddle = 0.0;\n' + sh.fragmentShader
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          float mac = texture2D(macroMap, vMapUv * vec2(0.8, 0.09) + vec2(0.17, 0.0)).r, mac2 = texture2D(macroMap, vMapUv * vec2(0.27, 0.023) + vec2(0.5, 0.3)).r;
+          diffuseColor.rgb *= mix(0.8, 1.16, mac * 0.55 + mac2 * 0.45);
+          puddle = smoothstep(0.56, 0.66, mac * 0.45 + mac2 * 0.55) * uWet;
+          diffuseColor.rgb *= 1.0 - puddle * 0.3 - uWet * 0.06;`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor *= mix(1.0, 0.42, uWet); roughnessFactor = mix(roughnessFactor, 0.04, puddle);`);
+    };
+    M.catEye = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 0.2, roughness: 0.2 });
+    M.catEyeY = new THREE.MeshStandardMaterial({ color: 0xffc23a, emissive: 0xffa800, emissiveIntensity: 0.2, roughness: 0.2 });
     M.ground = new THREE.MeshStandardMaterial({ vertexColors: true, map: TEX.noise, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.95 });
     M.ground.map.colorSpace = THREE.NoColorSpace;
     M.rail = new THREE.MeshStandardMaterial({ color: 0xb8bec6, metalness: 0.85, roughness: 0.32, side: THREE.DoubleSide });
@@ -184,6 +199,13 @@ export class Road {
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
       add(g, this.M.road, false);
+      // катафоты на разметке: каждые 12 м
+      const geo = this.catGeo || (this.catGeo = new THREE.BoxGeometry(0.12, 0.025, 0.1)), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+      for (const [lines, mat] of [[[-7, -3.5, 3.5, 7, 10.5], this.M.catEye], [[0], this.M.catEyeY]]) {
+        const n = Math.floor(CH / 12) * lines.length, im = new THREE.InstancedMesh(geo, mat, n); let i = 0;
+        for (let s = s0 + 6; s < s1 && i < n; s += 12) { const f = F(s); for (const u of lines) { if (i >= n) break; im.setMatrixAt(i++, m4.compose(p.set(f.x + f.rx * u, f.y + 0.03, f.z + f.rz * u), q.setFromEuler(e.set(0, f.h, 0)), one)); } }
+        im.count = i; im.frustumCulled = true; im.computeBoundingSphere(); group.add(im);
+      }
     }
     // рельеф
     {
@@ -346,7 +368,7 @@ export class Road {
   update(sPlayer) {
     this.extend(sPlayer + AHEAD + 300);
     const c0 = Math.floor((sPlayer - BEHIND) / CH), c1 = Math.floor((sPlayer + AHEAD) / CH);
-    for (const [ci, g] of this.chunks) if (ci < c0 || ci > c1) { this.scene.remove(g); g.traverse(o => { if (o.geometry && !Object.values(this.proto).includes(o.geometry)) o.geometry.dispose(); }); this.chunks.delete(ci); }
+    for (const [ci, g] of this.chunks) if (ci < c0 || ci > c1) { this.scene.remove(g); g.traverse(o => { if (o.geometry && o.geometry !== this.catGeo && !Object.values(this.proto).includes(o.geometry)) o.geometry.dispose(); }); this.chunks.delete(ci); }
     let built = 0;
     for (let ci = Math.max(0, c0); ci <= c1 && built < 2; ci++) if (!this.chunks.has(ci)) { this.chunks.set(ci, this.buildChunk(ci)); built++; }
     return built;

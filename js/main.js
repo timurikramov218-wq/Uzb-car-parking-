@@ -4,10 +4,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { makeTextures, ROAD, TEX } from './textures.js';
 import { ORDER, BIOMES, lightingAt, biomeAt } from './biomes.js';
 import { Road, SEA_Y } from './road.js';
-import { buildCar, buildModelCar, loadModels } from './cars.js';
+import { buildCar, buildModelCar, loadModels, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -32,11 +33,39 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.9);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// финальная «киношная» обработка: цвет по биому, виньетка, размытие скорости по краям, лёгкая аберрация и зерно
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uSat: { value: 1.08 }, uCon: { value: 1.06 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.35 }, uGrain: { value: 0.025 }, uAb: { value: 0.0015 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uBlur, uSat, uCon, uVig, uGrain, uAb; uniform vec3 uTint; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec2 d = vUv - 0.5; float r = length(d * vec2(1.0, 0.75));
+      float edge = smoothstep(0.18, 0.62, r);
+      vec2 ab = d * uAb * (1.0 + uBlur * 4.0) * edge;
+      vec3 col = vec3(texture2D(tDiffuse, vUv + ab).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - ab).b);
+      if (uBlur > 0.01) {
+        vec3 acc = col; float k = uBlur * 0.07 * edge;
+        for (int i = 1; i < 7; i++) acc += texture2D(tDiffuse, 0.5 + d * (1.0 - k * float(i) / 6.0)).rgb;
+        col = acc / 7.0;
+      }
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, uSat);
+      col = (col - 0.5) * uCon + 0.5;
+      col *= uTint;
+      col *= 1.0 - uVig * smoothstep(0.32, 0.92, r * 1.25);
+      col += (hash(vUv * 1024.0 + uTime) - 0.5) * uGrain;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }`,
+});
+composer.addPass(grade);
+// тон каждого биома: [насыщенность, контраст, оттенок]
+const GRADE = { city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]] };
 function applyGfx() {
   const ultra = save.gfx === 'ultra';
   renderer.setPixelRatio(Math.min(devicePixelRatio, ultra ? 2 : 1.5));
   sun.shadow.mapSize.set(ultra ? 4096 : 2048, ultra ? 4096 : 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  $('btn-gfx').textContent = 'Графика: ' + (ultra ? 'максимум' : 'высокая');
+  $('gfx-t').textContent = ultra ? 'Максимум' : 'Высокая';
   resize();
 }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
@@ -73,7 +102,7 @@ let ring, ringAmp = 1;
 // ---------- игрок ----------
 const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); });
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'Enter' && !playing && !$('menu').hidden) startRun(); });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -125,16 +154,20 @@ const audio = {
 };
 
 // ---------- очки ----------
-function pop(text, cls = '') { const d = document.createElement('div'); d.className = 'pop ' + cls; d.textContent = text; $('pops').append(d); setTimeout(() => d.remove(), 1100); }
+function pop(text, cls = '', pts = '') {
+  const d = document.createElement('div'); d.className = 'pop ' + cls; d.innerHTML = '<span></span><i></i>'; d.firstChild.textContent = text; d.lastChild.textContent = pts;
+  const box = $('pops'); box.prepend(d); while (box.children.length > 4) box.lastChild.remove(); setTimeout(() => d.remove(), 1600);
+}
+function toast(text) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = text; $('hud').append(d); setTimeout(() => d.remove(), 1600); }
 let bannerT = 0, lastBiome = '';
-function banner(t) { const b = $('banner'); b.textContent = t; b.classList.add('show'); bannerT = 2.6; }
+function banner(t, sub) { $('banner-t').textContent = t; $('banner-s').textContent = sub; $('banner').classList.add('show'); bannerT = 3.2; }
 
 function startRun() {
   audio.init();
   traffic.reset();
   Object.assign(P, newState(), { s: 30, u: 5.25, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0 });
   skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0;
-  run = { score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
+  run = { chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
   road.prime(P.s);
   for (const c of traffic.cars) c.passed = false;
   playing = true; paused = false; lastBiome = '';
@@ -153,7 +186,7 @@ function endRun() {
 }
 function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
 function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; showBest(); }
-function showBest() { $('best').innerHTML = save.best ? `Рекорд: <b>${fmt(save.best)}</b> · ${save.bestKm.toFixed(1)} км` : ''; }
+function showBest() { $('best').innerHTML = save.best ? `Рекорд · ${save.bestKm.toFixed(1)} км<b>${fmt(save.best)}</b>` : ''; }
 $('btn-run').onclick = startRun; $('btn-again').onclick = startRun; $('btn-restart').onclick = startRun;
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = save.gfx === 'ultra' ? 'high' : 'ultra'; persist(); applyGfx(); };
@@ -192,17 +225,17 @@ function scoring(dt) {
       c.passed = true;
       const gap = Math.abs(du) - (W + c.wid) / 2;
       if (gap < 1.0 && P.v > 22) {
-        run.combo++; run.comboT = 3.5; run.mult = Math.min(10, 1 + Math.floor(run.combo / 2)); run.best = Math.max(run.best, run.mult); run.near++;
+        if (!run.combo) run.chainPts = 0; run.combo++; run.comboT = 3.5; run.mult = Math.min(10, 1 + Math.floor(run.combo / 2)); run.best = Math.max(run.best, run.mult); run.near++;
         const pts = Math.round((gap < 0.45 ? 300 : 150) * (c.dir < 0 ? 2 : 1) * run.mult);
         run.score += pts; audio.whoosh();
-        pop((gap < 0.45 ? 'В ПРИТИРКУ' : 'БЛИЗКО') + (c.dir < 0 ? ' ВСТРЕЧКА' : '') + ' +' + fmt(pts), c.dir < 0 ? 'hot' : gap < 0.45 ? 'cool' : '');
+        run.chainPts += pts; pop((gap < 0.45 ? 'В притирку' : 'Близко') + (c.dir < 0 ? ' · встречка' : ''), c.dir < 0 ? 'hot' : gap < 0.45 ? 'cool' : '', '+' + fmt(pts));
       }
     }
   }
   run.comboT -= dt; if (run.comboT <= 0 && run.combo) { run.combo = 0; run.mult = 1; }
   // очки за скорость и за встречку
   if (P.v > 27) run.score += P.v * dt * 0.6 * run.mult;
-  if (P.u < -0.6 && P.v > 22) { run.oncomingT += dt; run.score += 40 * dt * run.mult; if (run.oncomingT > 1) { run.oncomingT = 0; pop('ВСТРЕЧНАЯ +' + fmt(40 * run.mult), 'hot'); } }
+  if (P.u < -0.6 && P.v > 22) { run.oncomingT += dt; run.score += 40 * dt * run.mult; if (run.oncomingT > 1) { run.oncomingT = 0; if (run.combo) run.chainPts += 40 * run.mult; pop('Встречная', 'hot', '+' + fmt(40 * run.mult)); } }
 }
 
 // ---------- камера: режимы (C или кнопка) и обзор пальцем/мышью ----------
@@ -214,7 +247,7 @@ const CAMS = [
 ];
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
 const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9 };
-function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; if (playing) pop('Камера: ' + CAMS[save.cam].name); }
+function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; if (playing) toast('Камера: ' + CAMS[save.cam].name); }
 $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
 {
   const cv = $('game');
@@ -284,8 +317,8 @@ function lighting(dt, t) {
   scene.fog.color.setHex(L.fogColor); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
   renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom + lighting.tun * 0.25;
   // ночь: окна, фонари, звёзды, фары
-  const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * 0.38;
-  M.road.roughness = 0.35 + L.wet * 0.6;
+  const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22);
+  M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.15 + L.night * 1.6 + lighting.tun * 1.2;
   stars.material.opacity = L.night; stars.position.set(px, 0, pz); sky.position.copy(camera.position);
   sky.material.uniforms.rayleigh.value = L.night > 0.5 ? 0.15 : L.rayleigh;
   snow.material.opacity = L.snow * 0.9; snow.position.set(camera.position.x, camera.position.y - 10, camera.position.z);
@@ -297,7 +330,9 @@ function lighting(dt, t) {
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.color.setHex(L.fogColor).multiplyScalar(0.82);
   // отражения: окружение из неба раз в несколько секунд
   if (t - envT > 3) { envT = t; updateEnv(L.night); }
-  if (L.key !== lastBiome && playing) { lastBiome = L.key; banner(BIOMES[L.key].name); }
+  { const G = GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms; u.uSat.value += (G[0] - u.uSat.value) * k; u.uCon.value += (G[1] - u.uCon.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
+    u.uBlur.value += ((playing ? Math.max(0, P.v / 80 - 0.45) * 1.6 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
+  if (L.key !== lastBiome && playing) { lastBiome = L.key; banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
 }
 
 // ---------- машина игрока ----------
@@ -335,6 +370,48 @@ function placePlayer(dt) {
   audio.squeal(P.v > 4 && !P.crashed ? Math.min(1, Math.max(P.slideR * 5, P.slideF * 4, burn ? P.spin * 0.6 : 0, P.lock)) : 0);
 }
 
+// ---------- тахометр и мини-карта ----------
+const tc = $('tacho').getContext('2d'), mc = $('map').getContext('2d');
+function drawTacho() {
+  const g = tc, W = 440, c = W / 2, R = 196, a0 = Math.PI * 0.75, sw = Math.PI * 1.5, max = 8000, ang = r => a0 + sw * Math.min(1, r / max);
+  g.clearRect(0, 0, W, W);
+  // подложка
+  g.beginPath(); g.arc(c, c, R - 4, 0, Math.PI * 2); g.fillStyle = 'rgba(10,11,15,0.55)'; g.fill();
+  g.lineCap = 'butt';
+  g.beginPath(); g.arc(c, c, R - 22, a0, a0 + sw); g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 16; g.stroke();
+  g.beginPath(); g.arc(c, c, R - 22, ang(6800), a0 + sw); g.strokeStyle = 'rgba(255,45,135,0.55)'; g.stroke();
+  // обороты
+  const rpm = playing ? P.rpm : 0;
+  g.beginPath(); g.arc(c, c, R - 22, a0, ang(rpm)); g.strokeStyle = rpm > 6800 ? '#ff2d87' : '#ffffff'; g.lineWidth = 16; g.stroke();
+  // деления и цифры
+  g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = 'italic 800 26px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let k = 0; k <= 8; k++) {
+    const a = ang(k * 1000), cs = Math.cos(a), sn = Math.sin(a);
+    g.beginPath(); g.moveTo(c + cs * (R - 2), c + sn * (R - 2)); g.lineTo(c + cs * (R - 14), c + sn * (R - 14)); g.strokeStyle = k >= 7 ? '#ff2d87' : 'rgba(255,255,255,0.8)'; g.lineWidth = 4; g.stroke();
+    g.fillText(k, c + cs * (R - 52), c + sn * (R - 52));
+    if (k < 8) { const a2 = ang(k * 1000 + 500); g.beginPath(); g.moveTo(c + Math.cos(a2) * (R - 2), c + Math.sin(a2) * (R - 2)); g.lineTo(c + Math.cos(a2) * (R - 9), c + Math.sin(a2) * (R - 9)); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2; g.stroke(); }
+  }
+  // нитро — внутренняя дуга
+  g.beginPath(); g.arc(c, c, R - 76, Math.PI * 0.8, Math.PI * 0.8 + Math.PI * 1.4); g.strokeStyle = 'rgba(47,216,255,0.15)'; g.lineWidth = 6; g.stroke();
+  g.beginPath(); g.arc(c, c, R - 76, Math.PI * 0.8, Math.PI * 0.8 + Math.PI * 1.4 * P.nitro); g.strokeStyle = '#2fd8ff'; g.stroke();
+  $('speed').textContent = Math.round(P.v * 3.6);
+}
+function drawMap() {
+  const g = mc, W = 300, c = W / 2, sc = 0.42, f0 = road.frame(P.s, {}), h0 = f0.h + P.psi, px = f0.x + f0.rx * P.u, pz = f0.z + f0.rz * P.u, cy = W * 0.62;
+  const cs = Math.cos(h0), sn = Math.sin(h0);
+  // мир → карта: вперёд — вверх
+  const to = (x, z) => { const dx = x - px, dz = z - pz, fw = dx * sn + dz * cs, rt = -(dx * cs - dz * sn); return [c + rt * sc, cy - fw * sc]; };
+  g.clearRect(0, 0, W, W); g.save(); g.beginPath(); g.arc(c, c, c - 2, 0, Math.PI * 2); g.clip();
+  g.fillStyle = 'rgba(14,15,20,0.5)'; g.fillRect(0, 0, W, W);
+  const line = (u, col, w) => { g.beginPath(); for (let s = P.s - 220; s < P.s + 520; s += 8) { const f = road.frame(s, fr2); const [x, y] = to(f.x + f.rx * u, f.z + f.rz * u); s === P.s - 220 ? g.moveTo(x, y) : g.lineTo(x, y); } g.strokeStyle = col; g.lineWidth = w; g.lineJoin = 'round'; g.stroke(); };
+  line(1.75, 'rgba(255,255,255,0.22)', 22 * sc * 2.2); line(1.75, 'rgba(210,214,224,0.85)', 4);
+  for (const t of traffic.cars) { const f = road.frame(t.s, fr2), [x, y] = to(f.x + f.rx * t.u, f.z + f.rz * t.u); g.fillStyle = t.dir < 0 ? '#ffcf3a' : '#ffffff'; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
+  g.restore();
+  // игрок — стрелка
+  g.save(); g.translate(c, cy); g.beginPath(); g.moveTo(0, -16); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fillStyle = '#ff2d87'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.restore();
+}
+const fr2 = {};
+
 // ---------- цикл ----------
 const clock = new THREE.Clock(); let t = 0;
 function frame() {
@@ -344,11 +421,14 @@ function frame() {
   curL = lightingAt(P.s, ORDER);
   if (playing && !paused) {
     physics(dt); scoring(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night);
+    if (NPC_HEAD.mat) NPC_HEAD.mat.opacity = Math.max(curL.night, lighting.tun || 0) * 0.85;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     road.update(P.s); placePlayer(dt); updateCamera(dt); lighting(dt, t);
     $('speed').textContent = Math.round(P.v * 3.6); $('score').textContent = fmt(run.score); $('dist').textContent = (P.s / 1000).toFixed(1);
-    $('gear').textContent = P.vx < -0.3 ? 'R' : P.gear; $('rpm').style.width = Math.min(100, P.rpm / 72) + '%'; $('rpm').classList.toggle('red', P.rpm > 6500);
-    $('mult').textContent = '×' + run.mult; $('mult').classList.toggle('hot', run.mult >= 5); $('nitro').style.width = P.nitro * 100 + '%';
+    $('gear').textContent = P.vx < -0.3 ? 'R' : P.gear;
+    $('mult').textContent = '×' + run.mult; $('mult').classList.toggle('hot', run.mult >= 5);
+    $('chain').classList.toggle('on', run.combo > 0); $('chain-pts').textContent = fmt(run.chainPts); $('chain-t').style.width = Math.max(0, run.comboT / 3.5 * 100) + '%';
+    drawTacho(); drawMap();
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
     audio.update(P, !P.crashed);
   } else if (!playing && $('over').hidden) {
@@ -366,7 +446,7 @@ function frame() {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER);
   traffic = new Traffic(scene, road);
-  await loadModels([['merc', 'models/merc.glb']]);
+  await loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb']]);
   car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);
   skids = new Skids(scene); smoke = new Smoke(scene);
   // свечение стоп-сигналов (ореол вокруг фонарей)

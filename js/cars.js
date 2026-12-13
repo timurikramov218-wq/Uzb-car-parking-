@@ -349,3 +349,64 @@ export function buildModelCar(id, len = 4.55) {
   g.userData = { len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox };
   return g;
 }
+
+// ----- машины потока из GLB (набор «Traffic Rider NPC Vehicles») -----
+// ключ узла → [реальная длина, класс, частота появления]
+export const NPC_SPECS = {
+  Bmw4: [4.64, 'car', 3], Clio: [4.06, 'car', 3], Cruze: [4.6, 'car', 3], Golf7: [4.26, 'car', 3], Kia_Ceed: [4.31, 'car', 3],
+  Mazda2: [3.9, 'car', 3], Mazda3: [4.58, 'car', 3], Skoda_Octavia: [4.66, 'car', 3],
+  Freelander: [4.5, 'suv', 2], Ford_Excursion: [5.76, 'suv', 1.2], Chevy: [5.85, 'pickup', 1.2], Ford_F150: [5.9, 'pickup', 1.2], Vw_Amorak: [5.25, 'pickup', 1.2],
+  Ford_Transit: [4.43, 'van', 1.5], Ford_E150: [5.4, 'van', 1], Mb_Sprinter: [5.9, 'van', 1.5],
+  Maxity: [5.0, 'truck', 0.8], Nissan_Atlas: [5.6, 'truck', 0.8], Nissan_Atleon: [7.5, 'truck', 0.8], Truck1: [7.4, 'truck', 0.8], Mb_Unimog: [5.5, 'truck', 0.4],
+  Scania: [16.5, 'semi', 0.9], Tir: [16, 'semi', 0.9],
+};
+const npcMats = new Map();
+export const NPC_HEAD = { mat: null };
+export function pickNPC() {
+  const ks = Object.keys(NPC_SPECS), tot = ks.reduce((s, k) => s + NPC_SPECS[k][2], 0); let r = Math.random() * tot;
+  for (const k of ks) if ((r -= NPC_SPECS[k][2]) <= 0) return k;
+  return ks[0];
+}
+export function buildNPC(key) {
+  const root = MODELS.get('npc'); if (!root) return null;
+  const src = root.getObjectByName('AI_' + key + '_High'); if (!src) return null;
+  mats(); root.updateMatrixWorld(true);
+  const [len, cls] = NPC_SPECS[key];
+  const sc = src.clone(true); sc.applyMatrix4(src.parent.matrixWorld);
+  // материалы: запечённые текстуры; лак с умеренным бликом
+  sc.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    const k = o.material.uuid;
+    if (!npcMats.has(k)) { const m = o.material.clone(); const wheel = /wheel/i.test(m.name); m.roughness = wheel ? 0.75 : 0.36; m.metalness = wheel ? 0.2 : 0.12; m.envMapIntensity = wheel ? 0.6 : 1.0; npcMats.set(k, m); }
+    o.material = npcMats.get(k);
+  });
+  const inner = new THREE.Group(); inner.add(sc);
+  const body = new THREE.Group(); body.add(inner);
+  const g = new THREE.Group(); g.add(body); g.updateMatrixWorld(true);
+  let bx = new THREE.Box3().setFromObject(g);
+  inner.scale.setScalar(len / (bx.max.z - bx.min.z)); g.updateMatrixWorld(true);
+  bx = new THREE.Box3().setFromObject(g); const c = bx.getCenter(new THREE.Vector3());
+  inner.position.set(-c.x, -bx.min.y, -c.z); g.updateMatrixWorld(true);
+  bx = new THREE.Box3().setFromObject(g); const size = bx.getSize(new THREE.Vector3());
+  // колёса: ось вращения через центр каждой пары колёс
+  const wn = []; sc.traverse(o => { if (/teker|wheels_new/i.test(o.name) && !o.isMesh) wn.push(o); });
+  const wheels = []; let R = 0.33;
+  for (const w of wn) {
+    const wb = new THREE.Box3().setFromObject(w); if (wb.isEmpty()) continue;
+    const wc = wb.getCenter(new THREE.Vector3()); R = (wb.max.y - wb.min.y) / 2;
+    const pivot = new THREE.Group(); pivot.position.copy(wc); g.add(pivot); g.updateMatrixWorld(true); pivot.attach(w);
+    wheels.push({ m: pivot, front: /^on|_on/.test(w.name) });
+  }
+  // фонари: ореолы стоп-сигналов и фар (текстура кузова сама не светится)
+  if (!NPC_HEAD.mat) NPC_HEAD.mat = new THREE.SpriteMaterial({ color: 0xfff1d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const brake = new THREE.SpriteMaterial({ color: 0xff1a10, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
+  const big = cls === 'truck' || cls === 'semi', W = size.x, ty = big ? 0.95 : cls === 'van' ? 1.0 : Math.min(1.0, Math.max(0.72, size.y * 0.55)), hy = big ? 1.0 : Math.min(0.85, size.y * 0.45);
+  for (const sx of [-1, 1]) {
+    const t = new THREE.Sprite(brake); t.position.set(sx * (W / 2 - 0.25), ty, -size.z / 2 - 0.05); t.scale.set(0.75, 0.45, 1); body.add(t);
+    const h = new THREE.Sprite(NPC_HEAD.mat); h.position.set(sx * (W / 2 - 0.32), hy, size.z / 2 + 0.08); h.scale.set(1.3, 0.8, 1); body.add(h);
+  }
+  // тень-пятно
+  g.userData = { len: size.z, wid: size.x * 0.94, wheels, brake, body, R, type: cls, key };
+  return g;
+}

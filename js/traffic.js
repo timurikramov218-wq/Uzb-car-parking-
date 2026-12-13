@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCar, PAINTS, TRAFFIC_TYPES } from './cars.js';
+import { buildCar, buildNPC, pickNPC, MODELS, PAINTS, TRAFFIC_TYPES } from './cars.js';
 import { ROAD } from './textures.js';
 
 // Поток машин в координатах трассы (s — вдоль, u — поперёк). Попутные едут медленнее игрока
@@ -12,11 +12,12 @@ export class Traffic {
   }
   reset() { for (const c of this.cars) this.release(c); this.cars = []; }
   take() {
-    const type = TRAFFIC_TYPES[Math.floor(Math.random() * TRAFFIC_TYPES.length)];
-    const i = this.pool.findIndex(m => m.userData.type === type && Math.random() < 0.8);
+    const useNPC = MODELS.has('npc');
+    const type = useNPC ? pickNPC() : TRAFFIC_TYPES[Math.floor(Math.random() * TRAFFIC_TYPES.length)];
+    const i = this.pool.findIndex(m => m.userData.pkey === type);
     let m;
     if (i >= 0) m = this.pool.splice(i, 1)[0];
-    else { m = buildCar(type, PAINTS[Math.floor(Math.random() * PAINTS.length)]); m.userData.type = type; }
+    else { m = (useNPC && buildNPC(type)) || buildCar(useNPC ? 'sedan' : type, PAINTS[Math.floor(Math.random() * PAINTS.length)]); m.userData.pkey = type; if (!m.userData.type) m.userData.type = type; }
     m.visible = true; m.rotation.order = 'YXZ'; this.group.add(m); return m;
   }
   release(c) { c.mesh.visible = false; this.group.remove(c.mesh); this.pool.push(c.mesh); }
@@ -26,7 +27,7 @@ export class Traffic {
     const lanes = onc ? ROAD.oncoming : ROAD.ours, u = lanes[Math.floor(Math.random() * lanes.length)];
     if (!this.laneFree(onc ? -1 : 1, u, s, 30)) return;
     const mesh = this.take(), d = mesh.userData;
-    const v = (onc ? 62 + Math.random() * 38 : 52 + Math.random() * 48) / 3.6 * (d.type === 'truck' ? 0.82 : 1);
+    const v = (onc ? 62 + Math.random() * 38 : 52 + Math.random() * 48) / 3.6 * (d.type === 'truck' || d.type === 'semi' ? 0.82 : d.type === 'van' ? 0.92 : 1);
     this.cars.push({ s, u, ut: u, dir: onc ? -1 : 1, v, v0: v, mesh, len: d.len, wid: d.wid, blink: 0, change: 4 + Math.random() * 10 });
   }
   update(dt, player, density, night) {
@@ -59,7 +60,7 @@ export class Traffic {
       m.position.set(f.x + f.rx * c.u, f.y + 0.02, f.z + f.rz * c.u);
       m.rotation.set(-Math.atan(f.grade) * c.dir, f.h + (c.dir < 0 ? Math.PI : 0) + (c.ut - c.u) * 0.04 * c.dir, 0);
       for (const w of m.userData.wheels) w.m.rotation.x += c.v * dt / m.userData.R;
-      m.userData.brake.emissiveIntensity = braking ? 6 : 1 + night * 1.4;
+      const br = m.userData.brake; if (br.isSpriteMaterial) br.opacity = braking ? 1 : 0.12 + night * 0.55; else br.emissiveIntensity = braking ? 6 : 1 + night * 1.4;
     }
   }
 }

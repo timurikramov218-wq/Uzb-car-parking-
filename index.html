@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#07080b">
+<meta name="theme-color" content="#0b0c10">
 <title>Шашки Мания</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Manrope:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:ital,wght@0,500;0,600;0,700;0,800;1,800;1,900&family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800;1,900&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
 </head>
@@ -16,46 +16,64 @@
 
 <!-- HUD -->
 <div id="hud" hidden>
-  <button class="pause" id="btn-pause" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg></button>
-  <button class="cam" id="btn-cam" aria-label="Сменить камеру"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-  <div class="score"><small>Очки</small><b id="score">0</b><span id="mult" class="mult">×1</span></div>
-  <div class="dist"><b id="dist">0.0</b><small>км</small></div>
-  <div class="banner" id="banner"></div>
-  <div class="pops" id="pops"></div>
-  <div class="speed"><div class="sp"><b id="speed">0</b><span class="gear" id="gear">1</span></div><small>км/ч</small><div class="rpm"><i id="rpm"></i></div><div class="nitro"><i id="nitro"></i></div></div>
+  <div class="tl">
+    <button class="rb" id="btn-pause" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg></button>
+    <button class="rb" id="btn-cam" aria-label="Сменить камеру"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+  </div>
+  <div class="total"><small>Очки</small><b id="score">0</b></div>
+  <div class="chain" id="chain"><div class="ch-top"><span>Цепочка</span><b id="mult">×1</b></div><b class="ch-pts" id="chain-pts">0</b><div class="ch-bar"><i id="chain-t"></i></div><div class="pops" id="pops"></div></div>
+  <div class="loc" id="banner"><i></i><div><b id="banner-t"></b><small id="banner-s"></small></div></div>
+  <div class="map"><canvas id="map" width="300" height="300"></canvas><span class="km"><b id="dist">0.0</b> км</span></div>
+  <div class="gauge"><canvas id="tacho" width="440" height="440"></canvas>
+    <div class="g-in"><b id="speed">0</b><small>км/ч</small><span class="gear" id="gear">1</span></div>
+  </div>
 </div>
 
 <!-- Сенсорное управление -->
 <div id="touch" hidden>
   <div class="t-steer"><button data-k="left" aria-label="Влево"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><button data-k="right" aria-label="Вправо"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
-  <div class="t-pedals"><div class="t-col"><button data-k="nitro" class="n" aria-label="Нитро">N₂O</button><button data-k="hand" class="n hb" aria-label="Ручник">РУЧ</button></div><button data-k="down" class="brake" aria-label="Тормоз">Т</button><button data-k="up" class="gas" aria-label="Газ">ГАЗ</button></div>
+  <div class="t-pedals"><div class="t-col"><button data-k="nitro" class="n" aria-label="Нитро">N₂O</button><button data-k="hand" class="n" aria-label="Ручник">РУЧ</button></div><button data-k="down" class="brake" aria-label="Тормоз">ТОРМ</button><button data-k="up" class="gas" aria-label="Газ">ГАЗ</button></div>
 </div>
 
 <!-- Меню -->
 <section id="menu" class="screen menu">
-  <div class="logo"><span>ШАШКИ</span><b>МАНИЯ</b></div>
-  <p class="tag">Проходи плотный поток на скорости. Чем ближе обгон — тем больше очков.</p>
-  <div class="modes">
-    <button class="mode" id="btn-run"><i>01</i><span>Шашки</span><small>Трасса через 8 биомов: ночной город, пустыня, каньон, горы с тоннелями, горный перевал, лес, снег, побережье</small></button>
-    <button class="mode soon" id="btn-world" disabled><i>02</i><span>Открытый мир</span><small>Скоро — делаю следующим</small></button>
+  <header class="m-top">
+    <div class="logo"><span>Шашки</span><b>Мания</b></div>
+    <div class="best" id="best"></div>
+  </header>
+  <div class="m-tiles">
+    <button class="tile t-main" id="btn-run">
+      <span class="t-tag">Заезд</span>
+      <span class="t-title">Шашки</span>
+      <span class="t-desc">Бесконечная трасса через 8 биомов. Обгоняй поток впритирку — цепочка растёт.</span>
+      <span class="t-go">Старт <kbd>Enter</kbd></span>
+    </button>
+    <button class="tile t-world" id="btn-world" disabled>
+      <span class="t-tag">Скоро</span>
+      <span class="t-title">Открытый мир</span>
+      <span class="t-desc">Свободная езда по большой карте</span>
+    </button>
+    <div class="t-col2">
+      <button class="tile t-small" id="btn-gfx"><span class="t-tag">Настройки</span><span class="t-title" id="gfx-t">Графика</span></button>
+      <div class="tile t-small t-info"><span class="t-tag">Управление</span><span class="t-desc" id="load">Загрузка…</span></div>
+    </div>
   </div>
-  <div class="best" id="best"></div>
-  <div class="foot"><span id="load">Загрузка…</span><button class="link" id="btn-gfx"></button><span class="cred">Модель машины: «Cliff's Mercedes V8 Biturbo» — Libau Media (Sketchfab), CC BY 4.0</span></div>
+  <footer class="m-foot"><span class="cred">Машина игрока: «Cliff's Mercedes V8 Biturbo» — Libau Media, CC BY 4.0 · Поток: «Traffic Rider NPC Vehicles» — Mason, CC BY-NC 4.0 (Sketchfab)</span></footer>
 </section>
 
 <!-- Пауза -->
 <section id="pause" class="screen sheet" hidden>
-  <div class="card"><h2>Пауза</h2><button class="btn primary" id="btn-resume">Продолжить</button><button class="btn" id="btn-restart">Заново</button><button class="btn" id="btn-menu">В меню</button></div>
+  <div class="card"><span class="c-tag">Пауза</span><h2>Заезд остановлен</h2><button class="btn primary" id="btn-resume">Продолжить</button><button class="btn" id="btn-restart">Начать заново</button><button class="btn" id="btn-menu">Главное меню</button></div>
 </section>
 
 <!-- Итог -->
 <section id="over" class="screen sheet" hidden>
-  <div class="card">
-    <h2 id="over-title">Авария</h2>
+  <div class="card wide">
+    <span class="c-tag" id="over-title">Авария</span>
+    <h2>Итог заезда</h2>
     <div class="big" id="over-score">0</div>
     <div class="stats" id="over-stats"></div>
-    <button class="btn primary" id="btn-again">Ещё заезд</button>
-    <button class="btn" id="btn-menu2">В меню</button>
+    <div class="row"><button class="btn primary" id="btn-again">Ещё заезд</button><button class="btn" id="btn-menu2">Главное меню</button></div>
   </div>
 </section>
 

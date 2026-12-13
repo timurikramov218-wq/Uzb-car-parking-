@@ -47,3 +47,4 @@ npm i && npm run build              # один HTML-файл в dist/
 | Файл | Модель | Автор | Лицензия |
 |---|---|---|---|
 | `models/merc.glb` | Cliff's Mercedes V8 Biturbo (сжата meshopt + WebP) | Libau Media — https://sketchfab.com/3d-models/cliffs-mercedes-v8-biturbo-f8c2e4a26fad4b139aa7b69d44b9b8b1 | CC BY 4.0 |
+| `models/npc.glb` | Traffic Rider NPC Vehicles — машины трафика (сжата meshopt + WebP) | Mason (Sketchfab) | CC BY-NC 4.0 — только некоммерческое использование |
