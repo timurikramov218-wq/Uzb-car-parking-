@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { fogHook } from './sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BIOMES, biomeAt } from './biomes.js';
-import { TEX, ROAD } from './textures.js';
+import { TEX, ROAD, PHOTO } from './textures.js';
 import { MODELS } from './cars.js';
 
 export const WIND = { value: 0 };
@@ -193,6 +193,52 @@ export class Road {
     }
     return 0;
   }
+  // веса слоёв фототекстур в цвете вершины: r — доп. скала, g — третий слой (снег/пляж/камни), b — второй слой
+  groundMix(key, h, d, n, side, f) {
+    const m = fbm(d * 0.05 + side * 3, h * 0.1 + (f.x + f.z) * 0.01, 2);
+    switch (key) {
+      case 'city': return [0, 0, sstep(0.45, 0.62, n) * sstep(10, 30, d)];
+      case 'desert': return [sstep(10, 30, h) * 0.6, 0, Math.max(sstep(0.42, 0.6, n), 1 - sstep(6, 16, d))];
+      case 'canyon': return [sstep(6, 26, h), (1 - sstep(4, 10, d)) * 0.8, sstep(0.4, 0.6, n)];
+      case 'mountains': return [sstep(30, 80, h) * 0.5, sstep(70, 110, h), Math.min(1, sstep(0.4, 0.65, n) + sstep(15, 50, h))];
+      case 'pass': return [sstep(4, 20, Math.abs(h)) * 0.6, sstep(260, 320, h + f.y), Math.min(1, sstep(0.4, 0.65, n) + sstep(15, 50, Math.abs(h)))];
+      case 'forest': return [0, sstep(0.6, 0.75, m) * 0.5, Math.min(1, sstep(18, 45, d) * 0.6 + sstep(0.55, 0.7, n) * 0.5)];
+      case 'snow': return [0, sstep(0.62, 0.8, n) * 0.55, m];
+      case 'coast': return [0, h < 1.5 || (side < 0 && h < 3) ? 1 : 0, sstep(0.4, 0.6, n)];
+    }
+    return [0, 0, 0];
+  }
+  // материал рельефа биома: 4 фото-слоя (основной, второй, третий, скала на склонах — трипланарно)
+  groundMat(key) {
+    this.gm = this.gm || {};
+    if (this.gm[key]) return this.gm[key];
+    const GL = { city: ['concrete', 'grass', 'grass', 'rockface'], desert: ['sand', 'dryground', 'dryground', 'cliff'], canyon: ['redsoil', 'dryground', 'sand', 'cliff'], mountains: ['grass', 'grassrock', 'snow', 'rocks'], pass: ['grass', 'grassrock', 'snow', 'rocks'], forest: ['leaves', 'grass', 'grassrock', 'rocks'], snow: ['snow', 'snow', 'rocks', 'rockface'], coast: ['grass', 'grassrock', 'beach', 'rockface'] }[key] || ['grass', 'grass', 'grass', 'rocks'];
+    const SC = { grass: 5, leaves: 6, concrete: 6, snow: 8, redsoil: 7, dryground: 6, grassrock: 22, rocks: 18, sand: 28, beach: 26, rockface: 9, cliff: 12 };
+    if (!PHOTO[GL[0] + '_d']) return this.M.ground;          // фототекстуры не загрузились — старая земля
+    const T = n => PHOTO[n + '_d'], N = n => PHOTO[n + '_n'];
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, map: T(GL[0]), normalMap: N(GL[0]), normalScale: new THREE.Vector2(1, 1), roughness: key === 'snow' ? 0.7 : 0.95 });
+    const U = { tB: { value: T(GL[1]) }, tC: { value: T(GL[2]) }, tR: { value: T(GL[3]) }, nB: { value: N(GL[1]) }, nC: { value: N(GL[2]) }, nR: { value: N(GL[3]) }, macro: { value: TEX.macro },
+      uS: { value: new THREE.Vector4(...GL.map(n => 1 / SC[n])) } };
+    m.onBeforeCompile = sh => {
+      fogHook(sh); Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'varying vec3 vWP; varying vec3 vON;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vON = normal;');
+      sh.fragmentShader = `uniform sampler2D tB, tC, tR, nB, nC, nR, macro; uniform vec4 uS; varying vec3 vWP; varying vec3 vON;
+        float wR, wC, wB; vec2 G;
+        vec3 tri(sampler2D t, float s) { vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= (w.x + w.y + w.z); return texture2D(t, vWP.zy * s).rgb * w.x + texture2D(t, vWP.xz * s).rgb * w.y + texture2D(t, vWP.xy * s).rgb * w.z; }
+        vec3 anti(sampler2D t, float s) { float k = smoothstep(0.35, 0.65, texture2D(macro, G * 0.004).r); return mix(texture2D(t, G * s).rgb, texture2D(t, G * s * 0.37 + 0.31).rgb, k); }
+        ` + sh.fragmentShader
+        .replace('#include <map_fragment>', `G = vMapUv * 9.0; float nY = normalize(vON).y;
+          wR = max(vColor.r, 1.0 - smoothstep(0.5, 0.82, nY)); wC = vColor.g; wB = vColor.b;
+          vec3 gc = mix(mix(mix(anti(map, uS.x), anti(tB, uS.y), wB), anti(tC, uS.z), wC), tri(tR, uS.w), wR);
+          float mac = texture2D(macro, G * 0.011).r; gc *= mix(0.82, 1.12, mac);
+          diffuseColor.rgb *= gc;`)
+        .replace('#include <color_fragment>', '')
+        .replace('#include <normal_fragment_maps>', `vec3 mapN = mix(mix(mix(texture2D(normalMap, G * uS.x).xyz, texture2D(nB, G * uS.y).xyz, wB), texture2D(nC, G * uS.z).xyz, wC), texture2D(nR, G * uS.w).xyz, wR) * 2.0 - 1.0;
+          mapN.xy *= normalScale; normal = normalize(tbn * mapN);`);
+    };
+    m.customProgramCacheKey = () => 'ground-photo';
+    return (this.gm[key] = m);
+  }
   groundColor(key, h, d, n, c) {
     const B = BIOMES[key], g = B.ground;
     c.setHex(g[0]).lerp(new THREE.Color(g[1]), n);
@@ -240,7 +286,7 @@ export class Road {
             const inner = Math.sign(f.k) === side, d = inner ? Math.min(d0, Rmax) : d0, edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d;
             const ha = this.sideH(ka, s, d, side, f), hb = bt ? this.sideH(kb, s, d, side, f) : ha, h = ha + (hb - ha) * bt;
             pos.push(f.x + f.rx * u, f.y + h, f.z + f.rz * u); uv.push(u / 9, s / 9);
-            const nn = fbm(s * 0.03 + side, d * 0.03, 2); this._py = f.y; this.groundColor(key, h, d, nn, c); cols.push(c.r, c.g, c.b);
+            const nn = fbm(s * 0.03 + side, d * 0.03, 2); const w = this.groundMix(key, h, d, nn, side, f); cols.push(w[0], w[1], w[2]);
           }
         }
         const per = Ds.length * 2;
@@ -248,7 +294,7 @@ export class Road {
         row++;
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-      add(g, this.M.ground, false);
+      add(g, this.groundMat(key), false);
     }
     // отбойники: стойки и волнистая балка
     const tun0 = F(s0).tun || F(s1).tun, br = F(s0).br || F(s1).br;
@@ -453,6 +499,40 @@ export class Road {
     return (this.trees = Object.keys(T).length ? T : null);
   }
 
+  // фотосканы Poly Haven (скалы, утёсы, валуны, дерево колчанное): высокая и низкая детализация
+  rockKit() {
+    if (this.rocks !== undefined) return this.rocks;
+    const root = MODELS.get('nature'); if (!root) return (this.rocks = null);
+    root.updateMatrixWorld(true);
+    const flat = node => {
+      const parts = new Map();
+      node.traverse(o => { if (!o.isMesh) return;
+        const g = new THREE.BufferGeometry();
+        for (const k of ['position', 'normal', 'uv']) { const a = o.geometry.attributes[k]; if (!a) continue; const n = a.count, sz = a.itemSize, arr = new Float32Array(n * sz), gf = ['getX', 'getY', 'getZ', 'getW']; for (let i = 0; i < n; i++) for (let c = 0; c < sz; c++) arr[i * sz + c] = a[gf[c]](i); g.setAttribute(k, new THREE.BufferAttribute(arr, sz)); }
+        if (o.geometry.index) g.setIndex(o.geometry.index.clone());
+        g.applyMatrix4(o.matrixWorld); if (g.attributes.normal) g.normalizeNormals();
+        const k = o.material.uuid; if (!parts.has(k)) parts.set(k, { mat: o.material, list: [] }); parts.get(k).list.push(g.index ? g : g);
+      });
+      return [...parts.values()].map(({ mat, list }) => [list.length > 1 ? mergeGeometries(list) : list[0], mat]);
+    };
+    const snowify = m => { const c = m.clone(); c.onBeforeCompile = sh => { fogHook(sh);
+      sh.vertexShader = 'varying float vUp;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vUp = normal.y;');
+      sh.fragmentShader = 'varying float vUp;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.97), smoothstep(0.35, 0.7, vUp));'); };
+      c.customProgramCacheKey = () => 'rock-snow'; return c; };
+    const R = {};
+    for (const node of root.children) {
+      if (node.name.endsWith('_lo')) continue;
+      const lo = root.getObjectByName(node.name + '_lo') || node;
+      const hi = flat(node), low = lo === node ? hi : flat(lo);
+      const box = new THREE.Box3(); for (const [g] of hi) { g.computeBoundingBox(); box.union(g.boundingBox); }
+      const c = box.getCenter(new THREE.Vector3());
+      for (const [g] of new Set([...hi, ...low])) { g.translate(-c.x, -box.min.y, -c.z); g.computeBoundingSphere(); this.shared.add(g); }
+      for (const [, m] of [...hi, ...low]) { m.envMapIntensity = 0.5; m.roughness = 0.92; }
+      R[node.name] = { hi, lo: low, size: box.getSize(new THREE.Vector3()), snowHi: hi.map(([g, m]) => [g, snowify(m)]), snowLo: low.map(([g, m]) => [g, snowify(m)]) };
+    }
+    return (this.rocks = Object.keys(R).length ? R : null);
+  }
+
   // расстановка декора: InstancedMesh на тип в пределах куска
   decorate(group, key, s0, s1, F, add) {
     SEED = (Math.floor(s0) * 7919 + 13) % 2147483646 + 1;
@@ -471,13 +551,43 @@ export class Road {
     };
     const pick = a => a[Math.floor(rnd() * a.length)];
     if (key === 'city') this.cityBlocks(group, s0, s1, F, add);
+    // фотосканы: name, точка, поворот, высота в метрах, утопить в землю (доля высоты), снег
+    const RK = this.rockKit();
+    const rock = (name, p, ry, hgt, sink = 0.2, snow = false, d = 0) => {
+      const r = RK?.[name]; if (!r) return false;
+      const sc = hgt / r.size.y, y = p.y - hgt * sink;
+      const hi = snow ? r.snowHi : r.hi, lo = snow ? r.snowLo : r.lo;
+      if (d > LAT) { tag = 'imp'; for (const [g, m] of lo) put(g, m, p.x, y, p.z, ry, sc); tag = ''; return true; }
+      tag = 'near'; for (const [g, m] of hi) put(g, m, p.x, y, p.z, ry, sc);
+      tag = 'far'; for (const [g, m] of lo) put(g, m, p.x, y, p.z, ry, sc); tag = ''; return true;
+    };
+    const face = (p, side) => Math.atan2(-side * p.f.rx, -side * p.f.rz) + (rnd() - 0.5) * 0.7;
+    if (RK && !tun) {
+      const RN = { desert: 6, canyon: 9, mountains: 8, pass: 8, forest: 3, snow: 5, coast: 5 }[key] || 0;
+      for (let i = 0; i < RN; i++) {
+        const s = rr(s0, s1); let side = rnd() < 0.5 ? -1 : 1;
+        if (key === 'coast') side = -1;
+        const big = rnd() < 0.55, d = big ? rr(10, 34) : rr(5, 30);
+        if (key === 'pass' && big && side * (this.frame(s).cliff ?? 1) < 0) side = -side;
+        const p = spot(s, side, d); if (p.f.tun || p.f.br) continue;
+        const ry = rnd() * 6.28;
+        switch (key) {
+          case 'desert': rock(pick(['namaqualand_boulder_02', 'namaqualand_boulder_05', 'coast_rocks_05']), p, ry, rr(0.8, 3.5), 0.15, false, d); break;
+          case 'canyon': if (big) rock(pick(['namaqualand_cliff_01', 'mountainside', 'rock_face_01']), p, face(p, side), rr(10, 22), 0.4, false, d); else rock(pick(['namaqualand_boulder_02', 'namaqualand_boulder_05']), p, ry, rr(1, 4), 0.15, false, d); break;
+          case 'mountains': case 'pass': if (big && p.h > 2) rock(pick(['mountainside', 'rock_face_01', 'rock_face_02', 'namaqualand_cliff_01']), p, face(p, side), rr(9, 20), 0.4, key === 'pass' && p.f.y + p.h > 280, d); else rock(pick(['rock_moss_set_01', 'namaqualand_boulder_05', 'namaqualand_boulder_02']), p, ry, rr(1, 3), 0.2, false, d); break;
+          case 'forest': if (d < 10) break; rock(pick(['rock_moss_set_01', 'dead_tree_trunk_02', 'rock_moss_set_01']), p, ry, rr(0.8, 1.8), 0.15, false, d); break;
+          case 'snow': rock(pick(['rock_face_01', 'rock_face_02', 'mountainside', 'rock_moss_set_01']), p, big ? face(p, side) : ry, big ? rr(6, 18) : rr(1, 3), 0.3, true, d); break;
+          case 'coast': rock(pick(['coast_rocks_05', 'coast_rocks_05', 'namaqualand_boulder_02']), p, ry, rr(1.2, 4), 0.25, false, d); break;
+        }
+      }
+    }
     const dens = { desert: 10, canyon: 8, mountains: 30, pass: 26, forest: 110, snow: 46, coast: 22 }[key] || 0;
     for (let i = 0; i < dens; i++) {
       const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, d = key === 'forest' ? 6 + Math.pow(rnd(), 1.5) * 134 : 8 + Math.pow(rnd(), 1.3) * 152, p = spot(s, side, d);
       if (p.f.tun || p.f.br) continue;
       const ry = rnd() * 6.28;
       switch (key) {
-        case 'desert': if (rnd() < 0.6) put(P.cactus, M.cactus, p.x, p.y - 0.2, p.z, ry, rr(0.8, 1.4)); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(0.6, 2.4)); break;
+        case 'desert': if (RK && rnd() < 0.35) { rock('quiver_tree_02', p, ry, rr(3, 6), 0.02, false, d); break; } if (rnd() < 0.6) put(P.cactus, M.cactus, p.x, p.y - 0.2, p.z, ry, rr(0.8, 1.4)); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(0.6, 2.4)); break;
         case 'canyon': put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(0.8, 3.5), rr(0.6, 2.5)); break;
         case 'mountains': if (TK && p.h < 60 && rnd() < 0.7) tree(pick(['pineA', 'pineB', 'pineC']), false, p, ry, rr(0.75, 1.2), d); else if (p.h < 60 && rnd() < 0.7) { put(P.pine, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.5)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1); } else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(1, 4)); break;
         case 'forest': {

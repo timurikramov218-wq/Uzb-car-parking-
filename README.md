@@ -53,3 +53,6 @@ npm i && npm run build              # один HTML-файл в dist/
 | `models/merc.glb` | Cliff's Mercedes V8 Biturbo (сжата meshopt + WebP) | Libau Media — https://sketchfab.com/3d-models/cliffs-mercedes-v8-biturbo-f8c2e4a26fad4b139aa7b69d44b9b8b1 | CC BY 4.0 |
 | `models/npc.glb` | Traffic Rider NPC Vehicles — машины трафика (сжата meshopt + WebP) | Mason (Sketchfab) | CC BY-NC 4.0 — только некоммерческое использование |
 | `models/trees.glb` | Деревья (дуб, ясень, берёза, ели, куст) с импосторами для дальних планов; сгенерированы EZ-Tree | генератор EZ-Tree — Daniel Greenheck (MIT); текстуры коры — Poly Haven и TextureCan (CC0) | MIT / CC0 |
+| `models/nature.glb` | Фотосканы скал, утёсов, валунов, колчанного дерева и бревна (упрощены, две детализации) | Poly Haven — https://polyhaven.com/models | CC0 |
+| `textures/*.webp` | Фототекстуры земли: трава, лесная подстилка, скалы, песок, красная земля, снег, пляж, гравий | Poly Haven — https://polyhaven.com/textures | CC0 |
+| `js/dem.js` | Рельеф дальних гор: Западный Тянь-Шань (Чимган, Чаткальский хребет), уменьшен в 10 раз | AWS Terrain Tiles (Mapzen terrarium; SRTM, GMTED и др.) | открытые данные |

@@ -212,3 +212,19 @@ export function makeTextures(maxAniso = 16) {
   TEX.glow = tex(canvas(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 2, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }), { repeat: false });
   return TEX;
 }
+
+// Фототекстуры земли (Poly Haven, CC0): цвет + карта нормалей, вшиты в сборку (window.__TEX) или грузятся из textures/
+export const PHOTO = {};
+export const PHOTO_NAMES = ['grass', 'grassrock', 'leaves', 'rocks', 'rockface', 'cliff', 'dryground', 'sand', 'redsoil', 'snow', 'beach', 'concrete'];
+export async function loadPhoto(aniso = 8) {
+  const L = new THREE.TextureLoader();
+  await Promise.all(PHOTO_NAMES.flatMap(n => ['d', 'n'].map(async k => {
+    const id = n + '_' + k, b64 = window.__TEX?.[id];
+    try {
+      const t = await L.loadAsync(b64 ? 'data:image/webp;base64,' + b64 : 'textures/' + id + '.webp');
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, aniso);
+      t.colorSpace = k === 'd' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      PHOTO[id] = t;
+    } catch (e) { console.warn('tex', id, e); }
+  })));
+}

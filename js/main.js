@@ -4,7 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { makeTextures, ROAD, TEX } from './textures.js';
+import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { ORDER, BIOMES, lightingAt, biomeAt } from './biomes.js';
 import { Road, SEA_Y, WIND } from './road.js';
 import { buildCar, buildModelCar, loadModels, NPC_HEAD } from './cars.js';
@@ -12,6 +12,8 @@ import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
 import { SkySystem } from './sky.js';
+import { DEM } from './dem.js';
+import { PHOTO } from './textures.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
@@ -348,8 +350,8 @@ function lighting(dt, t) {
   // море рядом с побережьем
   const nearSea = [0, 400, 900].some(d => biomeAt(P.s + d, ORDER).a === 'coast' || (biomeAt(P.s + d, ORDER).b === 'coast' && biomeAt(P.s + d, ORDER).t > 0));
   sea.visible = nearSea; sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
-  ring.position.set(px, f.y - 30, pz); const amp = { city: 0.3, desert: 0.6, canyon: 1.1, mountains: 2.6, pass: 3.4, forest: 0.7, snow: 2.8, coast: 0.8 }[L.key] || 1;
-  ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.color.setHex(L.fogColor).multiplyScalar(0.82);
+  ring.position.set(px, f.y - 30, pz); const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7 }[L.key] || 1;
+  ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
   if (t - envT > 3 || (skyChanged && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
   { const G = GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms; u.uSat.value += (G[0] - u.uSat.value) * k; u.uCon.value += (G[1] - u.uCon.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
@@ -506,12 +508,42 @@ function frame() {
   composer.render();
 }
 
+// дальние горы: настоящий рельеф Западного Тянь-Шаня (полярная сетка вокруг игрока, см. js/dem.js)
+function farMountains() {
+  const { na, nr, r0, r1 } = DEM, raw = Uint8Array.from(atob(DEM.data), c => c.charCodeAt(0)), H = new Uint16Array(raw.buffer);
+  const pos = [], col = [], uv = [], idx = [], c = new THREE.Color(), rock = new THREE.Color(0x8a8278), grass = new THREE.Color(0x5d6a3c), snowC = new THREE.Color(0xf2f5fa);
+  const hAt = (i, j) => H[i * na + ((j + na) % na)] / 20 - 50;
+  for (let i = 0; i < nr; i++) {
+    const r = r0 * Math.pow(r1 / r0, i / (nr - 1)), fade = Math.min(1, i / (nr * 0.25));
+    for (let j = 0; j <= na; j++) {
+      const a = j / na * Math.PI * 2, h = hAt(i, j) * fade - 20 * (1 - fade);
+      pos.push(Math.sin(a) * r, h, -Math.cos(a) * r); uv.push(j / na * 60, i / nr * 12);
+      const sl = Math.abs(hAt(i, j + 1) - hAt(i, j - 1)) / (2 * r * Math.PI * 2 / na) + Math.abs(hAt(Math.min(nr - 1, i + 1), j) - hAt(Math.max(0, i - 1), j)) / (r * 0.05);
+      c.copy(grass).lerp(rock, Math.min(1, 0.3 + sl * 1.5 + h / 120)).lerp(snowC, Math.min(1, Math.max(0, (h - 150) / 50) * (sl < 0.9 ? 1 : 0.4)));
+      col.push(c.r, c.g, c.b);
+      if (i && j < na) { const a0 = (i - 1) * (na + 1) + j, b0 = i * (na + 1) + j; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, fog: false, map: PHOTO.rocks_d || null, normalMap: PHOTO.rocks_n || null, side: THREE.DoubleSide });
+  const haze = { value: new THREE.Color() }; m.userData.haze = haze;
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uHaze = haze;
+    sh.vertexShader = 'varying float vDist;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vDist = length(mvPosition.xyz);');
+    sh.fragmentShader = 'uniform vec3 uHaze; varying float vDist;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = vColor * mix(vec3(1.0), diffuseColor.rgb * 2.2, 0.5);')
+      .replace('#include <color_fragment>', '')
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, clamp(1.0 - exp(-vDist / 2600.0), 0.0, 0.88));');
+  };
+  const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; return mesh;
+}
+
 // ---------- запуск ----------
 (async function boot() {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER);
   traffic = new Traffic(scene, road);
-  await loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb']]);
+  await Promise.all([loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb']]), loadPhoto(renderer.capabilities.getMaxAnisotropy())]);
   car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);
   skids = new Skids(scene); smoke = new Smoke(scene);
   // свечение стоп-сигналов (ореол вокруг фонарей)
@@ -528,8 +560,7 @@ function frame() {
   const seaMat = new THREE.MeshStandardMaterial({ color: 0x1c4a66, roughness: 0.06, metalness: 0.1, normalMap: TEX.noiseN.clone(), normalScale: new THREE.Vector2(0.35, 0.35) });
   seaMat.normalMap.repeat.set(220, 220); seaMat.normalMap.wrapS = seaMat.normalMap.wrapT = THREE.RepeatWrapping; seaMat.normalMap.needsUpdate = true;
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
-  { const g = new THREE.CylinderGeometry(3600, 3600, 1, 128, 1, true), p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { const a = Math.atan2(p.getZ(i), p.getX(i)); p.setY(i, 60 + 120 * Math.abs(Math.sin(a * 7) * 0.5 + Math.sin(a * 17 + 1) * 0.3 + Math.sin(a * 43) * 0.2)); } else p.setY(i, -40);
-    g.computeVertexNormals(); ring = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x888888, side: THREE.BackSide, fog: false })); scene.add(ring); }
+  ring = farMountains(); scene.add(ring);
   applyGfx();
   road.prime(0); updateEnv(0);
   $('load').textContent = 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · мышью/пальцем — обзор · P — пауза';

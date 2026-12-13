@@ -13,7 +13,9 @@ html = html.replace('{ "imports": { "three": "./vendor/three.module.js", "three/
   '{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }');
 const models = fs.existsSync('models') ? fs.readdirSync('models').filter(f => f.endsWith('.glb')) : [];
 const data = Object.fromEntries(models.map(f => [path.basename(f, '.glb'), fs.readFileSync(path.join('models', f)).toString('base64')]));
-html = html.replace('<script type="module" src="js/main.js"></script>', `<script>window.__MODELS=${JSON.stringify(data)};</script>\n<script type="module">${js}</script>`);
+const texs = fs.existsSync('textures') ? fs.readdirSync('textures').filter(f => f.endsWith('.webp')) : [];
+const tdata = Object.fromEntries(texs.map(f => [path.basename(f, '.webp'), fs.readFileSync(path.join('textures', f)).toString('base64')]));
+html = html.replace('<script type="module" src="js/main.js"></script>', `<script>window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};</script>\n<script type="module">${js}</script>`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
-console.log(out, (fs.statSync(out).size / 1024 / 1024).toFixed(2) + ' MB', 'models:', models.length);
+console.log(out, (fs.statSync(out).size / 1024 / 1024).toFixed(2) + ' MB', 'models:', models.length, 'textures:', texs.length);
