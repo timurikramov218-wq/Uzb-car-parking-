@@ -96,7 +96,7 @@ export class SkySystem {
 
     const U = this.uniforms = {
       uLUT: { value: this.lut.texture }, uNoise: { value: this.noise }, uTime: { value: 0 },
-      uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uMoon: { value: new THREE.Vector3(0, 1, 0) },
+      uSun: { value: new THREE.Vector3(0, 1, 0) }, uGlow: { value: 1 }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uMoon: { value: new THREE.Vector3(0, 1, 0) },
       uLightDir: { value: new THREE.Vector3(0, 1, 0) }, uLightCol: { value: new THREE.Color(1, 1, 1) },
       uNight: { value: 0 }, uCover: { value: 0.3 }, uCirrus: { value: 0.3 }, uShift: { value: new THREE.Vector2() },
       uFog: { value: new THREE.Color(0.6, 0.7, 0.8) }, uFogSun: FOG.col, uHaze: { value: 0.3 }, uPollution: { value: new THREE.Color(0, 0, 0) }, uSkyI: { value: 1 }, uDark: { value: 1 },
@@ -107,7 +107,7 @@ export class SkySystem {
       fragmentShader: /* glsl */`
         #define PI 3.141592653589793
         uniform sampler2D uLUT, uNoise; uniform float uTime, uNight, uCover, uCirrus, uHaze, uSkyI, uDark;
-        uniform vec3 uSun, uMoon, uLightDir, uSunCol, uLightCol, uFog, uFogSun, uPollution; uniform vec2 uShift;
+        uniform vec3 uSun, uMoon, uLightDir, uSunCol, uLightCol, uFog, uFogSun, uPollution; uniform vec2 uShift; uniform float uGlow;
         varying vec3 vDir;
         float hash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         vec3 hash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -144,7 +144,7 @@ export class SkySystem {
           // солнце: диск с потемнением к краю + ореол
           float mu = dot(d, uSun), ang = acos(clamp(mu, -1.0, 1.0));
           float disk = smoothstep(0.0105, 0.0092, ang), limb = 0.55 + 0.45 * sqrt(max(0.0, 1.0 - pow(ang / 0.0105, 2.0)));
-          vec3 sunC = uSunCol * (disk * limb * 90.0 + exp(-ang * 70.0) * 0.9 + exp(-ang * 14.0) * 0.12) * smoothstep(-0.02, 0.01, d.y) * (1.0 - uNight * 0.97);
+          vec3 sunC = uSunCol * (disk * limb * 90.0 * mix(0.35, 1.0, uGlow) + (exp(-ang * 70.0) * 0.9 + exp(-ang * 14.0) * 0.12) * uGlow) * smoothstep(-0.02, 0.01, d.y) * (1.0 - uNight * 0.97);
           // луна: фаза и тёмные «моря»
           float ma = acos(clamp(dot(d, uMoon), -1.0, 1.0)), mR = 0.0135; vec3 moonC = vec3(0.0);
           if (uNight > 0.01) {
@@ -201,20 +201,21 @@ export class SkySystem {
     U.uShift.value.set(p.time * 0.0016, p.time * 0.0007);
     U.uNight.value = p.night; U.uCover.value = p.cover; U.uCirrus.value = p.cirrus; U.uFog.value.copy(p.fog); U.uPollution.value.copy(p.pollution); U.uDark.value = p.dark;
     U.uHaze.value = 0.22 + p.mie * 0.06;
+    U.uGlow.value = p.glow ?? 1;
     // цвет солнечного диска: пропускание атмосферы (закат — краснее)
     const el = Math.max(-0.5, THREE.MathUtils.radToDeg(Math.asin(p.sun.y))), am = 1 / (Math.sin(THREE.MathUtils.degToRad(el)) + 0.50572 * Math.pow(el + 6.07995, -1.6364));
     const T = [5.5e-6, 13e-6, 22.4e-6].map(k => Math.exp(-(k * p.ray * 8000 + 21e-6 * p.mie * 1.1 * 1200) * am));
     U.uSunCol.value.setRGB(T[0], T[1], T[2]);
-    FOG.dir.value.copy(p.sun); FOG.col.value.setRGB(T[0], T[1], T[2]).multiplyScalar(0.55 * THREE.MathUtils.smoothstep(p.sun.y, -0.05, 0.05) * p.dark);
+    FOG.dir.value.copy(p.sun); FOG.col.value.setRGB(T[0], T[1], T[2]).multiplyScalar(0.55 * (0.3 + 0.7 * (p.glow ?? 1)) * THREE.MathUtils.smoothstep(p.sun.y, -0.05, 0.05) * p.dark);
     // луна напротив солнца, высоко
     const az = Math.atan2(p.sun.x, p.sun.z) + 2.6; U.uMoon.value.set(Math.sin(az) * Math.cos(0.55), Math.sin(0.55), Math.cos(az) * Math.cos(0.55)).normalize();
     // свет для облаков: днём — солнце (через атмосферу), ночью — луна
     if (p.sun.y > -0.03) { U.uLightDir.value.copy(p.sun); U.uLightCol.value.setRGB(T[0], T[1], T[2]).multiplyScalar(1.4 * THREE.MathUtils.smoothstep(p.sun.y, -0.03, 0.04)); }
     else { U.uLightDir.value.copy(U.uMoon.value); U.uLightCol.value.setRGB(0.05, 0.06, 0.08); }
     // атмосферу пересчитываем, только когда меняется солнце/дымка
-    const key = [p.sun.x, p.sun.y, p.sun.z, p.ray, p.mie].map(v => v.toFixed(3)).join();
+    const gl = Math.round((p.glow ?? 1) * 20) / 20, key = [p.sun.x, p.sun.y, p.sun.z, p.ray, p.mie, gl].map(v => v.toFixed(3)).join();
     if (key !== this.key) {
-      this.key = key; const L = this.lutMat.uniforms; L.uSun.value.copy(p.sun); L.uRay.value = p.ray; L.uMie.value = p.mie;
+      this.key = key; const L = this.lutMat.uniforms; L.uSun.value.copy(p.sun); L.uRay.value = p.ray; L.uMie.value = p.mie * (0.4 + 0.6 * gl); L.uG.value = 0.76 + 0.08 * (1 - gl);   // меньше ореола вокруг солнца
       const r = this.renderer, prev = r.getRenderTarget(); r.setRenderTarget(this.lut); r.render(this.lutScene, this.lutCam); r.setRenderTarget(prev);
       return true;
     }

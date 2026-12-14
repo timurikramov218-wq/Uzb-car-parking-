@@ -40,7 +40,7 @@ export const BIOMES = {
   },
   coast: {
     name: 'Побережье на закате', clouds: [0.38, 0.6], night: false, sun: [5, 275], sunColor: 0xffa060, sunI: 2.6, hemi: [0xffc7a0, 0x3a4a60, 0.7],
-    fog: [0xf0a27a, 260, 2600], sky: { turbidity: 9, rayleigh: 2.4 }, exposure: 0.85, bloom: 0.45,
+    fog: [0xf0a27a, 260, 2600], sky: { turbidity: 4, rayleigh: 2.4 }, exposure: 0.76, bloom: 0.3,   // солнце низко в кадре — меньше дымки-ореола и свечения
     ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.6, curve: 0.0025, grade: 0.01, traffic: 0.9, lamps: 22, rails: true, sea: true,
   },
 };
