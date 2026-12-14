@@ -19,7 +19,11 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 @keyframes slideL { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
 
 /* =================== ЗАСТАВКА =================== */
-#boot { position: fixed; inset: 0; z-index: 60; background: #000; display: grid; place-items: center; transition: opacity .8s; }
+#boot { position: fixed; inset: 0; z-index: 60; background: #000; display: grid; place-items: end center; padding-bottom: max(44px, env(safe-area-inset-bottom)); overflow: hidden; transition: opacity .8s; }
+.b-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: kb 16s ease-out both, fade 1.2s both; }
+@keyframes kb { from { transform: scale(1.1); } to { transform: scale(1); } }
+.b-shade { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0,0,0,0.9) 0, rgba(0,0,0,0.35) 30%, rgba(0,0,0,0) 55%); }
+.b-mid { position: relative; }
 #boot.out { opacity: 0; pointer-events: none; }
 .b-mid { width: min(320px, 70vw); display: grid; gap: 14px; animation: fade 1s both; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
