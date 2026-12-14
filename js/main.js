@@ -534,39 +534,50 @@ function placePlayer(dt) {
 const tc = $('tacho').getContext('2d'), mc = $('map').getContext('2d');
 let needle = 0;
 function drawTacho() {
-  // спидометр в духе Forza: тёмный диск, шкала оборотов со стрелкой, красная зона, передача в центре, скорость снизу
-  const g = tc, W = 440, c = W / 2, R = 196, a0 = Math.PI * 0.75, sw = Math.PI * 1.5, max = 8000, ang = r => a0 + sw * Math.min(1, Math.max(0, r) / max);
+  // спидометр в духе Forza Horizon 5: тонкая дуга оборотов с цифрами, короткая стрелка у края,
+  // красная зона, передача в кружке по центру, крупная скорость снизу с приглушёнными ведущими нулями
+  const g = tc, W = 440, c = W / 2, cy = 206, R = 186, a0 = Math.PI * 0.7, sw = Math.PI * 1.6, max = 8000, red = 6800;
+  const ang = r => a0 + sw * Math.min(1, Math.max(0, r) / max);
   const rpm = playing ? P.rpm : 900; needle += (rpm - needle) * 0.35;
   g.clearRect(0, 0, W, W);
-  const bg = g.createRadialGradient(c, c, 40, c, c, 214); bg.addColorStop(0, 'rgba(8,10,15,0.82)'); bg.addColorStop(1, 'rgba(8,10,15,0.5)');
-  g.beginPath(); g.arc(c, c, 214, 0, Math.PI * 2); g.fillStyle = bg; g.fill(); g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 2; g.stroke();
-  g.lineCap = 'butt';
-  // дорожка и заполнение оборотов
-  g.beginPath(); g.arc(c, c, R - 14, a0, a0 + sw); g.strokeStyle = 'rgba(255,255,255,0.07)'; g.lineWidth = 12; g.stroke();
-  g.save(); g.shadowColor = TH.a; g.shadowBlur = 16;
-  g.beginPath(); g.arc(c, c, R - 14, a0, ang(needle)); g.strokeStyle = needle > 6800 ? '#ff2a3a' : TH.a; g.lineWidth = 12; g.stroke(); g.restore();
-  // красная зона
-  g.beginPath(); g.arc(c, c, R + 4, ang(6800), a0 + sw); g.strokeStyle = '#ff2a3a'; g.lineWidth = 7; g.stroke();
-  // деления
-  for (let r = 0; r <= max; r += 250) {
-    const a = ang(r), cs = Math.cos(a), sn = Math.sin(a), maj = r % 1000 === 0, half = r % 500 === 0, red = r >= 6800, L = maj ? 24 : half ? 14 : 8;
-    g.beginPath(); g.moveTo(c + cs * (R - 2), c + sn * (R - 2)); g.lineTo(c + cs * (R - 2 - L), c + sn * (R - 2 - L));
-    g.strokeStyle = red ? '#ff4050' : maj ? '#ffffff' : 'rgba(255,255,255,0.5)'; g.lineWidth = maj ? 4.5 : 2; g.stroke();
-    if (maj) { g.fillStyle = red ? '#ff4050' : '#ffffff'; g.font = 'italic 800 32px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(r / 1000, c + cs * (R - 52), c + sn * (R - 52)); }
+  const sh = (b = 8) => { g.shadowColor = 'rgba(0,0,0,0.75)'; g.shadowBlur = b; };
+  g.save(); sh(6); g.lineCap = 'round';
+  // основная дуга
+  g.beginPath(); g.arc(c, cy, R, a0, ang(red)); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2.5; g.stroke();
+  // красная зона — толще, снаружи
+  g.beginPath(); g.arc(c, cy, R + 2, ang(red), a0 + sw); g.strokeStyle = '#ff2d55'; g.lineWidth = 6; g.stroke();
+  // засечки и цифры
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 26px Barlow, sans-serif';
+  for (let r = 0; r <= max; r += 500) {
+    const a = ang(r), cs = Math.cos(a), sn = Math.sin(a), maj = r % 1000 === 0, L = maj ? 10 : 5, rz = r >= red;
+    g.beginPath(); g.moveTo(c + cs * (R - 4), cy + sn * (R - 4)); g.lineTo(c + cs * (R - 4 - L), cy + sn * (R - 4 - L));
+    g.strokeStyle = rz ? '#ff2d55' : maj ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.35)'; g.lineWidth = maj ? 2.5 : 1.5; g.stroke();
+    if (maj) { g.fillStyle = rz ? '#ff2d55' : 'rgba(255,255,255,0.85)'; g.fillText(r / 1000, c + cs * (R - 34), cy + sn * (R - 34)); }
   }
-  g.fillStyle = 'rgba(255,255,255,0.45)'; g.font = '700 13px Barlow, sans-serif'; g.textAlign = 'center'; g.fillText('×1000 об/мин', c, c - 82);
-  // нитро — дуга внизу
-  const n0 = Math.PI * 0.32, n1 = Math.PI * 0.68;
-  g.beginPath(); g.arc(c, c, R + 4, n1, n0, true); g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 7; g.stroke();
-  g.beginPath(); g.arc(c, c, R + 4, n1, n1 - (n1 - n0) * P.nitro, true); g.strokeStyle = '#ffffff'; g.stroke();
-  // стрелка
-  const na = ang(needle), nx = Math.cos(na), ny = Math.sin(na), px = -ny, py = nx;
-  g.save(); g.shadowColor = TH.a; g.shadowBlur = 14;
-  g.beginPath(); g.moveTo(c - nx * 26 + px * 7, c - ny * 26 + py * 7); g.lineTo(c + nx * (R - 8) + px * 1.5, c + ny * (R - 8) + py * 1.5); g.lineTo(c + nx * (R - 8) - px * 1.5, c + ny * (R - 8) - py * 1.5); g.lineTo(c - nx * 26 - px * 7, c - ny * 26 - py * 7); g.closePath();
-  g.fillStyle = needle > 6800 ? '#ff4050' : '#ffffff'; g.fill(); g.restore();
-  // центр со ступицей
-  g.beginPath(); g.arc(c, c, 50, 0, Math.PI * 2); g.fillStyle = '#0a0c11'; g.fill(); g.strokeStyle = TH.a; g.lineWidth = 4; g.stroke();
-  $('speed').textContent = Math.round(P.v * 3.6);
+  // стрелка: короткий яркий отрезок у края дуги
+  const na = ang(needle), nx = Math.cos(na), ny = Math.sin(na), hot = needle > red;
+  g.shadowColor = hot ? 'rgba(255,45,85,0.9)' : 'rgba(255,255,255,0.8)'; g.shadowBlur = 12;
+  g.beginPath(); g.moveTo(c + nx * (R - 46), cy + ny * (R - 46)); g.lineTo(c + nx * (R + 8), cy + ny * (R + 8));
+  g.strokeStyle = hot ? '#ff2d55' : '#ffffff'; g.lineWidth = 7; g.stroke();
+  sh(6);
+  // передача в кружке
+  const gear = !playing ? 'N' : P.vx < -0.3 ? 'R' : String(P.gear);
+  g.beginPath(); g.arc(c, cy, 40, 0, Math.PI * 2); g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2; g.stroke();
+  g.fillStyle = '#fff'; g.font = '600 italic 58px "Barlow Condensed", sans-serif'; g.fillText(gear, c, cy + 2);
+  // помощники слева, единицы справа
+  g.font = '700 15px Barlow, sans-serif'; g.textAlign = 'right';
+  const tcs = playing && (Math.abs(P.slideR || 0) > 0.15), abs = playing && input.down && P.v > 3;
+  [['ABS', abs], ['TCS', tcs], ['ESP', false]].forEach(([t, on], i) => { g.fillStyle = on ? '#ffffff' : 'rgba(255,255,255,0.32)'; g.fillText(t, c - 62, cy - 20 + i * 20); });
+  g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = '600 italic 26px "Barlow Condensed", sans-serif'; g.fillText('КМ/Ч', c + 60, cy + 2);
+  // скорость: три цифры, ведущие нули приглушены
+  const v = Math.min(999, Math.round(P.v * 3.6)), str = String(v).padStart(3, '0'), lead = 3 - String(v).length;
+  g.font = '500 italic 112px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const dw = 54; sh(14);
+  for (let i = 0; i < 3; i++) { g.fillStyle = i < lead ? 'rgba(255,255,255,0.22)' : '#ffffff'; g.fillText(str[i], c + (i - 1) * dw, 404); }
+  // нитро — тонкая полоска под скоростью
+  g.shadowBlur = 0; g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(c - 80, 418, 160, 4); g.fillStyle = '#fff'; g.fillRect(c - 80, 418, 160 * P.nitro, 4);
+  g.restore();
+  $('speed').textContent = v;
 }
 function drawMap() {
   const g = mc, W = 300, c = W / 2, sc = 0.42, f0 = road.frame(P.s, {}), h0 = f0.h + P.psi, px = f0.x + f0.rx * P.u, pz = f0.z + f0.rz * P.u, cy = W * 0.62;
