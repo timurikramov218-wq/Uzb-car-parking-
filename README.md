@@ -56,4 +56,13 @@ npm i && npm run build              # один HTML-файл в dist/
 | `models/nature.glb` | Фотосканы скал, утёсов, валунов, колчанного дерева и бревна (упрощены, две детализации) | Poly Haven — https://polyhaven.com/models | CC0 |
 | `textures/*.webp` | Фототекстуры земли: трава, лесная подстилка, скалы, песок, красная земля, снег, пляж, гравий | Poly Haven — https://polyhaven.com/textures | CC0 |
 | `textures/fac*.webp` | Фотофасады городских зданий (цвет, нормали, металличность стёкол, ночная подсветка окон): Facade017–025 | ambientCG — https://ambientcg.com | CC0 |
+| `models/buildings.glb` | Современные здания города (сжаты ~27×: WebP-текстуры, квантование, meshopt; единые материалы стекла и ночные огни окон). Грузится отдельным файлом, в однофайловую сборку не встраивается | Sketchfab, авторы ниже | CC BY 4.0 |
+| ↳ atlanta | «[FREE] Atlanta, Corperate Office Building» — 99.Miles — https://sketchfab.com/3d-models/free-atlanta-corperate-office-building-d96380fb001345cca9a9be121f3e43d5 | Sketchfab | CC BY 4.0 |
+| ↳ singapore | «Singapore Office Skyscraper [FREE]» — 99.Miles — https://sketchfab.com/3d-models/singapore-office-skyscraper-free-2305f0fe03ba44229a1f768dcb48bd8f | Sketchfab | CC BY 4.0 |
+| ↳ hirise | «Hi rise apartment building» — aitortilla01 — https://sketchfab.com/3d-models/hi-rise-apartment-building-f8c0a550cd1e441f85b46caeba6632f3 | Sketchfab | CC BY 4.0 |
+| ↳ lowrise | «Low rise wall to wall office building» — aitortilla01 — https://sketchfab.com/3d-models/low-rise-wall-to-wall-office-building-1f341f8261af4fb6a0dc910c2aae37a6 | Sketchfab | CC BY 4.0 |
+| ↳ wtc3 | «3 World Trade Center» — NanoRay — https://sketchfab.com/3d-models/3-world-trade-center-47d1943cfa97409e983a7acab4f109f1 | Sketchfab | CC BY 4.0 |
+| ↳ boc | «Bank of China Tower» — Raise3D — https://sketchfab.com/3d-models/bank-of-china-tower-b99aa9bd3f574287bfb3e208705752de | Sketchfab | CC BY 4.0 |
+| ↳ ztower | «modern tower office apartment house home» — saeedakbari — https://sketchfab.com/3d-models/modern-tower-office-apartment-house-home-4480869188b64658aa8c69ed31a730df | Sketchfab | CC BY 4.0 |
+| ↳ zres | «tower residential modern apartment building» — saeedakbari — https://sketchfab.com/3d-models/tower-residential-modern-apartment-building-09dafab2164c4112aab37064166b9fc4 | Sketchfab | CC BY 4.0 |
 | `js/dem.js` | Рельеф дальних гор: Западный Тянь-Шань (Чимган, Чаткальский хребет), уменьшен в 10 раз | AWS Terrain Tiles (Mapzen terrarium; SRTM, GMTED и др.) | открытые данные |

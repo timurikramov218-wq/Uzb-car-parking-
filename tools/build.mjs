@@ -4,6 +4,8 @@ import { build } from 'esbuild';
 import fs from 'fs';
 import path from 'path';
 const out = process.argv[2] || 'dist/shashki-mania.html';
+// крупные модели не встраиваются (лимит размера страницы) — грузятся рядом лежащим файлом models/<имя>.glb
+const EXTERNAL = ['buildings.glb'];
 const res = await build({ entryPoints: ['js/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*'], minify: true, target: 'es2020' });
 const js = res.outputFiles[0].text;
 let html = fs.readFileSync('index.html', 'utf8');
@@ -11,7 +13,7 @@ const css = fs.readFileSync('style.css', 'utf8');
 html = html.replace('<link rel="stylesheet" href="style.css">', `<style>${css}</style>`);
 html = html.replace('{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }',
   '{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }');
-const models = fs.existsSync('models') ? fs.readdirSync('models').filter(f => f.endsWith('.glb')) : [];
+const models = fs.existsSync('models') ? fs.readdirSync('models').filter(f => f.endsWith('.glb') && !EXTERNAL.includes(f)) : [];
 const data = Object.fromEntries(models.map(f => [path.basename(f, '.glb'), fs.readFileSync(path.join('models', f)).toString('base64')]));
 const texs = fs.existsSync('textures') ? fs.readdirSync('textures').filter(f => f.endsWith('.webp')) : [];
 const tdata = Object.fromEntries(texs.map(f => [path.basename(f, '.webp'), fs.readFileSync(path.join('textures', f)).toString('base64')]));

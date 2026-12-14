@@ -562,6 +562,75 @@ export class Road {
     return (this.rocks = Object.keys(R).length ? R : null);
   }
 
+  // небоскрёбы из GLB (models/buildings.glb): единый вид материалов и ночные огни в окнах
+  bldKit() {
+    if (this.blds !== undefined) return this.blds;
+    const root = MODELS.get('buildings'); if (!root) return (this.blds = null);
+    root.updateMatrixWorld(true);
+    const GLASS = /^(atlanta:(Windows|Glass|Glass_Lobby)|singapore:(GLASS_BUILDING|Emmsive|material_0)|wtc3:color_(2980276|2327737|22160)|boc:material_2|ztower:(03_-_Default|Solid_Glass)|zres:(Ceramic|Material_10))$/;
+    const TEXWIN = /^(hirise:hirise2|lowrise:AIT01W2W2|atlanta:Material|boc:material_(5|35|31|32))$/;
+    const U = { uNight: NIGHT }, done = new Map();
+    const harmonize = m0 => {
+      if (done.has(m0)) return done.get(m0);
+      const m = m0.clone(), n = m0.name, glass = GLASS.test(n), texwin = TEXWIN.test(n);
+      m.side = THREE.FrontSide; m.transparent = false;
+      if (glass) {                         // стекло: одинаково тёмное, гладкое, отражает небо
+        const c = m.color, l = (c.r + c.g + c.b) / 3; if (l > 0.45) c.multiplyScalar(0.45 / l);
+        c.lerp(new THREE.Color(0.16, 0.22, 0.28), 0.35);
+        m.metalness = m.map ? 0.6 : 0.9; m.roughness = m.map ? 0.22 : 0.1; m.envMapIntensity = 1.1;
+      } else { m.roughness = Math.max(m.roughness, 0.5); m.metalness = Math.min(m.metalness, 0.3); m.envMapIntensity = 0.8; }
+      if (m.emissiveMap) { m.emissive.set(0xffffff); m.userData.nightE = true; m.emissiveIntensity = 0; }
+      {
+        m.onBeforeCompile = sh => {
+          fogHook(sh); Object.assign(sh.uniforms, U);
+          sh.vertexShader = 'varying vec3 vBWP; varying vec3 vBWN;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n mat4 bM = modelMatrix;\n#ifdef USE_INSTANCING\n bM = modelMatrix * instanceMatrix;\n#endif\n vBWP = (bM * vec4(transformed, 1.0)).xyz; vBWN = normalize(mat3(bM) * objectNormal);');
+          sh.fragmentShader = 'uniform float uNight; varying vec3 vBWP; varying vec3 vBWN;\nfloat bh(vec2 p) { p = mod(p, 997.0); vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            {
+              vec3 bn = normalize(vBWN); float side = 1.0 - smoothstep(0.6, 0.8, abs(bn.y));
+              vec3 bt = normalize(cross(vec3(0.0, 1.0, 0.0), bn) + 1e-5);
+              vec2 q = vec2(dot(vBWP, bt) / 3.0, vBWP.y / 3.5), cell = floor(q), fr = fract(q);
+              float h = bh(cell + floor(vBWP.xz * 0.02) * 13.0), h2 = bh(cell + 5.1);
+              float lit = step(0.72, h);
+              float win = step(0.1, fr.x) * step(fr.x, 0.9) * step(0.2, fr.y) * step(fr.y, 0.86);
+              vec3 lamp = mix(vec3(1.0, 0.7, 0.4), vec3(0.8, 0.86, 1.0), step(0.75, h2)) * (0.35 + 0.4 * h2);
+              float mask = ${glass ? '1.0' : texwin ? 'clamp((0.38 - dot(diffuseColor.rgb, vec3(0.333))) * 4.0, 0.0, 1.0)' : '0.0'};
+              totalEmissiveRadiance += lamp * lit * win * mask * side * uNight;
+              totalEmissiveRadiance += diffuseColor.rgb * vec3(0.9, 0.8, 0.7) * 0.07 * uNight * (1.0 - mask * 0.7);   // подсветка города снизу — видна архитектура
+            }`);
+        };
+        m.customProgramCacheKey = () => 'bld-' + (glass ? 'g' : texwin ? 't' : 'o');
+      }
+      done.set(m0, m); return m;
+    };
+    const flat = node => {
+      const parts = new Map();
+      node.traverse(o => { if (!o.isMesh) return;
+        const g = new THREE.BufferGeometry();
+        for (const k of ['position', 'normal', 'uv']) { const a = o.geometry.attributes[k]; if (!a) continue; const n = a.count, sz = a.itemSize, arr = new Float32Array(n * sz), gf = ['getX', 'getY', 'getZ', 'getW']; for (let i = 0; i < n; i++) for (let c = 0; c < sz; c++) arr[i * sz + c] = a[gf[c]](i); g.setAttribute(k, new THREE.BufferAttribute(arr, sz)); }
+        if (o.geometry.index) g.setIndex(o.geometry.index.clone());
+        g.applyMatrix4(o.matrixWorld); if (g.attributes.normal) g.normalizeNormals();
+        // KHR_texture_transform: GLTFLoader кладёт его в map.offset/repeat — запекаем в UV, чтобы материалы не зависели от него
+        const t = o.material.map || o.material.emissiveMap;
+        if (t && g.attributes.uv && (t.offset.x || t.offset.y || t.repeat.x !== 1 || t.repeat.y !== 1)) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * t.repeat.x + t.offset.x, uv.getY(i) * t.repeat.y + t.offset.y); }
+        const m = harmonize(o.material);
+        for (const k of ['map', 'emissiveMap', 'normalMap', 'metalnessMap', 'roughnessMap']) if (m[k]) { m[k] = m[k].clone(); m[k].offset.set(0, 0); m[k].repeat.set(1, 1); m[k].rotation = 0; m[k].wrapS = m[k].wrapT = THREE.RepeatWrapping; m[k].needsUpdate = true; }
+        if (!parts.has(m.uuid)) parts.set(m.uuid, { mat: m, list: [] }); parts.get(m.uuid).list.push(g);
+      });
+      return [...parts.values()].map(({ mat, list }) => [list.length > 1 ? mergeGeometries(list) : list[0], mat]);
+    };
+    const R = {};
+    for (const node of root.children) {
+      if (node.name.endsWith('_lo')) continue;
+      const lo = root.getObjectByName(node.name + '_lo');
+      const hi = flat(node), low = lo ? flat(lo) : null;
+      const box = new THREE.Box3(); for (const [g] of hi) { g.computeBoundingBox(); box.union(g.boundingBox); }
+      for (const [g] of [...hi, ...(low || [])]) { g.computeBoundingSphere(); this.shared.add(g); }
+      R[node.name] = { hi, lo: low, size: box.getSize(new THREE.Vector3()) };
+    }
+    this.bm = [...done.values()].filter(m => m.userData.nightE);
+    return (this.blds = Object.keys(R).length ? R : null);
+  }
+
   // расстановка декора: InstancedMesh на тип в пределах куска
   decorate(group, key, s0, s1, F, add) {
     SEED = (Math.floor(s0) * 7919 + 13) % 2147483646 + 1;
@@ -579,7 +648,11 @@ export class Road {
       tag = 'far'; put(imp[0], imp[1], p.x, p.y - 0.1, p.z, ry, sc); tag = '';
     };
     const pick = a => a[Math.floor(rnd() * a.length)];
-    if (key === 'city') this.cityBlocks(group, s0, s1, F, add);
+    if (key === 'city') this.cityBlocks(group, s0, s1, F, add, (b, x, y, z, ry, sc) => {
+      if (!b.lo) { for (const [g, m] of b.hi) put(g, m, x, y, z, ry, sc); return; }
+      tag = 'near'; for (const [g, m] of b.hi) put(g, m, x, y, z, ry, sc);
+      tag = 'far'; for (const [g, m] of b.lo) put(g, m, x, y, z, ry, sc); tag = '';
+    });
     // фотосканы: name, точка, поворот, высота в метрах, утопить в землю (доля высоты), снег
     const RK = this.rockKit();
     const rock = (name, p, ry, hgt, sink = 0.2, snow = false, d = 0) => {
@@ -722,8 +795,9 @@ export class Road {
     m.customProgramCacheKey = () => 'facade-interior';
   }
 
-  cityBlocks(group, s0, s1, F, add) {
-    const FM = this.facadeMats(), fboxes = FM.map(() => []);
+  cityBlocks(group, s0, s1, F, add, glb) {
+    const FM = this.facadeMats(), fboxes = FM.map(() => []), BK = this.bldKit(), BN = BK ? Object.keys(BK) : [];
+    let lastB = '';
     const boxes = [], roofs = [], signs = [], ledges = [], shops = [], dark = [], reds = [];
     const place = (g, f, u, y = 0) => { g.rotateY(f.h); g.translate(f.x + f.rx * u, f.y + y, f.z + f.rz * u); return g.index ? g.toNonIndexed() : g; };
     let fi = -1, ox = 0, oy = 0;
@@ -736,6 +810,15 @@ export class Road {
     for (const side of [-1, 1]) {
       let s = s0 + rr(0, 10);
       while (s < s1) {
+        // настоящие здания из GLB — примерно каждое второе место в квартале
+        if (BN.length && rnd() < 0.5) {
+          let n = BN[Math.floor(rnd() * BN.length)]; if (n === lastB) n = BN[(BN.indexOf(n) + 1) % BN.length]; lastB = n;
+          const b = BK[n], k = Math.floor(rnd() * 4), sc = rr(0.92, 1.08), swap = k % 2 === 1;
+          const bl = (swap ? b.size.z : b.size.x) * sc, ba = (swap ? b.size.x : b.size.z) * sc, off = rr(14, 30);
+          const f = F(s + ba / 2), edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * (off + bl / 2);
+          if (!f.tun && !f.br) glb(b, f.x + f.rx * u, f.y - 0.25, f.z + f.rz * u, f.h + k * Math.PI / 2, sc);
+          s += ba + rr(6, 16); continue;
+        }
         const aw = rr(18, 40), lw = rr(18, 34), hgt = rnd() < 0.15 ? rr(110, 190) : rr(24, 90), off = rr(16, 40);
         const f = F(s + aw / 2), edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * (off + lw / 2);
         if (!f.tun && !f.br) {
