@@ -435,6 +435,57 @@ export function buildBMW(id = 'bmw', len = 4.79) {
   return g;
 }
 
+// ----- Porsche 911 GT3 (992): колёса и суппорты заранее собраны в группы WHEEL_xx / CAL_xx (tools: prep_porsche) -----
+export function buildPorsche(id = 'porsche', len = 4.57) {
+  const src = MODELS.get(id); if (!src) return null;
+  mats();
+  const sc = src.clone(true);
+  const brake = new THREE.MeshStandardMaterial({ color: 0x5a0306, emissive: 0xff1006, emissiveIntensity: 2, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+  const headM = new THREE.MeshStandardMaterial({ color: 0xffffff });   // фары модели — в общей текстуре, свечение дают спрайты
+  const paint = new THREE.MeshPhysicalMaterial({ color: 0xd9dde2, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 });
+  const tails = [], lights = [];
+  sc.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    const n = o.material.name || '';
+    if (/Paint_Material/.test(n)) { o.material = paint; return; }
+    if (n === 'RED_GLASS') { o.material = brake; tails.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
+    if (/Window/.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/LightA/.test(n)) { m.roughness = 0.1; m.metalness = 0.5; lights.push(o); }
+    else if (/Wheel1A/.test(n)) { m.envMapIntensity = 1.3; }
+    else if (/Carbon/.test(n)) { m.roughness = 0.25; }
+    else if (/Base_Material/.test(n)) { m.color.setRGB(0.015, 0.015, 0.017); }
+  });
+  const inner = new THREE.Group(); inner.add(sc);
+  const body = new THREE.Group(); body.add(inner);
+  const g = new THREE.Group(); g.add(body);
+  g.updateMatrixWorld(true);
+  let bx = new THREE.Box3().setFromObject(g);
+  inner.scale.setScalar(len / (bx.max.z - bx.min.z)); g.updateMatrixWorld(true);
+  bx = new THREE.Box3().setFromObject(g); const c = bx.getCenter(new THREE.Vector3());
+  inner.position.set(-c.x, -bx.min.y, -c.z); g.updateMatrixWorld(true);
+  bx = new THREE.Box3().setFromObject(g); const size = bx.getSize(new THREE.Vector3());
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), boxOf = list => { const b = new THREE.Box3(); for (const o of list) b.union(new THREE.Box3().setFromObject(o).applyMatrix4(inv)); return b; };
+  const tailBox = boxOf(tails);
+  // фары — передняя часть общей сетки фонарей
+  const headBox = new THREE.Box3(), v = new THREE.Vector3();
+  for (const o of lights) { const pa = o.geometry.attributes.position, mw = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    for (let i = 0; i < pa.count; i += 3) { v.fromBufferAttribute(pa, i).applyMatrix4(mw); if (v.z > size.z * 0.3) headBox.expandByPoint(v); } }
+  const out = []; let R = 0.34;
+  for (const k of ['FL', 'FR', 'RL', 'RR']) {
+    const w = sc.getObjectByName('WHEEL_' + k), cal = sc.getObjectByName('CAL_' + k); if (!w) continue;
+    const wb = new THREE.Box3().setFromObject(w), wc = wb.getCenter(new THREE.Vector3()); R = (wb.max.y - wb.min.y) / 2;
+    const steer = new THREE.Group(); steer.position.copy(g.worldToLocal(wc.clone())); g.add(steer);
+    const spin = new THREE.Group(); steer.add(spin); g.updateMatrixWorld(true);
+    spin.attach(w); if (cal) steer.attach(cal);
+    out.push({ m: steer, spin, front: steer.position.z > 0, side: Math.sign(steer.position.x) });
+  }
+  const blurMat = wheelBlur(out, R, g);
+  g.userData = { paints: [paint], len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
+  return g;
+}
+
 // ----- машины потока из GLB (набор «Traffic Rider NPC Vehicles») -----
 // ключ узла → [реальная длина, класс, частота появления]
 export const NPC_SPECS = {

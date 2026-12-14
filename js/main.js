@@ -8,7 +8,7 @@ import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
-import { buildCar, buildModelCar, buildBMW, loadModels, NPC_HEAD } from './cars.js';
+import { buildCar, buildModelCar, buildBMW, buildPorsche, loadModels, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -674,6 +674,7 @@ function farMountains() {
 const CARS = {
   merc: { name: 'Mercedes-AMG GT', sub: 'V8 Biturbo · 585 л.с. · 0–100 за 3,8 с', build: () => buildModelCar('merc') },
   bmw: { name: 'BMW M3 Competition', sub: 'G80 · рядная 6 Twin-Turbo · 510 л.с.', build: () => buildBMW('bmw') },
+  porsche: { name: 'Porsche 911 GT3', sub: '992 · оппозитная 6 · 510 л.с. · 0–100 за 3,4 с', build: () => buildPorsche('porsche') },
 };
 const PAINTS = ['orig', '#f2f2ee', '#0b0c0f', '#7c8590', '#b5101b', '#ff6a12', '#e8c21a', '#1f6b3a', '#1d4fbf', '#5b2a86'];
 const carCache = {};
@@ -741,7 +742,7 @@ const bootUI = (() => {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera;
   traffic = new Traffic(scene, road);
-  const LIST = [['merc', 'models/merc.glb'], ['bmw', 'models/bmw.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
+  const LIST = [['merc', 'models/merc.glb'], ['bmw', 'models/bmw.glb'], ['porsche', 'models/porsche.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
   let nDone = 0; const N = LIST.length + 1, tick = l => bootUI.step(0.08 + 0.62 * (++nDone / N), l);
   bootUI.step(0.05, 'Загрузка машин и мира');
   await Promise.all([...LIST.map(it => loadModels([it]).then(() => tick('Модели: ' + nDone + ' из ' + LIST.length))), loadPhoto(renderer.capabilities.getMaxAnisotropy()).then(() => tick('Текстуры загружены'))]);
