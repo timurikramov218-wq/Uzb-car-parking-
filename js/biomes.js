@@ -43,8 +43,30 @@ export const BIOMES = {
     fog: [0xf0a27a, 260, 2600], sky: { turbidity: 4, rayleigh: 2.4 }, exposure: 0.76, bloom: 0.3,   // солнце низко в кадре — меньше дымки-ореола и свечения
     ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.6, curve: 0.0025, grade: 0.01, traffic: 0.9, lamps: 22, rails: true, sea: true,
   },
+  // новые биомы: рельеф и растительность берут у «родственного» (like), свои — свет, небо, слои земли (gl), густота (dens)
+  nightway: {
+    name: 'Ночная трасса', like: 'forest', dens: 34, clouds: [0.4, 0.2], pollution: 0x1a120a, night: true, sun: [-10, 220], sunColor: 0x9fb4ff, sunI: 0.25, hemi: [0x3a4a78, 0x201e18, 0.7],
+    fog: [0x0b1020, 180, 1500], sky: { turbidity: 2, rayleigh: 0.2 }, exposure: 0.9, bloom: 0.6,
+    ground: [0x2f3a26, 0x3a4228, 0x4a4a3a], wet: 0.3, curve: 0.003, grade: 0.015, traffic: 1.1, lamps: 30, rails: true,
+  },
+  steppe: {
+    name: 'Степь', like: 'forest', dens: 12, gl: ['dryground', 'grass', 'sand', 'rocks'], tint: 0xf0d8a8, clouds: [0.22, 0.55], night: false, sun: [46, 140], sunColor: 0xfff1d8, sunI: 3.4, hemi: [0xd6e6ff, 0x7a6a40, 0.75],
+    fog: [0xd9d2bf, 300, 3000], sky: { turbidity: 4, rayleigh: 1.1 }, exposure: 0.82, bloom: 0.2,
+    ground: [0xc9b06a, 0xb59a55, 0xd8c48a], wet: 0.85, curve: 0.0015, grade: 0.012, traffic: 0.8, lamps: 0, rails: false,
+  },
+  autumn: {
+    name: 'Осенний лес', like: 'forest', autumn: true, dens: 120, tint: 0xe8c49a, clouds: [0.5, 0.35], night: false, sun: [17, 235], sunColor: 0xffd2a0, sunI: 2.8, hemi: [0xe0d6c8, 0x5a4430, 0.75],
+    fog: [0xd8c2a8, 180, 1900], sky: { turbidity: 5, rayleigh: 1.4 }, exposure: 0.84, bloom: 0.25,
+    ground: [0x8a6a35, 0x9a7a40, 0x7a6a45], wet: 0.7, curve: 0.0045, grade: 0.025, traffic: 0.9, lamps: 0, rails: true,
+  },
+  rain: {
+    name: 'Ливень', like: 'forest', rain: true, dens: 70, tint: 0xb8c0b0, clouds: [0.97, 0.1], night: false, sun: [30, 200], sunColor: 0xc8d4e0, sunI: 0.3, hemi: [0x9aa8b8, 0x3a4038, 1.15],
+    fog: [0x7d8893, 90, 1100], sky: { turbidity: 6, rayleigh: 0.5 }, exposure: 0.9, bloom: 0.22,
+    ground: [0x4a6a33, 0x5d7a3c, 0x7a7a4a], wet: 1.0, curve: 0.004, grade: 0.02, traffic: 0.9, lamps: 0, rails: true,
+  },
 };
-export const ORDER = ['city', 'desert', 'canyon', 'mountains', 'pass', 'forest', 'snow', 'coast'];
+export const ORDER = ['city', 'nightway', 'desert', 'canyon', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'coast'];
+export const baseKey = k => BIOMES[k]?.like || k;
 export const BIOME_LEN = 2400, BLEND = 320;          // обычная длина биома и зона перехода, м
 export const blen = k => (BIOMES[k]?.len || BIOME_LEN);
 
@@ -70,7 +92,7 @@ export function lightingAt(s, order) {
     fogColor: mixC(A.fog[0], B.fog[0], t), fogNear: mixN(A.fog[1], B.fog[1], t), fogFar: mixN(A.fog[2], B.fog[2], t),
     turbidity: mixN(A.sky.turbidity, B.sky.turbidity, t), rayleigh: mixN(A.sky.rayleigh, B.sky.rayleigh, t),
     exposure: mixN(A.exposure, B.exposure, t), bloom: mixN(A.bloom, B.bloom, t),
-    night: mixN(A.night ? 1 : 0, B.night ? 1 : 0, t), wet: mixN(A.wet, B.wet, t), snow: mixN(A.snowfall ? 1 : 0, B.snowfall ? 1 : 0, t),
+    night: mixN(A.night ? 1 : 0, B.night ? 1 : 0, t), wet: mixN(A.wet, B.wet, t), snow: mixN(A.snowfall ? 1 : 0, B.snowfall ? 1 : 0, t), rain: mixN(A.rain ? 1 : 0, B.rain ? 1 : 0, t),
     cover: mixN(A.clouds[0], B.clouds[0], t), cirrus: mixN(A.clouds[1], B.clouds[1], t), pollution: mixC(A.pollution || 0, B.pollution || 0, t),
     name: t > 0.5 ? B.name : A.name, key: t > 0.5 ? b : a,
   };

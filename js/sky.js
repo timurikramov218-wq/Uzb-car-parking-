@@ -201,7 +201,7 @@ export class SkySystem {
     U.uShift.value.set(p.time * 0.0016, p.time * 0.0007);
     U.uNight.value = p.night; U.uCover.value = p.cover; U.uCirrus.value = p.cirrus; U.uFog.value.copy(p.fog); U.uPollution.value.copy(p.pollution); U.uDark.value = p.dark;
     U.uHaze.value = 0.22 + p.mie * 0.06;
-    U.uGlow.value = p.glow ?? 1;
+    U.uGlow.value = p.glow ?? 1; U.uSkyI.value = p.skyI ?? 1;
     // цвет солнечного диска: пропускание атмосферы (закат — краснее)
     const el = Math.max(-0.5, THREE.MathUtils.radToDeg(Math.asin(p.sun.y))), am = 1 / (Math.sin(THREE.MathUtils.degToRad(el)) + 0.50572 * Math.pow(el + 6.07995, -1.6364));
     const T = [5.5e-6, 13e-6, 22.4e-6].map(k => Math.exp(-(k * p.ray * 8000 + 21e-6 * p.mie * 1.1 * 1200) * am));

@@ -90,7 +90,7 @@ const grade = new ShaderPass({
 });
 composer.addPass(grade);
 // тон каждого биома: [насыщенность, контраст, оттенок]
-const GRADE = { city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]] };
+const GRADE = { city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]], nightway: [1.1, 1.1, [0.95, 0.98, 1.07]], steppe: [1.06, 1.06, [1.05, 1.01, 0.92]], autumn: [1.14, 1.08, [1.07, 0.99, 0.9]], rain: [0.82, 1.04, [0.95, 1.0, 1.05]] };
 function applyGfx() {
   // 4K: рендер ~3840×2160 пикселей (8.3 Мп) независимо от экрана — сверхчёткая картинка, но тяжело для GPU
   const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
@@ -141,6 +141,15 @@ function updateEnv(night) {
   envRT = pmrem.fromScene(envScene, 0.02);
   scene.environment = envRT.texture;
 }
+// дождь: отрезки-капли падают в шейдере (без пересчёта на CPU), облако капель едет за камерой
+const rain = (() => { const n = 2600, p = new Float32Array(n * 6), e = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { const x = Math.random() * 90 - 45, y = Math.random() * 40, z = Math.random() * 90 - 45; p.set([x, y, z, x, y, z], i * 6); e.set([0, 1], i * 2); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aEnd', new THREE.BufferAttribute(e, 1));
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: { value: 0 }, uO: { value: 0 } },
+    vertexShader: `attribute float aEnd; uniform float uT; varying float vE; void main() { vec3 q = position; q.y = mod(q.y - uT * 26.0, 40.0); q.y += aEnd * 0.9; q.x += aEnd * 0.12; vE = aEnd;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0); }`,
+    fragmentShader: `uniform float uO; varying float vE; void main() { gl_FragColor = vec4(0.78, 0.83, 0.9, uO * (0.25 + vE * 0.75)); }` });
+  const l = new THREE.LineSegments(g, m); l.frustumCulled = false; l.visible = false; scene.add(l); return l; })();
 // снег
 const snow = (() => { const n = 5000, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) p.set([Math.random() * 120 - 60, Math.random() * 40, Math.random() * 120 - 60], i * 3);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
@@ -307,16 +316,14 @@ function scoring(dt) {
 }
 
 // ---------- камера: режимы (C или кнопка) и обзор пальцем/мышью ----------
+// камеры как в Forza Horizon: две погони, капот, бампер (вид из салона — когда будет модель с проработанным интерьером)
 const CAMS = [
-  { name: 'Сзади', dist: 5.6, hgt: 1.5, look: 0.85, fov: 60 },
-  { name: 'Сзади далеко', dist: 8.6, hgt: 2.5, look: 1.0, fov: 58 },
+  { name: 'Сзади близко', dist: 5.0, hgt: 1.42, look: 0.95, fov: 62 },
+  { name: 'Сзади далеко', dist: 7.6, hgt: 2.05, look: 1.05, fov: 60 },
   { name: 'Капот', inside: true, z: 0.35, y: 1.22, fov: 70 },
   { name: 'Бампер', inside: true, z: 2.45, y: 0.55, fov: 72 },
-  { name: 'Дрон', dist: 13, hgt: 6.5, look: 0.4, fov: 55 },
-  { name: 'Над спойлером', inside: true, z: -2.9, y: 1.75, tilt: 0.12, fov: 66 },
-  { name: '360°', free: true, dist: 6.4, hgt: 1.7, look: 0.8, fov: 62 },
-  { name: 'Кино', cine: true },
 ];
+save.cam = (save.cam | 0) % CAMS.length;
 let cine = null; const wreckCam = { a: 0 };
 // замедление времени и кинокамера аварии
 let timeScale = 1, slowT = 0, lastSlow = -99, wreck = 0;
@@ -369,7 +376,8 @@ function updateCamera(dt) {
   if (C.inside) {
     // вид из машины: камера жёстко на кузове, обзор — поворот головы
     const fx = Math.sin(carH), fz = Math.cos(carH);
-    camPos.set(x + fx * C.z, y + C.y + f.grade * C.z, z + fz * C.z);
+    const sd = C.side || 0;   // смещение влево (место водителя)
+    camPos.set(x + fx * C.z + Math.cos(carH) * sd, y + C.y + f.grade * C.z, z + fz * C.z - Math.sin(carH) * sd);
     const lh = carH + orbit.yaw, lp = orbit.pitch * 0.6 - 0.04 + (C.tilt || 0);
     camLook.set(camPos.x + Math.sin(lh) * 10, camPos.y + Math.sin(-lp) * 10 + f.grade * 10, camPos.z + Math.cos(lh) * 10);
     camera.position.copy(camPos); camera.lookAt(camLook);
@@ -420,19 +428,20 @@ function lighting(dt, t) {
   const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.bridgeLit) road.M.bridgeLit.emissiveIntensity = L.night * 0.22; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.2; NIGHT.value = L.night;
   M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
   sky.position.copy(camera.position);
-  const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: 1 - 0.65 * biomeW(P.s, 'coast'), night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
+  const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: Math.max(0.05, 1 - 0.65 * biomeW(P.s, 'coast') - 0.95 * L.rain), skyI: 1 - 0.5 * L.rain, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
+  rain.visible = L.rain > 0.01 && (lighting.tun || 0) < 0.5; rain.material.uniforms.uO.value = L.rain * 0.55; rain.material.uniforms.uT.value = t % 1000; rain.position.set(camera.position.x, camera.position.y - 14, camera.position.z);
   snow.material.opacity = L.snow * 0.9; snow.position.set(camera.position.x, camera.position.y - 10, camera.position.z);
   if (L.snow > 0.01) { const p = snow.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - dt * 4; if (y < 0) y += 40; p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(t + i) * dt * 0.4); } p.needsUpdate = true; }
   // море рядом с побережьем
   const nearSea = [0, 400, 900].some(d => biomeAt(P.s + d, ORDER).a === 'coast' || (biomeAt(P.s + d, ORDER).b === 'coast' && biomeAt(P.s + d, ORDER).t > 0));
   sea.visible = nearSea; sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
-  ring.position.set(px, f.y - 30, pz); const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7 }[L.key] || 1;
+  ring.position.set(px, f.y - 30, pz); const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
   if (t - envT > 3 || (skyChanged && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
   { const G = GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms; u.uSat.value += (G[0] - u.uSat.value) * k; u.uCon.value += (G[1] - u.uCon.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
     { const sp = V1.copy(camera.position).addScaledVector(sunDir, 3000).project(camera), front = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3 ? 1 : 0;
-      u.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.uSunI.value += (front * (1 - 0.55 * biomeW(P.s, 'coast')) * (1 - L.night) * (1 - (lighting.tun || 0)) * (sunDir.y > -0.02 ? 1 : 0) - u.uSunI.value) * Math.min(1, dt * 6); }
+      u.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.uSunI.value += (front * Math.max(0, 1 - 0.55 * biomeW(P.s, 'coast') - L.rain) * (1 - L.night) * (1 - (lighting.tun || 0)) * (sunDir.y > -0.02 ? 1 : 0) - u.uSunI.value) * Math.min(1, dt * 6); }
     u.uStreak.value = 0.3 + L.night * 0.6 + (lighting.tun || 0) * 0.2;
     u.uBars.value += (cineBars() - u.uBars.value) * (1 - Math.exp(-dt * 3));
     u.uBlur.value += ((playing ? Math.max(0, P.v / 80 - 0.45) * 1.6 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
@@ -629,7 +638,7 @@ function farMountains() {
 // ---------- запуск ----------
 (async function boot() {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
-  road = new Road(scene, ORDER);
+  road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera;
   traffic = new Traffic(scene, road);
   await Promise.all([loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']]), loadPhoto(renderer.capabilities.getMaxAnisotropy())]);
   car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);

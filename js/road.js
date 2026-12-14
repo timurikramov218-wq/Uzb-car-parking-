@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { fogHook } from './sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BIOMES, biomeAt, BLEND } from './biomes.js';
+import { BIOMES, biomeAt, BLEND, baseKey } from './biomes.js';
 import { TEX, ROAD, PHOTO, FACADES } from './textures.js';
 import { MODELS } from './cars.js';
 
@@ -32,7 +32,7 @@ const LAT = 48;          // дальше этого от дороги дерев
 // вокруг неё кусками по 120 м собираются дорога, рельеф, отбойники, фонари, тоннели, мосты и декор биома.
 const STEP = 2, CH = 120, AHEAD = 1700, BEHIND = 320;
 export const SEA_Y = -1.5;
-const BASE_Y = { city: 0, desert: 14, canyon: 40, mountains: 120, pass: 140, forest: 36, snow: 150, coast: 5 };
+const BASE_Y = { city: 0, nightway: 10, desert: 14, canyon: 40, steppe: 30, mountains: 120, pass: 140, autumn: 70, forest: 36, rain: 45, snow: 150, coast: 5 };
 
 // детерминированный шум
 function h2(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -211,6 +211,7 @@ export class Road {
   // ---------- рельеф по сторонам ----------
   // высота над/под уровнем дороги на расстоянии d от края полотна; side +1 справа, -1 слева
   sideH(key, s, d, side, pt) {
+    key = baseKey(key);
     const n = fbm(s * 0.006 + side * 13, d * 0.012, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
     switch (key) {
       case 'city': return -0.25 - (pt.off || 0) + sstep(220, 600, d) * n * 40 * (1 - (pt.riv || 0)) - (pt.riv || 0) * (7 + n * 2);
@@ -235,6 +236,7 @@ export class Road {
   }
   // веса слоёв фототекстур в цвете вершины: r — доп. скала, g — третий слой (снег/пляж/камни), b — второй слой
   groundMix(key, h, d, n, side, f) {
+    key = baseKey(key);
     const m = fbm(d * 0.05 + side * 3, h * 0.1 + (f.x + f.z) * 0.01, 2);
     switch (key) {
       case 'city': return [0, 0, sstep(0.45, 0.62, n) * sstep(10, 30, d)];
@@ -252,7 +254,7 @@ export class Road {
   groundMat(key) {
     this.gm = this.gm || {};
     if (this.gm[key]) return this.gm[key];
-    const GL = { city: ['concrete', 'grass', 'grass', 'rockface'], desert: ['sand', 'dryground', 'dryground', 'cliff'], canyon: ['redsoil', 'dryground', 'sand', 'cliff'], mountains: ['grass', 'grassrock', 'snow', 'rocks'], pass: ['grass', 'grassrock', 'snow', 'rocks'], forest: ['leaves', 'grass', 'grassrock', 'rocks'], snow: ['snow', 'snow', 'rocks', 'rockface'], coast: ['grass', 'grassrock', 'beach', 'rockface'] }[key] || ['grass', 'grass', 'grass', 'rocks'];
+    const GL = BIOMES[key].gl || { city: ['concrete', 'grass', 'grass', 'rockface'], desert: ['sand', 'dryground', 'dryground', 'cliff'], canyon: ['redsoil', 'dryground', 'sand', 'cliff'], mountains: ['grass', 'grassrock', 'snow', 'rocks'], pass: ['grass', 'grassrock', 'snow', 'rocks'], forest: ['leaves', 'grass', 'grassrock', 'rocks'], snow: ['snow', 'snow', 'rocks', 'rockface'], coast: ['grass', 'grassrock', 'beach', 'rockface'] }[baseKey(key)] || ['grass', 'grass', 'grass', 'rocks'];
     const SC = { grass: 5, leaves: 6, concrete: 6, snow: 8, redsoil: 7, dryground: 6, grassrock: 22, rocks: 18, sand: 28, beach: 26, rockface: 9, cliff: 12 };
     if (!PHOTO[GL[0] + '_d']) return this.M.ground;          // фототекстуры не загрузились — старая земля
     const T = n => PHOTO[n + '_d'], N = n => PHOTO[n + '_n'];
@@ -279,10 +281,12 @@ export class Road {
         .replace('#include <normal_fragment_maps>', `vec3 mapN = mix(mix(mix(texture2D(normalMap, G * uS.x).xyz, texture2D(nB, G * uS.y).xyz, wB), texture2D(nC, G * uS.z).xyz, wC), texture2D(nR, G * uS.w).xyz, wR) * 2.0 - 1.0;
           mapN.xy *= normalScale; normal = normalize(tbn * mapN);`);
     };
+    if (BIOMES[key].tint) m.color.setHex(BIOMES[key].tint);
     m.customProgramCacheKey = () => 'ground-photo-' + (BIOMES[key].lamps || 0);
     return (this.gm[key] = m);
   }
   groundColor(key, h, d, n, c) {
+    key = baseKey(key);
     const B = BIOMES[key], g = B.ground;
     c.setHex(g[0]).lerp(new THREE.Color(g[1]), n);
     if (key === 'pass') { c.lerp(new THREE.Color(g[2]), sstep(4, 20, Math.abs(h))); c.lerp(new THREE.Color(0xf4f6fa), sstep(260, 320, h + (this._py || 0))); }
@@ -310,24 +314,21 @@ export class Road {
   ribRaw(s) {
     const C = this._rib || (this._rib = new Map()); if (C.has(s)) return C.get(s);
     if (C.size > 4000) C.clear();
-    let L = 1e9, Rr = 1e9, yL = null, yR = null; const h0 = this.frame(s, this._rf || (this._rf = {})).h;
-    for (let ds = -320; ds <= 320; ds += 8) {
-      if (!ds) continue;
-      const rate = (this.frame(s + ds, this._rf).h - h0) / ds;       // >0 — поворот влево
-      if (Math.abs(rate) < 1e-5) continue;
-      const lim = 0.8 / Math.abs(rate) - ROAD.right;
-      if (rate > 0) L = Math.min(L, lim); else Rr = Math.min(Rr, lim);
+    // точки дороги берём прямо из массива (шаг STEP, s кратно 4) — без интерполяции и лишних объектов
+    const P = this.pts, n = P.length - 2, at = i => P[Math.max(0, Math.min(n, i))], i0 = Math.round(s / STEP), p0 = at(i0), h0 = p0.h;
+    let L = 1e9, Rr = 1e9, yL = null, yR = null;
+    for (let k = -160; k <= 160; k += 4) {
+      if (!k) continue;
+      const rate = (at(i0 + k).h - h0) / (k * STEP);                 // >0 — поворот влево
+      if (rate > 1e-5) L = Math.min(L, 0.8 / rate - ROAD.right); else if (rate < -1e-5) Rr = Math.min(Rr, -0.8 / rate - ROAD.right);
     }
-    // соседние витки серпантина: склон обрывается на полпути до другого участка дороги
-    const f0 = this.frame(s, {}), sMax = (this.pts.length - 2) * STEP;
-    // впереди — только то, что загружается вместе с куском (AHEAD); позади — дальше, чем держим (BEHIND): там склон сводится к средней высоте и обрывается вниз
-    for (let ds = -1400; ds <= 900; ds += 8) {
-      if (Math.abs(ds) < 60 || s + ds < 0 || s + ds > sMax) continue;
-      const g = this.frame(s + ds, this._rf), dx = g.x - f0.x, dz = g.z - f0.z;
-      // точка поперечника на расстоянии d ближе к тому участку, чем к своему, когда d > |Δ|²/(2t)
-      const t = dx * f0.rx + dz * f0.rz, at = Math.abs(t);
-      if (at < 1) continue;
-      const lim = (dx * dx + dz * dz) / (2 * at) - ROAD.right - 3;
+    // соседние витки серпантина: склон заканчивается там, где ближе другой участок дороги
+    const rx = -Math.cos(h0), rz = Math.sin(h0);
+    for (let k = -700; k <= 450; k += 4) {
+      const i = i0 + k; if (k > -30 && k < 30 || i < 0 || i > n) continue;
+      const g = P[i], dx = g.x - p0.x, dz = g.z - p0.z, t = dx * rx + dz * rz, a = t < 0 ? -t : t;
+      if (a < 1) continue;
+      const lim = (dx * dx + dz * dz) / (2 * a) - ROAD.right - 3;
       if (t > 0) { if (lim < Rr) { Rr = lim; yR = g.y; } } else if (lim < L) { L = lim; yL = g.y; }
     }
     const r = [Math.max(8, L), Math.max(8, Rr), yL, yR]; C.set(s, r); return r;
@@ -423,7 +424,6 @@ export class Road {
     }
     // декор биома
     this.decorate(group, key, s0, s1, F, add);
-    this.scene.add(group);
     return group;
   }
 
@@ -644,10 +644,13 @@ export class Road {
   treeKit() {
     if (this.trees !== undefined) return this.trees;
     const root = MODELS.get('trees'); if (!root) return (this.trees = null);
+    // осень: листва перекрашивается по яркости в жёлто-оранжево-красную гамму, у каждого дерева свой оттенок
+    const AUT = `float aL = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); vec3 aC = mix(mix(vec3(2.3, 1.55, 0.3), vec3(2.4, 0.95, 0.22), smoothstep(0.2, 0.6, vAut)), vec3(2.0, 0.55, 0.2), smoothstep(0.65, 0.95, vAut)); diffuseColor.rgb = aL * aC;`;
     const sway = (m, snow) => {
       m.onBeforeCompile = sh => {
         fogHook(sh); sh.uniforms.uWind = WIND;
-        if (snow) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), 0.55);');
+        if (snow === 'autumn') { sh.vertexShader = 'varying float vAut;\n' + sh.vertexShader; sh.fragmentShader = 'varying float vAut;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + AUT); }
+        else if (snow) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), 0.55);');
         sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
           #ifdef USE_INSTANCING
             float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
@@ -656,9 +659,9 @@ export class Road {
           #endif
           float hh = max(position.y - 1.5, 0.0);
           transformed.x += sin(uWind * 1.3 + ph) * hh * 0.01 + sin(uWind * 3.7 + ph * 2.0 + position.y * 0.7) * hh * 0.004;
-          transformed.z += cos(uWind * 1.1 + ph) * hh * 0.007;`);
+          transformed.z += cos(uWind * 1.1 + ph) * hh * 0.007;` + (snow === 'autumn' ? '\n vAut = fract(sin(ph * 12.9898) * 43758.5453);' : ''));
       };
-      m.customProgramCacheKey = () => snow ? 'sway-snow' : 'sway';
+      m.customProgramCacheKey = () => snow === 'autumn' ? 'sway-aut' : snow ? 'sway-snow' : 'sway';
     };
     const T = {};
     for (const name of ['oakA', 'oakB', 'ash', 'birch', 'pineA', 'pineB', 'pineC', 'bush']) {
@@ -679,7 +682,12 @@ export class Road {
       // заснеженный вариант: светлая хвоя
       const ls = lm.clone(); sway(ls, true);
       const is = im.clone(); is.color = new THREE.Color(0xdde4ec);
-      T[name] = { bark: [bark.geometry, bark.material], leaf: [leaf.geometry, lm], leafS: ls, imp: [imp.geometry, im], impS: is };
+      const la = lm.clone(); sway(la, 'autumn');
+      const ia = im.clone(); ia.onBeforeCompile = sh => { fogHook(sh);
+        sh.vertexShader = 'varying float vAut;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n #ifdef USE_INSTANCING\n vAut = fract(sin((instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17) * 12.9898) * 43758.5453);\n #else\n vAut = 0.5;\n #endif');
+        sh.fragmentShader = 'varying float vAut;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + AUT); };
+      ia.customProgramCacheKey = () => 'imp-aut';
+      T[name] = { bark: [bark.geometry, bark.material], leaf: [leaf.geometry, lm], leafS: ls, leafA: la, imp: [imp.geometry, im], impS: is, impA: ia };
     }
     return (this.trees = Object.keys(T).length ? T : null);
   }
@@ -954,6 +962,7 @@ export class Road {
 
   // расстановка декора: InstancedMesh на тип в пределах куска
   decorate(group, key, s0, s1, F, add) {
+    const BK = BIOMES[key], autumn = !!BK.autumn; key = baseKey(key);
     SEED = (Math.floor(s0) * 7919 + 13) % 2147483646 + 1;
     let tag = '';
     const inst = new Map(), put = (geo, mat, x, y, z, ry, sx, sy = sx, sz = sx, col = null, rz = 0) => { const k = geo.uuid + mat.uuid + tag; if (!inst.has(k)) inst.set(k, { geo, mat, list: [], tag, cols: col ? [] : null }); const e = inst.get(k); if (e.cols) e.cols.push(col || new THREE.Color(1, 1, 1)); e.list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz))); };
@@ -963,9 +972,9 @@ export class Road {
     const tun = F(s0).tun || F(s1).tun, TK = this.treeKit();
     // дерево: вблизи — полная модель (видна в ближних кусках), вдали — импостор
     const tree = (name, snow, p, ry, sc, d) => {
-      const t = TK[name], imp = [t.imp[0], snow ? t.impS : t.imp[1]];
+      const t = TK[name], aut = autumn && !snow && !/pine/.test(name), imp = [t.imp[0], snow ? t.impS : aut ? t.impA : t.imp[1]];
       if (d > LAT) { tag = 'imp'; put(imp[0], imp[1], p.x, p.y - 0.1, p.z, ry, sc); tag = ''; return; }
-      tag = 'near'; put(t.bark[0], t.bark[1], p.x, p.y - 0.15, p.z, ry, sc); put(t.leaf[0], snow ? t.leafS : t.leaf[1], p.x, p.y - 0.15, p.z, ry, sc);
+      tag = 'near'; put(t.bark[0], t.bark[1], p.x, p.y - 0.15, p.z, ry, sc); put(t.leaf[0], snow ? t.leafS : aut ? t.leafA : t.leaf[1], p.x, p.y - 0.15, p.z, ry, sc);
       tag = 'far'; put(imp[0], imp[1], p.x, p.y - 0.1, p.z, ry, sc); tag = '';
     };
     const pick = a => a[Math.floor(rnd() * a.length)];
@@ -1008,7 +1017,7 @@ export class Road {
         }
       }
     }
-    const dens = { desert: 10, canyon: 8, mountains: 30, pass: 26, forest: 110, snow: 46, coast: 22 }[key] || 0;
+    const dens = BK.dens ?? ({ desert: 10, canyon: 8, mountains: 30, pass: 26, forest: 110, snow: 46, coast: 22 }[key] || 0);
     for (let i = 0; i < dens; i++) {
       const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, d = key === 'forest' ? 6 + Math.pow(rnd(), 1.5) * 134 : 8 + Math.pow(rnd(), 1.3) * 152, p = spot(s, side, d);
       if (!p || p.f.tun || p.f.br) continue;
@@ -1222,9 +1231,14 @@ export class Road {
       if (u.lod !== near && u.near) { u.lod = near; for (const m of u.near) m.visible = near; for (const m of u.far) m.visible = !near; }
     }
     let built = 0;
-    for (let ci = Math.max(0, c0); ci <= c1 && built < 2; ci++) if (!this.chunks.has(ci)) { this.chunks.set(ci, this.buildChunk(ci)); built++; }
+    for (let ci = Math.max(0, c0); ci <= c1 && built < (this.burst || 1); ci++) if (!this.chunks.has(ci)) {
+      const g = this.buildChunk(ci); this.chunks.set(ci, g); built++;
+      // шейдеры новых материалов компилируются в фоне (KHR_parallel_shader_compile) — кусок появляется, когда готов, без рывка
+      if (this.burst > 1 || !this.renderer?.compileAsync) this.scene.add(g);
+      else this.renderer.compileAsync(g, this.camera, this.scene).catch(() => {}).then(() => { if (this.chunks.get(ci) === g) this.scene.add(g); });
+    }
     return built;
   }
   // мгновенно построить всё вокруг (старт заезда)
-  prime(s) { for (let i = 0; i < 40; i++) if (!this.update(s)) break; }
+  prime(s) { this.burst = 2; for (let i = 0; i < 40; i++) if (!this.update(s)) break; this.burst = 1; }
 }
