@@ -234,6 +234,7 @@ function pickBiome(key, preview = true) {
   if (!BIOMES[key]) key = ORDER[0];
   save.start = key; persist();
   for (const b of document.querySelectorAll('#biomes button')) b.classList.toggle('on', b.dataset.k === key);
+  $('run-loc').textContent = BIOMES[key].name;
   if (preview && !playing) { traffic.reset(); P.s = startOf(key); P.u = 5.25; lastBiome = ''; }   // куски подгрузятся по 2 за кадр, без зависания
 }
 { const box = $('biomes'); ORDER.forEach((k, i) => { const b = document.createElement('button'); b.dataset.k = k; b.innerHTML = `<i>${i + 1}</i>${BIOMES[k].name}`; b.onclick = () => pickBiome(k); box.append(b); }); }
@@ -534,15 +535,15 @@ function drawTacho() {
   g.beginPath(); g.arc(c, c, R - 4, 0, Math.PI * 2); g.fillStyle = 'rgba(10,11,15,0.55)'; g.fill();
   g.lineCap = 'butt';
   g.beginPath(); g.arc(c, c, R - 22, a0, a0 + sw); g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 16; g.stroke();
-  g.beginPath(); g.arc(c, c, R - 22, ang(6800), a0 + sw); g.strokeStyle = 'rgba(255,45,135,0.55)'; g.stroke();
+  g.beginPath(); g.arc(c, c, R - 22, ang(6800), a0 + sw); g.strokeStyle = 'rgba(255,91,31,0.55)'; g.stroke();
   // обороты
   const rpm = playing ? P.rpm : 0;
-  g.beginPath(); g.arc(c, c, R - 22, a0, ang(rpm)); g.strokeStyle = rpm > 6800 ? '#ff2d87' : '#ffffff'; g.lineWidth = 16; g.stroke();
+  g.beginPath(); g.arc(c, c, R - 22, a0, ang(rpm)); g.strokeStyle = rpm > 6800 ? '#ff6a1c' : '#ffffff'; g.lineWidth = 16; g.stroke();
   // деления и цифры
   g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = 'italic 800 26px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (let k = 0; k <= 8; k++) {
     const a = ang(k * 1000), cs = Math.cos(a), sn = Math.sin(a);
-    g.beginPath(); g.moveTo(c + cs * (R - 2), c + sn * (R - 2)); g.lineTo(c + cs * (R - 14), c + sn * (R - 14)); g.strokeStyle = k >= 7 ? '#ff2d87' : 'rgba(255,255,255,0.8)'; g.lineWidth = 4; g.stroke();
+    g.beginPath(); g.moveTo(c + cs * (R - 2), c + sn * (R - 2)); g.lineTo(c + cs * (R - 14), c + sn * (R - 14)); g.strokeStyle = k >= 7 ? '#ff6a1c' : 'rgba(255,255,255,0.8)'; g.lineWidth = 4; g.stroke();
     g.fillText(k, c + cs * (R - 52), c + sn * (R - 52));
     if (k < 8) { const a2 = ang(k * 1000 + 500); g.beginPath(); g.moveTo(c + Math.cos(a2) * (R - 2), c + Math.sin(a2) * (R - 2)); g.lineTo(c + Math.cos(a2) * (R - 9), c + Math.sin(a2) * (R - 9)); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2; g.stroke(); }
   }
@@ -563,7 +564,7 @@ function drawMap() {
   for (const t of traffic.cars) { const f = road.frame(t.s, fr2), [x, y] = to(f.x + f.rx * t.u, f.z + f.rz * t.u); g.fillStyle = t.dir < 0 ? '#ffcf3a' : '#ffffff'; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
   g.restore();
   // игрок — стрелка
-  g.save(); g.translate(c, cy); g.beginPath(); g.moveTo(0, -16); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fillStyle = '#ff2d87'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.restore();
+  g.save(); g.translate(c, cy); g.beginPath(); g.moveTo(0, -16); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fillStyle = '#ff6a1c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.restore();
 }
 const fr2 = {};
 
@@ -599,7 +600,7 @@ function frame() {
     P.s += dt * 26; P.v = P.vx = 26; P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
     showroom.idle += dt; if (!showroom.drag && showroom.idle > 3) showroom.yaw += dt * 0.15;
     const f = road.frame(P.s, fr), a = showroom.yaw, x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, cp = Math.cos(showroom.pitch);
-    camera.position.set(x + Math.sin(a + f.h + 1.2) * 8.5 * cp, f.y + 0.9 + Math.sin(showroom.pitch) * 8.5, z + Math.cos(a + f.h + 1.2) * 8.5 * cp); camera.lookAt(x, f.y + 0.8, z);
+    camera.position.set(x + Math.sin(a + f.h + 1.2) * 8.5 * cp, f.y + 0.9 + Math.sin(showroom.pitch) * 8.5, z + Math.cos(a + f.h + 1.2) * 8.5 * cp); { const dx = x - camera.position.x, dz = z - camera.position.z, l = Math.hypot(dx, dz) || 1, off = camera.aspect > 1.2 ? 2.3 : 0; camera.lookAt(x + dz / l * off, f.y + 0.8 + (camera.aspect > 1.2 ? 0 : 0.9), z - dx / l * off); }
     camera.fov = 50; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
   } else audio.update(null, false);
   composer.render();
@@ -660,7 +661,7 @@ function farMountains() {
   ring = farMountains(); scene.add(ring);
   applyGfx();
   pickBiome(save.start); road.prime(P.s); updateEnv(0);
-  $('load').textContent = 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · мышью/пальцем — обзор · P — пауза';
+  $('load').textContent = isTouch ? 'Стрелки слева — руль · справа газ, тормоз, ручник и нитро · проведи пальцем по экрану — обзор вокруг машины' : 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · H — фары · мышью — обзор · P — пауза';
   showBest();
   frame();
   window.__sm = { skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
