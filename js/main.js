@@ -8,7 +8,7 @@ import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
-import { buildCar, buildModelCar, buildBMW, buildPorsche, buildMaybach, loadModels, MODELS, NPC_HEAD } from './cars.js';
+import { buildCar, buildBMW, buildPorsche, buildMaybach, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -703,11 +703,11 @@ function farMountains() {
 
 // ---------- машины игрока: сборка один раз, переключение в гараже, цвет кузова ----------
 const CARS = {
-  merc: { name: 'Mercedes-AMG GT', sub: 'V8 Biturbo · 585 л.с. · 0–100 за 3,8 с', url: 'models/merc.glb', build: () => buildModelCar('merc') },
-  bmw: { name: 'BMW M3 Competition', sub: 'G80 · рядная 6 Twin-Turbo · 510 л.с.', url: 'models/bmw.glb', build: () => buildBMW('bmw') },
   porsche: { name: 'Porsche 911 GT3', sub: '992 · оппозитная 6 · 510 л.с. · 0–100 за 3,4 с', url: 'models/porsche.glb', build: () => buildPorsche('porsche') },
+  bmw: { name: 'BMW M3 Competition', sub: 'G80 · рядная 6 Twin-Turbo · 510 л.с.', url: 'models/bmw.glb', build: () => buildBMW('bmw') },
   maybach: { name: 'Mercedes-Maybach GLS 600', sub: 'V8 Biturbo · 558 л.с. · E-Active Body Control', url: 'models/maybach.glb', build: () => buildMaybach('maybach'), bounce: true },
 };
+const DEF_CAR = 'porsche';   // машина по умолчанию (самая лёгкая модель)
 const PAINTS = ['orig', '#f2f2ee', '#0b0c0f', '#7c8590', '#b5101b', '#ff6a12', '#e8c21a', '#1f6b3a', '#1d4fbf', '#5b2a86'];
 const carCache = {};
 function prepCar(id) {
@@ -730,7 +730,7 @@ function prepCar(id) {
   car = prev; Object.assign(HL, { spots: keep.spots, beams: keep.beams, glows: keep.glows, streaks: keep.streaks }); brakeGlow.splice(0, brakeGlow.length, ...keep.bg); return c;
 }
 function selectCar(id) {
-  if (!CARS[id]) id = 'merc';
+  if (!CARS[id]) id = DEF_CAR;
   const c = carCache[id] || (carCache[id] = prepCar(id));
   const parent = car?.parent || garage.scene;
   if (car && car !== c) parent.remove(car);
@@ -780,7 +780,7 @@ const bootUI = (() => {
   road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera;
   traffic = new Traffic(scene, road);
   // для гаража нужна только выбранная машина — её и ждём; весь мир качается параллельно и не держит заставку
-  const sel = CARS[save.car] ? save.car : 'merc';
+  const sel = CARS[save.car] ? save.car : DEF_CAR;
   const WORLD = [['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
   bootUI.step(0.05, 'Загрузка машины');
   const heroP = loadModels([[sel, CARS[sel].url]]);
@@ -792,7 +792,7 @@ const bootUI = (() => {
   bootUI.step(0.6, 'Сборка гаража');
   garage = makeGarage(renderer);
   skids = new Skids(scene); smoke = new Smoke(scene);
-  selectCar(MODELS.has(sel) ? sel : 'merc');
+  selectCar(MODELS.has(sel) ? sel : DEF_CAR);
   const seaMat = new THREE.MeshStandardMaterial({ color: 0x1c4a66, roughness: 0.06, metalness: 0.1, normalMap: TEX.noiseN.clone(), normalScale: new THREE.Vector2(0.35, 0.35) });
   seaMat.normalMap.repeat.set(220, 220); seaMat.normalMap.wrapS = seaMat.normalMap.wrapT = THREE.RepeatWrapping; seaMat.normalMap.needsUpdate = true;
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
