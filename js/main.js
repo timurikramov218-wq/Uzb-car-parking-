@@ -266,7 +266,7 @@ function endRun() {
 }
 function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
 function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(randBiome()); showBest(); }
-function showBest() { $('best').innerHTML = save.best ? `Рекорд<b>${fmt(save.best)}</b>` : ''; }
+function showBest() { $('best').innerHTML = save.best ? `Рекорд · ${save.bestKm.toFixed(1)} км<b>${fmt(save.best)}</b>` : ''; }
 $('btn-run').onclick = startRun; $('btn-again').onclick = startRun; $('btn-restart').onclick = startRun;
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
@@ -628,9 +628,9 @@ function frame() {
     P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
     showroom.idle += dt; if (!showroom.drag && showroom.idle > 3) showroom.yaw += dt * 0.22;
     garage.yaw = showroom.yaw; garage.place(car);
-    const a = 0.62, d = 7.4, cp = Math.cos(showroom.pitch), wide = camera.aspect > 1.2;
+    const a = 0.62, d = 7.6, cp = Math.cos(showroom.pitch), wide = camera.aspect > 1.2;
     camera.position.set(Math.sin(a) * d * cp, 1.05 + Math.sin(showroom.pitch) * d, Math.cos(a) * d * cp);
-    camera.lookAt(0, wide ? -0.2 : 0.2, 0);
+    { const off = wide ? 2.0 : 0, l = Math.hypot(camera.position.x, camera.position.z); camera.lookAt(-camera.position.z / l * off, wide ? 0.62 : 1.3, camera.position.x / l * off); }
     camera.fov = 44; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
     renderer.toneMappingExposure = 0.92; bloom.strength = 0.22; grade.uniforms.uSunI.value = 0; grade.uniforms.uTint.value.setRGB(1, 1, 1); grade.uniforms.uBlur.value = 0;
     for (const o of HL.spots) o.intensity = 0; for (const o of [...HL.beams, ...HL.glows, ...HL.streaks, ...brakeGlow]) o.visible = false;
@@ -714,7 +714,7 @@ function setPaint(p, store = true) {
 }
 {
   const box = $('paints');
-  for (const p of PAINTS) { const b = document.createElement('button'); b.dataset.p = p; b.setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); b.style.background = p === 'orig' ? 'conic-gradient(#fff 0 25%, #000 0 50%, #fff 0 75%, #000 0)' : p; b.onclick = () => setPaint(p); box.append(b); }
+  for (const p of PAINTS) { const b = document.createElement('button'); b.dataset.p = p; b.setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); if (p === 'orig') b.textContent = 'З'; else b.style.background = p; b.onclick = () => setPaint(p); box.append(b); }
   const keys = Object.keys(CARS), step = d => { if (!garage) return; selectCar(keys[(keys.indexOf(save.car) + d + keys.length) % keys.length]); showroom.idle = 0; };
   $('car-prev').onclick = () => step(-1); $('car-next').onclick = () => step(1);
 }
@@ -755,6 +755,7 @@ const bootUI = (() => {
   ring = farMountains(); scene.add(ring);
   applyGfx();
   pickBiome(randBiome()); road.prime(P.s); updateEnv(0);
+  $('load').textContent = isTouch ? 'Стрелки слева — руль · справа газ, тормоз, ручник и нитро · проведи пальцем по экрану — обзор вокруг машины' : 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · H — фары · мышью — обзор · P — пауза';
   showBest();
   bootUI.step(0.85, 'Подготовка гаража');
   await new Promise(r => setTimeout(r, 30));

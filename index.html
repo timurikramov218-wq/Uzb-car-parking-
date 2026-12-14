@@ -40,18 +40,26 @@
   <div class="t-pedals"><div class="t-col"><button data-k="nitro" class="n nos" aria-label="Нитро"><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg><span>N₂O</span></button><button data-k="hand" class="n" aria-label="Ручник"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16v.5"/></svg><span>Ручник</span></button></div><button data-k="down" class="brake" aria-label="Тормоз"><i></i><span>Тормоз</span></button><button data-k="up" class="gas" aria-label="Газ"><i></i><span>Газ</span></button></div>
 </div>
 
-<!-- Меню (гараж) -->
+<!-- Меню -->
 <section id="menu" class="screen menu">
-  <header class="m-top">
-    <div class="logo">Шашки Мания</div>
-    <div class="m-tr"><div class="best" id="best"></div><button class="ib" id="btn-gfx" aria-label="Графика"><small>Графика</small><b id="gfx-t">Высокая</b></button></div>
-  </header>
-  <div class="m-car">
-    <div class="car-sw"><button class="arr" id="car-prev" aria-label="Предыдущая машина"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><div class="plate"><b id="car-name">Mercedes-AMG GT</b><span id="car-sub"></span></div><button class="arr" id="car-next" aria-label="Следующая машина"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
-    <div class="paints" id="paints"></div>
-    <button class="go" id="btn-run">Старт</button>
+  <div class="m-side">
+    <div class="logo"><b>Шашки</b><span>Мания</span><em>Бесконечная трасса</em></div>
+    <nav class="m-nav">
+      <button class="go" id="btn-run">
+        <span class="go-k">Новый заезд</span>
+        <span class="go-t">Старт</span>
+        <span class="go-arrow"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg></span>
+        <kbd>Enter</kbd>
+      </button>
+      <div class="m-row one">
+        <button class="nb" id="btn-gfx"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span><small>Графика</small><b id="gfx-t">Высокая</b></span></button>
+      </div>
+      <div class="m-help"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="3"/><path d="M8 11v3M6.5 12.5h3M15 12h.01M17 14h.01"/></svg><span id="load">Загрузка…</span></div>
+    </nav>
   </div>
-  <footer class="m-foot">«Cliff's Mercedes V8 Biturbo» — Libau Media, CC BY 4.0 · «BMW M3 G80 2025» — Drifter Models, CC BY 4.0 · «Traffic Rider NPC Vehicles» — Mason, CC BY-NC 4.0</footer>
+  <div class="best" id="best"></div>
+  <div class="m-car"><div class="car-sw"><button class="arr" id="car-prev" aria-label="Предыдущая машина"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><div class="plate"><b id="car-name">Mercedes-AMG GT</b><span id="car-sub"></span></div><button class="arr" id="car-next" aria-label="Следующая машина"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div><div class="paints" id="paints"><span>Кузов</span></div><div class="m-hint"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg>Крути машину пальцем</div></div>
+  <footer class="m-foot"><span class="cred">Машина игрока: «Cliff's Mercedes V8 Biturbo» — Libau Media, CC BY 4.0 · «BMW M3 G80 2025» — Drifter Models, CC BY 4.0 · Поток: «Traffic Rider NPC Vehicles» — Mason, CC BY-NC 4.0 (Sketchfab)</span></footer>
 </section>
 
 <!-- Пауза -->
