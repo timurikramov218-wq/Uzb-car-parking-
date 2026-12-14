@@ -387,16 +387,23 @@ export const NPC_SPECS = {
   Ford_Transit: [4.43, 'van', 1.5], Ford_E150: [5.4, 'van', 1], Mb_Sprinter: [5.9, 'van', 1.5],
   Maxity: [5.0, 'truck', 0.8], Nissan_Atlas: [5.6, 'truck', 0.8], Nissan_Atleon: [7.5, 'truck', 0.8], Truck1: [7.4, 'truck', 0.8], Mb_Unimog: [5.5, 'truck', 0.4],
   Scania: [16.5, 'semi', 0.9], Tir: [16, 'semi', 0.9],
+  // второй набор (npc2): [длина, класс, вес за городом, вес в городе]
+  P_Compact: [3.6, 'car', 1.4, 2], P_Coupe: [4.3, 'car', 1.4, 1.6], P_Hatch: [4.0, 'car', 1.6, 2.2], P_Minivan: [4.7, 'van', 1.2, 1.6], P_Offroad: [4.1, 'suv', 1.2, 1],
+  P_Pickup: [5.3, 'pickup', 1.4, 1], P_Sedan: [4.6, 'car', 1.6, 2.2], P_Sport: [4.3, 'car', 0.8, 1], P_Suv: [4.8, 'suv', 1.4, 1.8], P_Wagon: [4.6, 'car', 1.3, 1.4],
+  C_Taxi: [5.1, 'car', 0.2, 3.2], C_Police: [5.1, 'car', 0.35, 1.3], C_Citybus: [11.5, 'truck', 0, 1.1], C_Schoolbus: [9.6, 'truck', 0.3, 0.6], C_Ambulance: [6.9, 'van', 0.2, 0.6],
+  C_Firetruck: [9.4, 'truck', 0.1, 0.4], C_Garbage: [8.3, 'truck', 0.1, 0.6], C_Service: [5.6, 'pickup', 0.3, 0.5], C_Towtruck: [7.4, 'truck', 0.3, 0.5], C_Postvan: [5.5, 'van', 0.4, 0.9],
 };
+const NPC2 = k => /^[PC]_/.test(k);
 const npcMats = new Map();
 export const NPC_HEAD = { mat: null };
-export function pickNPC() {
-  const ks = Object.keys(NPC_SPECS), tot = ks.reduce((s, k) => s + NPC_SPECS[k][2], 0); let r = Math.random() * tot;
-  for (const k of ks) if ((r -= NPC_SPECS[k][2]) <= 0) return k;
+export function pickNPC(city = false) {
+  const w = k => (NPC2(k) && !MODELS.has('npc2')) ? 0 : (city ? NPC_SPECS[k][3] ?? NPC_SPECS[k][2] : NPC_SPECS[k][2]);
+  const ks = Object.keys(NPC_SPECS), tot = ks.reduce((s, k) => s + w(k), 0); let r = Math.random() * tot;
+  for (const k of ks) if ((r -= w(k)) <= 0) return k;
   return ks[0];
 }
 export function buildNPC(key) {
-  const root = MODELS.get('npc'); if (!root) return null;
+  const root = MODELS.get(NPC2(key) ? 'npc2' : 'npc'); if (!root) return null;
   const src = root.getObjectByName('AI_' + key + '_High'); if (!src) return null;
   mats(); root.updateMatrixWorld(true);
   const [len, cls] = NPC_SPECS[key];
@@ -406,7 +413,10 @@ export function buildNPC(key) {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true;
     const k = o.material.uuid;
-    if (!npcMats.has(k)) { const m = o.material.clone(); const wheel = /wheel/i.test(m.name); m.roughness = wheel ? 0.75 : 0.36; m.metalness = wheel ? 0.2 : 0.12; m.envMapIntensity = wheel ? 0.6 : 1.0; npcMats.set(k, m); }
+    if (!npcMats.has(k)) { const m = o.material.clone(); const wheel = /whee/i.test(m.name), glass = /glass/i.test(m.name), opt = /optic/i.test(m.name);
+      m.roughness = wheel ? 0.75 : glass ? 0.05 : opt ? 0.15 : 0.36; m.metalness = wheel ? 0.2 : glass ? 0.3 : 0.12; m.envMapIntensity = wheel ? 0.6 : glass ? 1.4 : 1.0;
+      if (glass && m.transparent) { m.opacity = Math.max(m.opacity, 0.55); m.depthWrite = false; }
+      npcMats.set(k, m); }
     o.material = npcMats.get(k);
   });
   const inner = new THREE.Group(); inner.add(sc);

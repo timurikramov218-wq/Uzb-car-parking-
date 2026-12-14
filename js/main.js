@@ -361,7 +361,7 @@ function lighting(dt, t) {
   scene.fog.color.setHex(L.fogColor); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
   renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom - lighting.tun * 0.25;
   // ночь: окна, фонари, звёзды, фары
-  const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.2; NIGHT.value = L.night;
+  const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.bridgeLit) road.M.bridgeLit.emissiveIntensity = L.night * 0.22; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.2; NIGHT.value = L.night;
   M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
   sky.position.copy(camera.position);
   const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
@@ -563,7 +563,7 @@ function farMountains() {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER);
   traffic = new Traffic(scene, road);
-  await Promise.all([loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb']]), loadPhoto(renderer.capabilities.getMaxAnisotropy())]);
+  await Promise.all([loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']]), loadPhoto(renderer.capabilities.getMaxAnisotropy())]);
   car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);
   skids = new Skids(scene); smoke = new Smoke(scene);
   // свечение стоп-сигналов (ореол вокруг фонарей)

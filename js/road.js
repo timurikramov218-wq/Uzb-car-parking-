@@ -68,15 +68,15 @@ export class Road {
         S.next = s + rr(160, 480);
         if (B.pass) { S.kt = (S.kt >= 0 ? 1 : -1) * B.curve * rr(0.6, 1); S.side = -Math.sign(S.kt) || 1; S.next = s + rr(140, 260); }   // серпантин: поворот за поворотом
         if (B.wind) { S.kt = (rnd() < 0.5 ? -1 : 1) * B.curve * rr(0.45, 1); S.next = s + rr(130, 280); }   // город: плавные изгибы без длинных прямых
-        if (S.ev) S.kt *= S.ev.kind === 'br' ? 0.15 : 0.4;
+        if (S.ev) S.kt *= S.ev.kind === 'br' ? 0 : 0.4;
         if (B.tunnels && t === 0 && rnd() < 0.45) { S.tunnelEnd = s + rr(280, 620); S.kt *= 0.3; }
         if (B.sea && t === 0 && rnd() < 0.35) { S.bridgeEnd = s + rr(300, 520); S.kt *= 0.2; }
       }
       // город: подземный тоннель (спуск под землю) и мост над рекой (подъём на эстакаду)
       let off = 0, riv = 0, ea = 0, eb = 0;
       if (B.works && t === 0 && !S.ev && s >= (S.evNext ?? 420)) {
-        const kind = (S.evK ?? (rnd() < 0.5 ? 1 : 0)) ? 'tun' : 'br', R = 180, mid = kind === 'tun' ? rr(240, 380) : rr(200, 280);
-        if (bi.L - bi.f > R * 2 + mid + BLEND + 20) { S.evK = kind === 'tun' ? 0 : 1; S.ev = { kind, a: s, b: s + R * 2 + mid, R, H: kind === 'tun' ? -10.5 : 9 }; S.kt *= 0.3; }
+        const kind = (S.evK ?? (rnd() < 0.5 ? 1 : 0)) ? 'tun' : 'br', R = 180, mid = kind === 'tun' ? rr(240, 380) : 300;   // мост — ровно под вантовую модель
+        if (bi.L - bi.f > R * 2 + mid + BLEND + 20) { S.evK = kind === 'tun' ? 0 : 1; S.ev = { kind, a: s, b: s + R * 2 + mid, R, H: kind === 'tun' ? -10.5 : 9 }; S.kt *= kind === 'br' ? 0 : 0.3; }
       }
       if (S.ev) {
         const E = S.ev, x = s - E.a, L = E.b - E.a;
@@ -84,14 +84,14 @@ export class Road {
         else { off = E.H * sstep(0, E.R, x) * (1 - sstep(L - E.R, L, x)); ea = E.a + E.R; eb = E.b - E.R;
           if (E.kind === 'br') riv = sstep(E.R + 8, E.R + 45, x) * (1 - sstep(L - E.R - 45, L - E.R - 8, x)); }
       }
-      S.k += (S.kt - S.k) * 0.012;
+      S.k += (S.kt - S.k) * (S.ev?.kind === 'br' ? 0.03 : 0.012);   // мост прямой и ровный
       S.h += S.k * STEP;
       // высота тянется к уровню биома (подъёмы на перевалы, спуск к морю), но не круче лимита
       let base = BASE_Y[a] + (BASE_Y[nb] - BASE_Y[a]) * t;
       if (B.pass) { const ph = Math.min(1, bi.f / (bi.L * 0.9)); base += 0.07 * bi.L * 0.45 * Math.sin(Math.PI * ph); }   // подъём на перевал и спуск
       const mg = B.maxGrade || 0.065;
       const gt = Math.max(-mg, Math.min(mg, (base - S.y) * (B.pass ? 0.007 : 0.004) + (fbm(s * 0.004, 3.1) - 0.5) * B.grade * 2));
-      S.g += ((inTun || inBr || S.ev ? 0 : gt) - S.g) * 0.01;
+      S.g += ((inTun || inBr || S.ev ? 0 : gt) - S.g) * (S.ev?.kind === 'br' ? 0.03 : 0.01);
       S.y += S.g * STEP;
       S.x += Math.sin(S.h) * STEP; S.z += Math.cos(S.h) * STEP;
       S.cliff = (S.cliff ?? 1) + ((S.side || 1) - (S.cliff ?? 1)) * 0.012;      // сторона скалы меняется плавно
@@ -357,7 +357,7 @@ export class Road {
     // мост: настил снизу, опоры в воду
     if (br) {
       const piers = [];
-      for (let s = Math.ceil(s0 / 40) * 40; s < s1; s += 40) { const f = F(s); if (!f.br) continue; for (const u of [-4, 8]) { const h = f.off ? f.off + 8 : f.y - SEA_Y + 4; const g = new THREE.CylinderGeometry(1.1, 1.3, h, 12); g.translate(f.x + f.rx * u, f.y - h / 2 - 0.6, f.z + f.rz * u); piers.push(g.toNonIndexed()); } }
+      for (let s = Math.ceil(s0 / 40) * 40; s < s1; s += 40) { const f = F(s); if (!f.br) continue; if (this.propKit() && f.ea && Math.abs(s - (f.ea + f.eb) / 2) < (f.eb - f.ea) / 4 + 8) continue; for (const u of [-4, 8]) { const h = f.off ? f.off + 8 : f.y - SEA_Y + 4; const g = new THREE.CylinderGeometry(1.1, 1.3, h, 12); g.translate(f.x + f.rx * u, f.y - h / 2 - 0.6, f.z + f.rz * u); piers.push(g.toNonIndexed()); } }
       const slab = []; let n = 0; const sidx = [];
       for (let s = s0; s <= s1 + 0.01; s += STEP) { const f = F(s); for (const u of [ROAD.left - 0.6, ROAD.right + 0.6]) slab.push(f.x + f.rx * u, f.y - 1.2, f.z + f.rz * u); if (n) { const a = (n - 1) * 2; sidx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } n++; }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(slab, 3)); g.setIndex(sidx); g.computeVertexNormals(); add(g, this.M.concrete);
@@ -367,7 +367,7 @@ export class Road {
     // тоннель: свод, лампы на потолке, световые пятна, порталы
     if (tun0) this.buildTunnel(group, s0, s1, add);
     // фонари
-    if (B.lamps && !tun0) {
+    if (B.lamps && !tun0 && !(B.works && this.propKit())) {
       const poles = [], heads = [], pools = [];
       for (let s = Math.ceil(s0 / B.lamps) * B.lamps; s < s1; s += B.lamps) {
         const f = F(s);
@@ -415,7 +415,7 @@ export class Road {
       // река
       water.push(f.riv > 0.02 ? [...P(f, -900, -o - 4.6), ...P(f, 900, -o - 4.6)] : null);
       // арки моста над рекой
-      if (f.ea && f.eb && s > f.ea + 40 && s < f.eb - 40 && F((f.ea + f.eb) / 2).riv > 0.5) {   // только у моста (у тоннеля тоже есть границы события)
+      if (!this.propKit() && f.ea && f.eb && s > f.ea + 40 && s < f.eb - 40 && F((f.ea + f.eb) / 2).riv > 0.5) {   // только у моста (у тоннеля тоже есть границы события)
         const a = Math.sin(Math.PI * (s - f.ea - 40) / (f.eb - f.ea - 80)) * 16;
         [ROAD.left - 1.1, ROAD.right + 1.1].forEach((u, i) => arch[i].push([...P(f, u - 0.35, a + 0.6), ...P(f, u + 0.35, a + 0.6)], [...P(f, u, a + 0.25), ...P(f, u, a + 1.0)]));
         if (Math.round(s) % 8 === 0 && a > 1.5) for (const u of [ROAD.left - 1.1, ROAD.right + 1.1]) { const g = new THREE.BoxGeometry(0.16, a, 0.16); g.translate(0, a / 2 + 0.5, 0); g.rotateY(f.h); g.translate(...P(f, u, 0)); hang.push(g); }
@@ -814,11 +814,107 @@ export class Road {
     return (this.blds = Object.keys(R).length ? R : null);
   }
 
+  // реквизит города из props.glb: мост (пилоны и ванты), отбойники с сеткой, блоки, фонари, светофоры, остановки
+  propKit() {
+    if (this.props !== undefined) return this.props;
+    const root = MODELS.get('props'); if (!root) return (this.props = null);
+    root.updateMatrixWorld(true);
+    const mats = new Map(), R = {};
+    const fix = m0 => {
+      if (mats.has(m0)) return mats.get(m0);
+      const m = m0.clone(), n = m0.name;
+      if (/Steel/i.test(n)) { m.color.setHex(0x5d636a); m.metalness = 0.75; m.roughness = 0.4; }
+      if (/Scene_-_Root/.test(n)) { m.color.setHex(0xe8ecef); m.roughness = 0.45; m.metalness = 0.2; m.emissive.setHex(0xa9c6ff); m.emissiveIntensity = 0; this.M.bridgeLit = m; }   // белые пилоны и ванты, ночью — архитектурная подсветка
+      if (/chain/.test(n)) { m.alphaTest = 0.4; m.transparent = false; m.side = THREE.DoubleSide; }
+      if (/glass/i.test(n)) { m.transparent = true; m.opacity = 0.35; m.roughness = 0.05; m.depthWrite = false; }
+      if (/traffic_light/.test(n)) {   // горит только зелёный (по цвету текстуры), днём и ночью
+        m.onBeforeCompile = sh => { fogHook(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          { float gm = smoothstep(0.08, 0.22, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)); totalEmissiveRadiance += vec3(0.25, 1.0, 0.55) * gm * 3.5; }`); };
+        m.customProgramCacheKey = () => 'tlight-green';
+      }
+      mats.set(m0, m); return m;
+    };
+    for (const node of root.children) {
+      const list = []; node.traverse(o => { if (!o.isMesh) return; const g = new THREE.BufferGeometry();   // квантованные атрибуты -> float, иначе трансформ обрежется до [-1,1]
+        for (const k of ['position', 'normal', 'uv']) { const a = o.geometry.attributes[k]; if (!a) continue; const n = a.count, sz = a.itemSize, arr = new Float32Array(n * sz), gf = ['getX', 'getY', 'getZ', 'getW']; for (let i = 0; i < n; i++) for (let c = 0; c < sz; c++) arr[i * sz + c] = a[gf[c]](i); g.setAttribute(k, new THREE.BufferAttribute(arr, sz)); }
+        if (o.geometry.index) g.setIndex(o.geometry.index.clone()); g.applyMatrix4(o.matrixWorld); if (g.attributes.normal) g.normalizeNormals(); g.computeBoundingSphere(); this.shared.add(g); list.push([g, fix(o.material)]); });
+      const box = new THREE.Box3(); for (const [g] of list) { g.computeBoundingBox(); box.union(g.boundingBox); }
+      R[node.name] = { parts: list, box };
+    }
+    // стекло плафонов фонаря: светится ночью (M.lampOn)
+    if (R.lamp) { const b = R.lamp.box, gl = []; for (const zz of [-1, 1]) gl.push(new THREE.BoxGeometry(0.34, 0.07, 0.9).translate(0, b.max.y - 0.32, zz * (b.max.z - 0.55)));
+      const g = mergeGeometries(gl); this.shared.add(g); R.lamp.parts.push([g, this.M.lampOn]); }
+    if (!this.M.zebra) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d'); x.clearRect(0, 0, 256, 64);
+      for (let i = 0; i < 8; i++) { x.fillStyle = 'rgba(238,238,232,0.92)'; x.fillRect(i * 32 + 4, 0, 20, 64); }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
+      this.M.zebra = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0x8a8a84, emissiveIntensity: 0.45, transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });   // светоотражающая краска
+    }
+    return (this.props = R);
+  }
+
+  cityProps(s0, s1, F, add, put) {
+    const K = this.propKit(); if (!K) return;
+    const B = BIOMES.city, PI = Math.PI;
+    const one = (name, x, y, z, ry, sx = 1, sy = sx, sz = sx, rz = 0) => { for (const [g, m] of K[name].parts) put(g, m, x, y, z, ry, sx, sy, sz, null, rz); };
+    const at = (f, u) => [f.x + f.rx * u, f.z + f.rz * u];
+    const clear = (s, a = 0) => [F(s - a), F(s), F(s + a)].every(q => !q.tun && !q.br && !(q.riv > 0) && Math.abs(q.off || 0) < 0.05);
+    // вантовый мост: половина с пилоном — в том куске, где стоит пилон
+    const fm = F((s0 + s1) / 2);
+    for (const fq of [F(s0), fm, F(s1)]) {
+      if (!fq.ea || !(F((fq.ea + fq.eb) / 2).riv > 0.5)) continue;
+      const c = (fq.ea + fq.eb) / 2, sx = (fq.eb - fq.ea) / 56, uc = (ROAD.left + ROAD.right) / 2, sz = 300 / 56;   // поперёк модель уже в метрах/(300/56): ноги пилонов за кромкой
+      for (const [nm, sp] of [['bridgeA', c - 14 * sx], ['bridgeB', c + 14 * sx]]) {
+        if (sp < s0 || sp >= s1) continue;
+        const f = F(sp), [x, z] = at(f, uc); one(nm, x, f.y, z, f.h - PI / 2, sx, sx, sz);
+      }
+      break;
+    }
+    // отбойники с сеткой: на мосту и вдоль рамп (у тоннеля — на уровне улицы над стеной)
+    const JL = 7.3;
+    for (let s = Math.ceil(s0 / JL) * JL; s < s1; s += JL) {
+      const f = F(s), o = f.off || 0; if (f.tun || (Math.abs(o) < 0.4 && !f.br)) continue;
+      const fa = F(s - JL / 2), fb = F(s + JL / 2), ya = o < 0 ? fa.y - (fa.off || 0) : fa.y, yb = o < 0 ? fb.y - (fb.off || 0) : fb.y, rz = Math.atan2(yb - ya, JL);
+      for (const side of [-1, 1]) { const u = side > 0 ? ROAD.right + (o < 0 ? 1.4 : 0.55) : ROAD.left - (o < 0 ? 1.4 : 0.55), [x, z] = at(f, u); one('jersey', x, (ya + yb) / 2 - 0.02, z, f.h - PI / 2, 1, 1, 1, rz); }
+    }
+    // фонари: двойные, по обе стороны (на мосту и рампах — за отбойником)
+    for (let s = Math.ceil(s0 / B.lamps) * B.lamps; s < s1; s += B.lamps) {
+      const f = F(s), o = f.off || 0; if (f.tun) continue;
+      const far = f.br || Math.abs(o) > 0.4, low = far && o < 0, y = low ? f.y - o : f.y;   // у тоннеля — на улице за стеной, на мосту — на отбойнике
+      if (f.ea && f.br && Math.abs(Math.abs(s - (f.ea + f.eb) / 2) - (f.eb - f.ea) / 4) < 8) continue;   // у пилонов
+      for (const side of [-1, 1]) { const d = low ? 2.4 : far ? 0.55 : 0.7, u = side > 0 ? ROAD.right + d : ROAD.left - d, [x, z] = at(f, u); one('lamp', x, y, z, f.h - PI / 2); }
+    }
+    // пешеходные переходы со светофорами
+    const CW = 230;
+    for (let s = Math.ceil((s0 - 60) / CW) * CW + 60; s < s1; s += CW) {
+      if (s < s0 || !clear(s, 14) || Math.abs(F(s).k) > 0.004) continue;
+      const f = F(s), pos = [], uv = [], idx = [];
+      for (let i = 0; i <= 4; i++) { const q = F(s - 2.5 + i * 1.25); for (const u of [ROAD.left + 0.4, ROAD.right - 0.4]) { pos.push(q.x + q.rx * u, q.y + 0.03, q.z + q.rz * u); uv.push((u - ROAD.left) / 8, i / 4); } if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }   // лицом вверх
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      const zm = add(g, this.M.zebra, false); zm.receiveShadow = true; zm.renderOrder = 1;
+      let q = F(s - 4), [x, z] = at(q, ROAD.right + 1.1); one('tlight', x, q.y, z, q.h);
+      q = F(s + 4); [x, z] = at(q, ROAD.left - 1.1); one('tlight', x, q.y, z, q.h + PI);
+      q = F(s + 3.2); [x, z] = at(q, ROAD.right + 1.1); one('plight', x, q.y, z, q.h + PI / 2);
+      q = F(s - 3.2); [x, z] = at(q, ROAD.left - 1.1); one('plight', x, q.y, z, q.h - PI / 2);
+    }
+    // остановки: открытой стороной к дороге
+    const BS = 330;
+    for (let s = Math.ceil((s0 - 170) / BS) * BS + 170; s < s1; s += BS) {
+      for (const side of [1, -1]) { const ss = s + (side < 0 ? 140 : 0); if (ss < s0 || ss >= s1 || !clear(ss, 8)) continue;
+        const f = F(ss), [x, z] = at(f, side > 0 ? ROAD.right + 3.4 : ROAD.left - 3.4); one('busstop', x, f.y - 0.05, z, f.h + side * PI / 2, 1.9); }
+    }
+    // ремонт тротуара: ряд бетонных блоков
+    for (let s = Math.ceil(s0 / 410) * 410 + 95; s < s1; s += 410) {
+      if (!clear(s, 10)) continue; const side = Math.floor(s / 410) % 2 ? 1 : -1, nm = ['block0', 'block2', 'block4'][Math.floor(s / 410) % 3];
+      for (let i = 0; i < 4; i++) { const q = F(s + i * (nm === 'block4' ? 1.6 : 2.8)), [x, z] = at(q, side > 0 ? ROAD.right + 1.6 : ROAD.left - 1.6); one(nm, x, q.y - 0.05, z, q.h - PI / 2); }
+    }
+  }
+
   // расстановка декора: InstancedMesh на тип в пределах куска
   decorate(group, key, s0, s1, F, add) {
     SEED = (Math.floor(s0) * 7919 + 13) % 2147483646 + 1;
     let tag = '';
-    const inst = new Map(), put = (geo, mat, x, y, z, ry, sx, sy = sx, sz = sx, col = null) => { const k = geo.uuid + mat.uuid + tag; if (!inst.has(k)) inst.set(k, { geo, mat, list: [], tag, cols: col ? [] : null }); const e = inst.get(k); if (e.cols) e.cols.push(col || new THREE.Color(1, 1, 1)); e.list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(sx, sy, sz))); };
+    const inst = new Map(), put = (geo, mat, x, y, z, ry, sx, sy = sx, sz = sx, col = null, rz = 0) => { const k = geo.uuid + mat.uuid + tag; if (!inst.has(k)) inst.set(k, { geo, mat, list: [], tag, cols: col ? [] : null }); const e = inst.get(k); if (e.cols) e.cols.push(col || new THREE.Color(1, 1, 1)); e.list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz))); };
     const P = this.proto, M = this.M;
     // точка на склоне сбоку дороги
     const spot = (s, side, d) => { const f = F(s); const edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d; const h = this.sideH(key, s, d, side, f); return { x: f.x + f.rx * u, y: f.y + h, z: f.z + f.rz * u, f, h }; };
@@ -836,6 +932,7 @@ export class Road {
       tag = 'near'; for (const [g, m] of b.hi) put(g, m, x, y, z, ry, sc);
       tag = 'far'; for (const [g, m] of b.lo) put(g, m, x, y, z, ry, sc); tag = '';
     });
+    if (key === 'city') this.cityProps(s0, s1, F, add, put);
     // фотосканы: name, точка, поворот, высота в метрах, утопить в землю (доля высоты), снег
     const RK = this.rockKit();
     const rock = (name, p, ry, hgt, sink = 0.2, snow = false, d = 0) => {

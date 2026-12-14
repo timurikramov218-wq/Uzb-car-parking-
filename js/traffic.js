@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildCar, buildNPC, pickNPC, MODELS, PAINTS, TRAFFIC_TYPES } from './cars.js';
 import { ROAD } from './textures.js';
+import { biomeAt } from './biomes.js';
 
 // Поток машин в координатах трассы (s — вдоль, u — поперёк). Попутные едут медленнее игрока
 // и иногда перестраиваются; встречные едут навстречу по своим двум полосам.
@@ -11,9 +12,9 @@ export class Traffic {
     this.f = {};
   }
   reset() { for (const c of this.cars) this.release(c); this.cars = []; }
-  take() {
+  take(s = 0) {
     const useNPC = MODELS.has('npc');
-    const type = useNPC ? pickNPC() : TRAFFIC_TYPES[Math.floor(Math.random() * TRAFFIC_TYPES.length)];
+    const type = useNPC ? pickNPC(biomeAt(s, this.road.order).a === 'city') : TRAFFIC_TYPES[Math.floor(Math.random() * TRAFFIC_TYPES.length)];
     const i = this.pool.findIndex(m => m.userData.pkey === type);
     let m;
     if (i >= 0) m = this.pool.splice(i, 1)[0];
@@ -26,7 +27,7 @@ export class Traffic {
     const ahead = 280 + Math.random() * 420, s = sp + ahead, onc = Math.random() < 0.38;
     const lanes = onc ? ROAD.oncoming : ROAD.ours, u = lanes[Math.floor(Math.random() * lanes.length)];
     if (!this.laneFree(onc ? -1 : 1, u, s, 30)) return;
-    const mesh = this.take(), d = mesh.userData;
+    const mesh = this.take(s), d = mesh.userData;
     const v = (onc ? 62 + Math.random() * 38 : 52 + Math.random() * 48) / 3.6 * (d.type === 'truck' || d.type === 'semi' ? 0.82 : d.type === 'van' ? 0.92 : 1);
     this.cars.push({ s, u, ut: u, dir: onc ? -1 : 1, v, v0: v, mesh, len: d.len, wid: d.wid, blink: 0, change: 4 + Math.random() * 10 });
   }
