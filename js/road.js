@@ -1016,7 +1016,7 @@ export class Road {
       switch (key) {
         case 'desert': if (RK && rnd() < 0.35) { rock('quiver_tree_02', p, ry, rr(3, 6), 0.02, false, d); break; } if (rnd() < 0.6) put(P.cactus, M.cactus, p.x, p.y - 0.2, p.z, ry, rr(0.8, 1.4)); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(0.6, 2.4)); break;
         case 'canyon': put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(0.8, 3.5), rr(0.6, 2.5)); break;
-        case 'mountains': if (TK && p.h < 60 && rnd() < 0.7) tree(pick(['pineA', 'pineB', 'pineC']), false, p, ry, rr(0.75, 1.2), d); else if (p.h < 60 && rnd() < 0.7) { put(P.pine, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.5)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1); } else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(1, 4)); break;
+        case 'mountains': if (TK && p.h < 60 && rnd() < 0.8) tree(pick(['pineA', 'pineB', 'pineC']), false, p, ry, rr(0.75, 1.2), d); else if (!TK && p.h < 60 && rnd() < 0.7) { put(P.pine, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.5)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1); } else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(1, 4)); break;
         case 'forest': {
           if (d < 9) break;
           if (TK) {
