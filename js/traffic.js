@@ -44,6 +44,10 @@ export class Traffic {
       for (const o of this.cars) if (o !== c && o.dir === c.dir && Math.abs(o.u - c.u) < 2.2) { const ds = (o.s - c.s) * c.dir; if (ds > 0 && ds < 45 && (!lead || ds < lead.ds)) lead = { o, ds }; }
       let vt = c.v0;
       if (lead) vt = Math.min(vt, lead.o.v + (lead.ds - 14) * 0.25);
+      // после удара: машину несёт по инерции, водитель приходит в себя не сразу
+      if (c.hitT > 0) c.hitT -= dt;
+      const hit = c.hitT > 0;
+      if (lead && lead.ds < (c.len + lead.o.len) / 2 + 0.1 && c.v > lead.o.v) { const av = (c.v + lead.o.v) / 2; c.v = lead.o.v = av; lead.o.hitT = Math.max(lead.o.hitT || 0, 0.8); }   // толкнутая машина упирается в переднюю
       // перестроение попутных
       c.change -= dt;
       if (c.dir > 0 && c.change < 0) {
@@ -51,15 +55,16 @@ export class Traffic {
         const j = ROAD.ours.indexOf(c.ut), nj = j + (Math.random() < 0.5 ? -1 : 1);
         if (nj >= 0 && nj < ROAD.ours.length && this.laneFree(1, ROAD.ours[nj], c.s, 26)) { c.ut = ROAD.ours[nj]; c.blink = 2.2 * Math.sign(c.ut - c.u); }
       }
-      c.u += Math.max(-1.2 * dt, Math.min(1.2 * dt, c.ut - c.u));
+      if (!hit) c.u += Math.max(-1.2 * dt, Math.min(1.2 * dt, c.ut - c.u));
       if (Math.abs(c.ut - c.u) < 0.05) c.blink = 0;
       const braking = vt < c.v - 0.3;
-      c.v += Math.max(-8 * dt, Math.min(2 * dt, vt - c.v));
+      c.v += hit ? Math.max(-2.5 * dt, Math.min(dt, vt * 0.6 - c.v)) : Math.max(-8 * dt, Math.min(2 * dt, vt - c.v));
+      if (c.yawK) { c.yawK *= Math.exp(-dt * (hit ? 0.8 : 2.5)); if (Math.abs(c.yawK) < 0.002) c.yawK = 0; }
       c.s += c.v * c.dir * dt;
       // поза
       const f = this.road.frame(c.s, this.f), m = c.mesh;
       m.position.set(f.x + f.rx * c.u, f.y + 0.02, f.z + f.rz * c.u);
-      m.rotation.set(-Math.atan(f.grade) * c.dir, f.h + (c.dir < 0 ? Math.PI : 0) + (c.ut - c.u) * 0.04 * c.dir, 0);
+      m.rotation.set(-Math.atan(f.grade) * c.dir, f.h + (c.dir < 0 ? Math.PI : 0) + (c.ut - c.u) * 0.04 * c.dir + (c.yawK || 0), 0);
       for (const w of m.userData.wheels) w.spin.rotation.x += Math.min(0.32, c.v * dt / m.userData.R);
       const br = m.userData.brake; if (br.isSpriteMaterial) br.opacity = braking ? 1 : 0.12 + night * 0.55; else br.emissiveIntensity = braking ? 6 : 1 + night * 1.4;
     }

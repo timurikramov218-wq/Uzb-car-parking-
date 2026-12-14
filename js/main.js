@@ -291,15 +291,55 @@ function physics(dt) {
   }
   P.yaw = P.psi;
 }
-// столкновения и близкие обгоны
+// ---------- столкновения с машинами потока: машины твёрдые ----------
+// Удар разбирается по импульсам (масса игрока и NPC, упругость ~0.3): медленный удар — толчок, NPC уезжает вперёд,
+// быстрый (> ~50 км/ч разницы) — авария в замедленной съёмке. Работает и во время аварии, чтобы машины не проходили насквозь.
+const NPC_MASS = { car: 1.4, suv: 2.1, pickup: 2.4, van: 2.6, truck: 7, semi: 16, sedan: 1.4 };
+const CRASH_V = 14;   // м/с разницы скоростей в момент удара
+let bumpT = 0;
+function contacts(dt) {
+  bumpT -= dt;
+  const L = car.userData.len, W = car.userData.wid, m1 = 1.7, cs = Math.cos(P.psi), sn = Math.sin(P.psi);
+  for (const c of traffic.cars) {
+    const ds = c.s - P.s, du = c.u - P.u, penS = (L + c.len) / 2 - 0.12 - Math.abs(ds), penU = (W + c.wid) / 2 - 0.08 - Math.abs(du);
+    if (penS <= 0 || penU <= 0) continue;
+    const m2 = NPC_MASS[c.mesh.userData.type] || 1.6, M = m1 + m2;
+    const v1 = P.vx * cs - P.vy * sn, v2 = c.v * c.dir;          // скорости вдоль дороги
+    if (penS < penU + 0.4) {
+      // удар передом/задом
+      const n = Math.sign(ds) || 1, closing = (v1 - v2) * n;
+      P.s -= n * penS * m2 / M; c.s += n * penS * m1 / M;     // раздвигаем, лёгкий сдвигается больше
+      if (closing <= 0.3) continue;
+      if (!P.crashed && closing > CRASH_V) { P.crashed = true; shake = 1.2; audio.hit(1); endRun(); }
+      const e = P.crashed ? 0.15 : 0.35, mv = m1 * v1 + m2 * v2;
+      const n1 = (mv - m2 * e * (v1 - v2)) / M, n2 = (mv + m1 * e * (v1 - v2)) / M;
+      if (P.crashed) { P.vx = Math.max(0, n1); P.v = Math.abs(P.vx); }
+      else { const k = Math.max(0, n1) / Math.max(1, Math.abs(v1)); P.vx *= k; P.vy *= k; P.v = Math.hypot(P.vx, P.vy); }
+      c.v = Math.max(0, n2 * c.dir); c.hitT = 1.6;
+      c.yawK = (c.yawK || 0) + (Math.random() - 0.5) * Math.min(0.5, closing * 0.03) + du * 0.02 * n;   // NPC чуть разворачивает
+      if (!P.crashed && bumpT <= 0) {
+        bumpT = 0.25; shake = Math.max(shake, Math.min(0.9, 0.3 + closing * 0.05)); audio.hit(Math.min(1, 0.35 + closing * 0.05));
+        P.r += (Math.random() - 0.5) * 0.2 * Math.min(1, closing / 8);
+        run.combo = 0; run.mult = 1; if (closing > 4) pop('Удар', 'hot', '');
+      }
+    } else {
+      // касание бортами: расталкиваем в стороны, скорость по ходу чуть выравнивается
+      const n = Math.sign(du) || 1;
+      P.u -= n * penU * m2 / M; c.u += n * penU * m1 / M; c.hitT = Math.max(c.hitT || 0, 0.8);
+      const vl = P.vx * sn + P.vy * cs, into = -vl * n;              // скорость игрока в сторону NPC
+      if (into > 0) { const dv = into * (1 + 0.3) * m2 / M; P.vx += n * dv * sn; P.vy += n * dv * cs; }   // отскок в сторону
+      P.r *= 0.7; c.yawK = (c.yawK || 0) - n * 0.06;
+      const avg = (v1 * m1 + v2 * m2) / M; P.vx += (avg - v1) * 0.04; c.v += (avg - v2) * 0.04 * c.dir;
+      if (!P.crashed && bumpT <= 0) { bumpT = 0.3; shake = Math.max(shake, 0.4); audio.hit(0.45); run.combo = 0; run.mult = 1; }
+    }
+  }
+}
+// близкие обгоны
 function scoring(dt) {
   if (P.crashed) return;
   const L = car.userData.len, W = car.userData.wid;
   for (const c of traffic.cars) {
     const ds = c.s - P.s, du = c.u - P.u;
-    if (Math.abs(ds) < (L + c.len) / 2 - 0.15 && Math.abs(du) < (W + c.wid) / 2 - 0.1) {
-      P.crashed = true; shake = 1.2; audio.hit(1); c.v0 *= 0.2; c.v *= 0.3; endRun(); return;
-    }
     // обгон: машина оказалась сзади
     if (!c.passed && ds < -(L + c.len) / 2) {
       c.passed = true;
@@ -636,7 +676,7 @@ function frame() {
   if (!road) return;
   curL = lightingAt(P.s, ORDER);
   if (playing && !paused) {
-    physics(dt); scoring(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night);
+    physics(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night); contacts(dt); if (playing) scoring(dt);
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
@@ -649,7 +689,7 @@ function frame() {
     audio.update(P, !P.crashed);
   } else if (wreck > 0 && !playing) {
     // авария: замедленная съёмка, камера медленно облетает машину
-    wreck -= rdt; physics(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night); road.update(P.s); updateBounce(dt); placePlayer(dt);
+    wreck -= rdt; physics(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night); contacts(dt); road.update(P.s); updateBounce(dt); placePlayer(dt);
     wreckCam.a += rdt * 0.35; const cp = car.position;
     camera.position.set(cp.x + Math.sin(wreckCam.a) * 7.5, cp.y + 1.6, cp.z + Math.cos(wreckCam.a) * 7.5); camera.lookAt(cp.x, cp.y + 0.6, cp.z);
     camera.fov = 42; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
