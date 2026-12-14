@@ -30,7 +30,7 @@ const LAT = 48;          // дальше этого от дороги дерев
 
 // Бесконечная трасса: центральная линия строится шагами по 2 м (плавная кривизна и уклон),
 // вокруг неё кусками по 120 м собираются дорога, рельеф, отбойники, фонари, тоннели, мосты и декор биома.
-const STEP = 2, CH = 120, AHEAD = 1700, BEHIND = 160;
+const STEP = 2, CH = 120, AHEAD = 1700, BEHIND = 320;
 export const SEA_Y = -1.5;
 const BASE_Y = { city: 0, desert: 14, canyon: 40, mountains: 120, pass: 140, forest: 36, snow: 150, coast: 5 };
 
@@ -219,7 +219,7 @@ export class Road {
       case 'mountains': return -0.5 + sstep(9, 30, d) * (d - 9) * (0.7 + n * 0.9) + n2 * 6 * sstep(5, 20, d);
       case 'pass': {
         // с одной стороны скала вверх, с другой — обрыв в долину (стороны меняются на поворотах серпантина)
-        const wall = -0.5 + sstep(7, 24, d) * (d - 7) * (1.0 + n * 0.8) + n2 * 5 * sstep(4, 16, d);
+        const w0 = sstep(7, 24, d) * (d - 7) * (1.0 + n * 0.8), wall = -0.5 + 170 * Math.tanh(w0 / 170) + n2 * 5 * sstep(4, 16, d);   // склон выполаживается к ~170 м
         const drop = -0.6 - sstep(6, 70, d) * Math.min(260, (d - 6) * (1.1 + n * 0.6)) + sstep(200, 600, d) * 140 * n;
         const w = sstep(-0.6, 0.6, side * (pt.cliff ?? 1)); return drop + (wall - drop) * w;
       }
@@ -256,7 +256,7 @@ export class Road {
     const SC = { grass: 5, leaves: 6, concrete: 6, snow: 8, redsoil: 7, dryground: 6, grassrock: 22, rocks: 18, sand: 28, beach: 26, rockface: 9, cliff: 12 };
     if (!PHOTO[GL[0] + '_d']) return this.M.ground;          // фототекстуры не загрузились — старая земля
     const T = n => PHOTO[n + '_d'], N = n => PHOTO[n + '_n'];
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, map: T(GL[0]), normalMap: N(GL[0]), normalScale: new THREE.Vector2(1, 1), roughness: key === 'snow' ? 0.7 : 0.95 });
+    const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, map: T(GL[0]), normalMap: N(GL[0]), normalScale: new THREE.Vector2(1, 1), roughness: key === 'snow' ? 0.7 : 0.95 });
     const U = { tB: { value: T(GL[1]) }, tC: { value: T(GL[2]) }, tR: { value: T(GL[3]) }, nB: { value: N(GL[1]) }, nC: { value: N(GL[2]) }, nR: { value: N(GL[3]) }, macro: { value: TEX.macro },
       uS: { value: new THREE.Vector4(...GL.map(n => 1 / SC[n])) } };
     m.onBeforeCompile = sh => {
@@ -293,6 +293,46 @@ export class Road {
     return c;
   }
 
+  // предельная длина «рёбер» рельефа слева/справа: на внутренней стороне поворота соседние поперечники
+  // сходятся на расстоянии Δs/Δh — дальше треугольники выворачиваются и висят в воздухе «простынями» с дырами
+  ribMax(s) {
+    // сглаживаем по соседним поперечникам (наклон не круче 0.6 м/м) — иначе края склона образуют иглы и веера с дырами
+    const o = [1e9, 1e9, null, null], b = Math.round(s / 4) * 4;
+    for (let ds = -96; ds <= 96; ds += 4) { const r = this.ribRaw(b + ds), a = Math.abs(ds) * 0.6;
+      for (const i of [0, 1]) if (r[i] + a < o[i]) { o[i] = r[i] + a; o[i + 2] = r[i + 2]; } }
+    return o;
+  }
+  // у границы с соседним витком склон плавно сводится к средней высоте между двумя дорогами — без стен и просветов
+  edgeH(h, d, R, i, f) {
+    if (R[i + 2] == null) return h;
+    const w = sstep(0.3, 1, d / R[i]); return h + ((R[i + 2] - f.y) * 0.5 - h) * w;
+  }
+  ribRaw(s) {
+    const C = this._rib || (this._rib = new Map()); if (C.has(s)) return C.get(s);
+    if (C.size > 4000) C.clear();
+    let L = 1e9, Rr = 1e9, yL = null, yR = null; const h0 = this.frame(s, this._rf || (this._rf = {})).h;
+    for (let ds = -320; ds <= 320; ds += 8) {
+      if (!ds) continue;
+      const rate = (this.frame(s + ds, this._rf).h - h0) / ds;       // >0 — поворот влево
+      if (Math.abs(rate) < 1e-5) continue;
+      const lim = 0.8 / Math.abs(rate) - ROAD.right;
+      if (rate > 0) L = Math.min(L, lim); else Rr = Math.min(Rr, lim);
+    }
+    // соседние витки серпантина: склон обрывается на полпути до другого участка дороги
+    const f0 = this.frame(s, {}), sMax = (this.pts.length - 2) * STEP;
+    // впереди — только то, что загружается вместе с куском (AHEAD); позади — дальше, чем держим (BEHIND): там склон сводится к средней высоте и обрывается вниз
+    for (let ds = -1400; ds <= 900; ds += 8) {
+      if (Math.abs(ds) < 60 || s + ds < 0 || s + ds > sMax) continue;
+      const g = this.frame(s + ds, this._rf), dx = g.x - f0.x, dz = g.z - f0.z;
+      // точка поперечника на расстоянии d ближе к тому участку, чем к своему, когда d > |Δ|²/(2t)
+      const t = dx * f0.rx + dz * f0.rz, at = Math.abs(t);
+      if (at < 1) continue;
+      const lim = (dx * dx + dz * dz) / (2 * at) - ROAD.right - 3;
+      if (t > 0) { if (lim < Rr) { Rr = lim; yR = g.y; } } else if (lim < L) { L = lim; yL = g.y; }
+    }
+    const r = [Math.max(8, L), Math.max(8, Rr), yL, yR]; C.set(s, r); return r;
+  }
+
   // ---------- сборка куска ----------
   buildChunk(ci) {
     const s0 = ci * CH, s1 = s0 + CH, group = new THREE.Group(), add = (g, m, sh = true) => { const mesh = new THREE.Mesh(g, m); mesh.castShadow = sh; mesh.receiveShadow = true; group.add(mesh); return mesh; };
@@ -321,15 +361,17 @@ export class Road {
       const Ds = [0, 1.2, 3, 6, 10, 15, 22, 31, 43, 58, 78, 104, 140, 190, 260, 360, 520, 760];
       const pos = [], cols = [], uv = [], idx = [], c = new THREE.Color(); let row = 0;
       for (let s = s0; s <= s1 + 0.01; s += 4) {
-        const f = F(s), Rmax = f.k ? 0.75 / Math.abs(f.k) : 1e9;
-        const cols0 = [];
+        const f = F(s), R = this.ribMax(s);
         for (const side of [-1, 1]) {
           const list = side < 0 ? [...Ds].reverse() : Ds;
           for (const d0 of list) {
-            const inner = Math.sign(f.k) === side, d = inner ? Math.min(d0, Rmax) : d0, edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d;
-            const ha = this.sideH(ka, s, d, side, f), hb = bt ? this.sideH(kb, s, d, side, f) : ha, h = ha + (hb - ha) * bt;
+            // за пределом поперечник не продлевается вбок, а уходит стеной вверх/вниз — края склона без просветов
+            // за пределом поперечник продолжается, но круто уходит под землю соседа (а не обрывается в воздухе)
+            const si = side < 0 ? 0 : 1, rm = R[si], d = d0, edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d;
+            const H = dd => { const ha = this.sideH(ka, s, dd, side, f), hb = bt ? this.sideH(kb, s, dd, side, f) : ha; return this.edgeH(ha + (hb - ha) * bt, Math.min(dd, rm), R, si, f); };
+            const h = d0 > rm ? H(rm) - (d0 - rm) * 2.5 : H(d0);
             pos.push(f.x + f.rx * u, f.y + h, f.z + f.rz * u); uv.push(u / 9, s / 9);
-            const nn = fbm(s * 0.03 + side, d * 0.03, 2); const w = this.groundMix(key, h, d, nn, side, f); cols.push(w[0], w[1], w[2]);
+            const nn = fbm(s * 0.03 + side, d * 0.03, 2); const w = this.groundMix(key, h, d, nn, side, f); cols.push(d0 > rm ? 1 : w[0], w[1], w[2]);   // отвес — скала
           }
         }
         const per = Ds.length * 2;
@@ -917,7 +959,7 @@ export class Road {
     const inst = new Map(), put = (geo, mat, x, y, z, ry, sx, sy = sx, sz = sx, col = null, rz = 0) => { const k = geo.uuid + mat.uuid + tag; if (!inst.has(k)) inst.set(k, { geo, mat, list: [], tag, cols: col ? [] : null }); const e = inst.get(k); if (e.cols) e.cols.push(col || new THREE.Color(1, 1, 1)); e.list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz))); };
     const P = this.proto, M = this.M;
     // точка на склоне сбоку дороги
-    const spot = (s, side, d) => { const f = F(s); const edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d; const h = this.sideH(key, s, d, side, f); return { x: f.x + f.rx * u, y: f.y + h, z: f.z + f.rz * u, f, h }; };
+    const spot = (s, side, d) => { const R = this.ribMax(s), si = side < 0 ? 0 : 1; if (d > R[si] - 3) return null; const f = F(s); const edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d; const h = this.edgeH(this.sideH(key, s, d, side, f), d, R, si, f); return { x: f.x + f.rx * u, y: f.y + h, z: f.z + f.rz * u, f, h }; };
     const tun = F(s0).tun || F(s1).tun, TK = this.treeKit();
     // дерево: вблизи — полная модель (видна в ближних кусках), вдали — импостор
     const tree = (name, snow, p, ry, sc, d) => {
@@ -951,7 +993,7 @@ export class Road {
         if (key === 'coast') side = -1;
         const big = rnd() < 0.55, d = big ? rr(10, 34) : rr(5, 30);
         if (key === 'pass' && big && side * (this.frame(s).cliff ?? 1) < 0) side = -side;
-        const p = spot(s, side, d); if (p.f.tun || p.f.br) continue;
+        const p = spot(s, side, d); if (!p || p.f.tun || p.f.br) continue;
         const ry = rnd() * 6.28;
         switch (key) {
           case 'desert': rock(pick(['namaqualand_boulder_02', 'namaqualand_boulder_05', 'coast_rocks_05']), p, ry, rr(0.8, 3.5), 0.15, false, d); break;
@@ -966,7 +1008,7 @@ export class Road {
     const dens = { desert: 10, canyon: 8, mountains: 30, pass: 26, forest: 110, snow: 46, coast: 22 }[key] || 0;
     for (let i = 0; i < dens; i++) {
       const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, d = key === 'forest' ? 6 + Math.pow(rnd(), 1.5) * 134 : 8 + Math.pow(rnd(), 1.3) * 152, p = spot(s, side, d);
-      if (p.f.tun || p.f.br) continue;
+      if (!p || p.f.tun || p.f.br) continue;
       const ry = rnd() * 6.28;
       switch (key) {
         case 'desert': if (RK && rnd() < 0.35) { rock('quiver_tree_02', p, ry, rr(3, 6), 0.02, false, d); break; } if (rnd() < 0.6) put(P.cactus, M.cactus, p.x, p.y - 0.2, p.z, ry, rr(0.8, 1.4)); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(0.6, 2.4)); break;
