@@ -241,7 +241,7 @@ function pickBiome(key, preview = true) {
   if (preview && !playing) { traffic.reset(); P.s = startOf(key); P.u = 5.25; lastBiome = ''; }   // куски подгрузятся по 2 за кадр, без зависания
 }
 function startRun() {
-  if (!garage || document.getElementById('boot')) return;
+  if (!garage || !worldReady || document.getElementById('boot')) return;
   audio.init(); wreck = 0; slowT = 0; timeScale = 1;
   traffic.reset();
   const s0 = startOf(save.start); traffic.s0 = s0;
@@ -359,7 +359,7 @@ $('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stop
   addEventListener('pointermove', e => { const d = showroom.drag; if (!d || d.id !== e.pointerId) return; showroom.yaw -= (e.clientX - d.x) * 0.008; showroom.pitch = Math.max(-0.1, Math.min(0.9, showroom.pitch + (e.clientY - d.y) * 0.004)); d.x = e.clientX; d.y = e.clientY; showroom.idle = 0; });
   addEventListener('pointerup', e => { if (showroom.drag && showroom.drag.id === e.pointerId) showroom.drag = null; });
 }
-let inGarage = false, garage = null;
+let inGarage = false, garage = null, worldReady = false, want = null;   // мир (трафик, деревья, здания) догружается в фоне, пока открыт гараж
 const showroom = { yaw: 0, pitch: 0.12, drag: null, idle: 9 };
 function updateCamera(dt) {
   const C = CAMS[save.cam], f = road.frame(P.s, fr), carH = f.h + P.psi;
@@ -645,7 +645,7 @@ function frame() {
   } else if (!playing && $('over').hidden) {
     // меню: машина в гараже на поворотном подиуме; трасса тем временем подгружается у точки старта
     inGarage = true;
-    P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); updateBounce(dt); placePlayer(dt);
+    P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; if (worldReady) road.update(P.s); updateBounce(dt); placePlayer(dt);
     showroom.idle += dt; if (!showroom.drag && showroom.idle > 3) showroom.yaw += dt * 0.22;
     garage.yaw = showroom.yaw; garage.place(car); updateBounce(dt); car.userData.body.rotation.x = bounce.pitch;
     const a = 0.62, d = 7.4, cp = Math.cos(showroom.pitch), wide = camera.aspect > 1.2;
@@ -739,11 +739,10 @@ function setPaint(p, store = true) {
   const box = $('paints');
   for (const p of PAINTS) { const b = document.createElement('button'); b.dataset.p = p; b.setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); b.style.background = p === 'orig' ? 'conic-gradient(#fff 0 25%, #000 0 50%, #fff 0 75%, #000 0)' : p; b.onclick = () => setPaint(p); box.append(b); }
   // машины, кроме выбранной, грузятся только при переключении — меньше памяти на iPad
-  let want = null;
   const keys = Object.keys(CARS), step = d => { if (!garage) return; const id = keys[(keys.indexOf(want || save.car) + d + keys.length) % keys.length]; want = id; showroom.idle = 0;
-    if (MODELS.has(id)) { want = null; $('btn-run').disabled = false; selectCar(id); return; }
+    if (MODELS.has(id)) { want = null; $('btn-run').disabled = !worldReady; selectCar(id); return; }
     $('car-name').textContent = CARS[id].name; $('car-sub').textContent = 'Загрузка…'; $('btn-run').disabled = true;
-    loadModels([[id, CARS[id].url]]).then(() => { if (want !== id) return; want = null; $('btn-run').disabled = false; selectCar(MODELS.has(id) ? id : save.car); }); };
+    loadModels([[id, CARS[id].url]]).then(() => { if (want !== id) return; want = null; $('btn-run').disabled = !worldReady; selectCar(MODELS.has(id) ? id : save.car); }); };
   $('car-prev').onclick = () => step(-1); $('car-next').onclick = () => step(1);
 }
 
@@ -769,11 +768,17 @@ const bootUI = (() => {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera;
   traffic = new Traffic(scene, road);
-  const sel = CARS[save.car] ? save.car : 'merc', LIST = [[sel, CARS[sel].url], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
-  let nDone = 0; const N = LIST.length + 1, tick = l => bootUI.step(0.08 + 0.62 * (++nDone / N), l);
-  bootUI.step(0.05, 'Загрузка машин и мира');
-  await Promise.all([...LIST.map(it => loadModels([it]).then(() => tick('Модели: ' + nDone + ' из ' + LIST.length))), loadPhoto(renderer.capabilities.getMaxAnisotropy()).then(() => tick('Текстуры загружены'))]);
-  bootUI.step(0.72, 'Сборка трассы');
+  // для гаража нужна только выбранная машина — её и ждём; весь мир качается параллельно и не держит заставку
+  const sel = CARS[save.car] ? save.car : 'merc';
+  const WORLD = [['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
+  bootUI.step(0.05, 'Загрузка машины');
+  const heroP = loadModels([[sel, CARS[sel].url]]);
+  let wDone = 0; const wN = WORLD.length + 1, runBtn = $('btn-run'), runLbl = runBtn.textContent;
+  const wTick = () => { if (!worldReady) runBtn.textContent = 'Трасса ' + Math.round(++wDone / wN * 100) + '%'; };
+  runBtn.disabled = true; runBtn.textContent = 'Трасса 0%';
+  await heroP;   // машина первой — не делит канал с остальным миром
+  const worldP = Promise.all([...WORLD.map(it => loadModels([it]).then(wTick)), loadPhoto(renderer.capabilities.getMaxAnisotropy()).then(wTick)]);
+  bootUI.step(0.6, 'Сборка гаража');
   garage = makeGarage(renderer);
   skids = new Skids(scene); smoke = new Smoke(scene);
   selectCar(MODELS.has(sel) ? sel : 'merc');
@@ -782,7 +787,7 @@ const bootUI = (() => {
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
   ring = farMountains(); scene.add(ring);
   applyGfx();
-  pickBiome(randBiome()); road.prime(P.s); updateEnv(0);
+  pickBiome(randBiome()); updateEnv(0);
   showBest();
   bootUI.step(0.85, 'Подготовка гаража');
   await new Promise(r => setTimeout(r, 30));
@@ -791,5 +796,6 @@ const bootUI = (() => {
   // ждём пару кадров, чтобы гараж уже был нарисован под заставкой
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   bootUI.finish();
+  worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
   window.__sm = { sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
 })();
