@@ -532,52 +532,55 @@ function placePlayer(dt) {
 
 // ---------- тахометр и мини-карта ----------
 const tc = $('tacho').getContext('2d'), mc = $('map').getContext('2d');
+const uiCache = {}; let mapF = 0;
+const setT = (id, v) => { const k = 't' + id; if (uiCache[k] !== v) { uiCache[k] = v; $(id).textContent = v; } };
+const setC = (id, c, on) => { const k = 'c' + id + c; if (uiCache[k] !== on) { uiCache[k] = on; $(id).classList.toggle(c, on); } };
+const setW = (id, w) => { const k = 'w' + id; if (uiCache[k] !== w) { uiCache[k] = w; $(id).style.width = w; } };
 let needle = 0;
-function drawTacho() {
-  // спидометр в духе Forza Horizon 5: тонкая дуга оборотов с цифрами, короткая стрелка у края,
-  // красная зона, передача в кружке по центру, крупная скорость снизу с приглушёнными ведущими нулями
-  const g = tc, W = 440, c = W / 2, cy = 206, R = 186, a0 = Math.PI * 0.7, sw = Math.PI * 1.6, max = 8000, red = 6800;
-  const ang = r => a0 + sw * Math.min(1, Math.max(0, r) / max);
-  const rpm = playing ? P.rpm : 900; needle += (rpm - needle) * 0.35;
-  g.clearRect(0, 0, W, W);
-  const sh = (b = 8) => { g.shadowColor = 'rgba(0,0,0,0.75)'; g.shadowBlur = b; };
-  g.save(); sh(6); g.lineCap = 'round';
-  // основная дуга
-  g.beginPath(); g.arc(c, cy, R, a0, ang(red)); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2.5; g.stroke();
-  // красная зона — толще, снаружи
-  g.beginPath(); g.arc(c, cy, R + 2, ang(red), a0 + sw); g.strokeStyle = '#ff2d55'; g.lineWidth = 6; g.stroke();
-  // засечки и цифры
+// спидометр в духе Forza Horizon 5. Неподвижная шкала рисуется один раз в отдельный холст;
+// каждый кадр — только стрелка, передача и цифры, без shadowBlur (размытие в canvas очень медленное в Safari)
+const TAC = { W: 440, c: 220, cy: 206, R: 186, a0: Math.PI * 0.7, sw: Math.PI * 1.6, max: 8000, red: 6800, base: null, key: '' };
+const tacAng = r => TAC.a0 + TAC.sw * Math.min(1, Math.max(0, r) / TAC.max);
+function tachoBase() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = TAC.W; const g = cv.getContext('2d'), { c, cy, R, a0, sw, max, red } = TAC;
+  g.shadowColor = 'rgba(0,0,0,0.75)'; g.shadowBlur = 6; g.lineCap = 'round';
+  g.beginPath(); g.arc(c, cy, R, a0, tacAng(red)); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2.5; g.stroke();
+  g.beginPath(); g.arc(c, cy, R + 2, tacAng(red), a0 + sw); g.strokeStyle = '#ff2d55'; g.lineWidth = 6; g.stroke();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 26px Barlow, sans-serif';
   for (let r = 0; r <= max; r += 500) {
-    const a = ang(r), cs = Math.cos(a), sn = Math.sin(a), maj = r % 1000 === 0, L = maj ? 10 : 5, rz = r >= red;
+    const a = tacAng(r), cs = Math.cos(a), sn = Math.sin(a), maj = r % 1000 === 0, L = maj ? 10 : 5, rz = r >= red;
     g.beginPath(); g.moveTo(c + cs * (R - 4), cy + sn * (R - 4)); g.lineTo(c + cs * (R - 4 - L), cy + sn * (R - 4 - L));
     g.strokeStyle = rz ? '#ff2d55' : maj ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.35)'; g.lineWidth = maj ? 2.5 : 1.5; g.stroke();
     if (maj) { g.fillStyle = rz ? '#ff2d55' : 'rgba(255,255,255,0.85)'; g.fillText(r / 1000, c + cs * (R - 34), cy + sn * (R - 34)); }
   }
-  // стрелка: короткий яркий отрезок у края дуги
-  const na = ang(needle), nx = Math.cos(na), ny = Math.sin(na), hot = needle > red;
-  g.shadowColor = hot ? 'rgba(255,45,85,0.9)' : 'rgba(255,255,255,0.8)'; g.shadowBlur = 12;
-  g.beginPath(); g.moveTo(c + nx * (R - 46), cy + ny * (R - 46)); g.lineTo(c + nx * (R + 8), cy + ny * (R + 8));
-  g.strokeStyle = hot ? '#ff2d55' : '#ffffff'; g.lineWidth = 7; g.stroke();
-  sh(6);
-  // передача в кружке
-  const gear = !playing ? 'N' : P.vx < -0.3 ? 'R' : String(P.gear);
   g.beginPath(); g.arc(c, cy, 40, 0, Math.PI * 2); g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2; g.stroke();
-  g.fillStyle = '#fff'; g.font = '600 italic 58px "Barlow Condensed", sans-serif'; g.fillText(gear, c, cy + 2);
-  // помощники слева, единицы справа
-  g.font = '700 15px Barlow, sans-serif'; g.textAlign = 'right';
-  const tcs = playing && (Math.abs(P.slideR || 0) > 0.15), abs = playing && input.down && P.v > 3;
-  [['ABS', abs], ['TCS', tcs], ['ESP', false]].forEach(([t, on], i) => { g.fillStyle = on ? '#ffffff' : 'rgba(255,255,255,0.32)'; g.fillText(t, c - 62, cy - 20 + i * 20); });
   g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = '600 italic 26px "Barlow Condensed", sans-serif'; g.fillText('КМ/Ч', c + 60, cy + 2);
-  // скорость: три цифры, ведущие нули приглушены
-  const v = Math.min(999, Math.round(P.v * 3.6)), str = String(v).padStart(3, '0'), lead = 3 - String(v).length;
+  g.shadowBlur = 0; g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(c - 80, 418, 160, 4);
+  return cv;
+}
+function drawTacho() {
+  const g = tc, { W, c, cy, R, red } = TAC;
+  const rpm = playing ? P.rpm : 900; needle += (rpm - needle) * 0.35;
+  const v = Math.min(999, Math.round(P.v * 3.6)), gear = !playing ? 'N' : P.vx < -0.3 ? 'R' : String(P.gear);
+  const tcs = playing && (Math.abs(P.slideR || 0) > 0.15), abs = playing && input.down && P.v > 3;
+  const key = `${Math.round(needle / 25)}|${v}|${gear}|${Math.round(P.nitro * 80)}|${+tcs}${+abs}`;
+  if (key === TAC.key) return; TAC.key = key;   // ничего не изменилось — не перерисовываем
+  if (!TAC.base) TAC.base = tachoBase();
+  g.clearRect(0, 0, W, W); g.drawImage(TAC.base, 0, 0);
+  g.lineCap = 'round'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  // стрелка: тёмная подложка вместо размытой тени
+  const na = tacAng(needle), nx = Math.cos(na), ny = Math.sin(na), hot = needle > red;
+  const seg = (w, col) => { g.beginPath(); g.moveTo(c + nx * (R - 46), cy + ny * (R - 46)); g.lineTo(c + nx * (R + 8), cy + ny * (R + 8)); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
+  seg(11, 'rgba(0,0,0,0.45)'); seg(7, hot ? '#ff2d55' : '#ffffff');
+  g.fillStyle = '#fff'; g.font = '600 italic 58px "Barlow Condensed", sans-serif'; g.fillText(gear, c, cy + 2);
+  g.font = '700 15px Barlow, sans-serif'; g.textAlign = 'right';
+  [['ABS', abs], ['TCS', tcs], ['ESP', false]].forEach(([t, on], i) => { g.fillStyle = on ? '#ffffff' : 'rgba(255,255,255,0.32)'; g.fillText(t, c - 62, cy - 20 + i * 20); });
+  // скорость: три цифры, ведущие нули приглушены; тень — та же цифра со сдвигом
+  const str = String(v).padStart(3, '0'), lead = 3 - String(v).length;
   g.font = '500 italic 112px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  const dw = 54; sh(14);
-  for (let i = 0; i < 3; i++) { g.fillStyle = i < lead ? 'rgba(255,255,255,0.22)' : '#ffffff'; g.fillText(str[i], c + (i - 1) * dw, 404); }
-  // нитро — тонкая полоска под скоростью
-  g.shadowBlur = 0; g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(c - 80, 418, 160, 4); g.fillStyle = '#fff'; g.fillRect(c - 80, 418, 160 * P.nitro, 4);
-  g.restore();
-  $('speed').textContent = v;
+  for (let i = 0; i < 3; i++) { const x = c + (i - 1) * 54; g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillText(str[i], x + 2, 407); g.fillStyle = i < lead ? 'rgba(255,255,255,0.22)' : '#ffffff'; g.fillText(str[i], x, 404); }
+  g.fillStyle = '#fff'; g.fillRect(c - 80, 418, 160 * P.nitro, 4);
+  setT('speed', v);
 }
 function drawMap() {
   const g = mc, W = 300, c = W / 2, sc = 0.42, f0 = road.frame(P.s, {}), h0 = f0.h + P.psi, px = f0.x + f0.rx * P.u, pz = f0.z + f0.rz * P.u, cy = W * 0.62;
@@ -609,11 +612,11 @@ function frame() {
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     road.update(P.s); placePlayer(dt); updateCamera(dt); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car); lighting(dt, t);
-    $('speed').textContent = Math.round(P.v * 3.6); $('score').textContent = fmt(run.score); $('dist').textContent = ((P.s - run.s0) / 1000).toFixed(1);
-    $('gear').textContent = P.vx < -0.3 ? 'R' : P.gear;
-    $('mult').textContent = '×' + run.mult; $('mult').classList.toggle('hot', run.mult >= 5);
-    $('chain').classList.toggle('on', run.combo > 0); $('chain-pts').textContent = fmt(run.chainPts); $('chain-t').style.width = Math.max(0, run.comboT / 3.5 * 100) + '%';
-    drawTacho(); drawMap();
+    // интерфейс: в DOM пишем только изменившееся (каждая запись — пересчёт стилей, на iPad это заметно)
+    setT('score', fmt(run.score)); setT('dist', ((P.s - run.s0) / 1000).toFixed(1));
+    setT('mult', '×' + run.mult); setC('mult', 'hot', run.mult >= 5);
+    setC('chain', 'on', run.combo > 0); setT('chain-pts', fmt(run.chainPts)); setW('chain-t', Math.round(Math.max(0, run.comboT / 3.5 * 100)) + '%');
+    drawTacho(); if ((mapF = (mapF + 1) % 2) === 0) drawMap();   // мини-карта — через кадр
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
     audio.update(P, !P.crashed);
   } else if (wreck > 0 && !playing) {
