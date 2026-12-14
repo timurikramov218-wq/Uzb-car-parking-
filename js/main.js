@@ -334,7 +334,7 @@ let timeScale = 1, slowT = 0, lastSlow = -99, wreck = 0;
 function slowmo(d) { slowT = Math.max(slowT, d); lastSlow = t; }
 function cineBars() { return wreck > 0 ? 1 : (!playing && $('over').hidden) ? 0 : CAMS[save.cam]?.cine ? 0.85 : slowT > 0 ? 0.55 : 0; }
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
-const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9 };
+const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9, zoom: Math.min(2.2, Math.max(0.55, +save.zoom || 1)) };   // zoom: щипок двумя пальцами / колесо мыши
 function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; orbit.yaw = orbit.pitch = 0; if (playing) toast('Камера: ' + CAMS[save.cam].name + (CAMS[save.cam].free ? ' — крути пальцем' : '')); }
 // фары: Авто (ночью и в тоннеле), Ближний, Дальний, Выкл
 const LIGHTS = ['Авто', 'Ближний', 'Дальний', 'Выкл'];
@@ -345,13 +345,24 @@ $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
 $('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stopPropagation(); toggleBounce(); };
 {
   const cv = $('game');
-  cv.addEventListener('pointerdown', e => { orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+  // щипок: два пальца на экране (не на кнопках) приближают/отдаляют камеру прямо во время езды
+  const pts = new Map(); let pinch = null;
+  const spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
+  const setZoom = z => { orbit.zoom = Math.min(2.2, Math.max(0.55, z)); save.zoom = +orbit.zoom.toFixed(3); };
+  cv.addEventListener('pointerdown', e => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { cv.setPointerCapture(e.pointerId); } catch {}
+    if (pts.size === 2) { orbit.drag = null; pinch = { d: spread(), z: orbit.zoom }; }
+    else if (pts.size === 1) orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  });
   cv.addEventListener('pointermove', e => {
+    const q = pts.get(e.pointerId); if (q) { q.x = e.clientX; q.y = e.clientY; }
+    if (pinch && pts.size >= 2) { setZoom(pinch.z * pinch.d / spread()); orbit.idle = 0; return; }
     const d = orbit.drag; if (!d || d.id !== e.pointerId) return;
     orbit.yaw -= (e.clientX - d.x) * 0.008; orbit.pitch = Math.max(-0.35, Math.min(1.1, orbit.pitch + (e.clientY - d.y) * 0.006));
     d.x = e.clientX; d.y = e.clientY; orbit.idle = 0;
   });
-  const up = e => { if (orbit.drag && orbit.drag.id === e.pointerId) orbit.drag = null; };
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2 && pinch) { pinch = null; persist(); } if (orbit.drag && orbit.drag.id === e.pointerId) orbit.drag = null; };
+  cv.addEventListener('wheel', e => { if (!playing) return; e.preventDefault(); setZoom(orbit.zoom * Math.exp(e.deltaY * 0.0012)); persist(); }, { passive: false });
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   // в меню: крутить машину пальцем/мышью (как в автосалоне)
   const mn = $('menu');
@@ -396,10 +407,10 @@ function updateCamera(dt) {
     let dh = Math.atan2(Math.sin(target - camH), Math.cos(target - camH));
     camH = snapCam ? target : camH + dh * (1 - Math.exp(-dt * 6));
     const h = camH + orbit.yaw + Math.PI, pitch = orbit.pitch;
-    const dist = C.dist + sp * 1.4 + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
+    const dist = C.dist * orbit.zoom + sp * 1.4 + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
     const la = C.free ? 0 : (C.ahead || 8) * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
     V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
-    const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
+    const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt * (0.55 + 0.45 * orbit.zoom) + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
     const k = snapCam ? 1 : 1 - Math.exp(-dt * 9);
     camPos.lerp(want, k); camLook.lerp(V2, snapCam ? 1 : 1 - Math.exp(-dt * 12)); snapCam = false;
     camera.position.copy(camPos);
@@ -409,7 +420,7 @@ function updateCamera(dt) {
   shake = Math.max(0, shake - dt * 1.8);
   const sh = shake * 0.22 + (sp > 0.75 ? (sp - 0.75) * 0.05 : 0) + Math.min(0.04, P.slideR * 0.2);
   camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh;
-  const fov = C.fov + sp * 14 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 6 : 0);
+  const fov = (C.inside ? Math.min(85, Math.max(38, C.fov * orbit.zoom ** 0.6)) : C.fov) + sp * 14 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 6 : 0);
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
 }
 
