@@ -8,7 +8,7 @@ import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
-import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildS63, buildBrabus, buildBentayga, buildBatur, loadModels, MODELS, NPC_HEAD } from './cars.js';
+import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -365,7 +365,6 @@ const CAMS = [
   { name: 'Сзади близко', dist: 5.7, hgt: 2.05, look: 1.3, ahead: 15, fov: 62 },
   { name: 'Сзади далеко', dist: 8.4, hgt: 2.85, look: 1.4, ahead: 18, fov: 60 },
   { name: 'Сверху', dist: 8.8, hgt: 4.9, look: 0.2, ahead: 26, fov: 58 },
-  { name: 'Салон', inside: true, cockpit: true, fov: 68, tilt: 0.07 },
   { name: 'Капот', inside: true, z: 0.35, y: 1.22, fov: 70 },
   { name: 'Бампер', inside: true, z: 2.45, y: 0.55, fov: 72 },
 ];
@@ -435,12 +434,7 @@ function updateCamera(dt) {
   if (C.inside) {
     // вид из машины: камера жёстко на кузове, обзор — поворот головы
     const fx = Math.sin(carH), fz = Math.cos(carH);
-    let cz = C.z, cy = C.y, sd = C.side || 0;   // sd: смещение влево (место водителя)
-    if (C.cockpit) {   // глаза водителя: по габаритам машины (у G-класса выше, у купе ниже)
-      const u = car.userData; if (u.hgt == null) { const b = new THREE.Box3().setFromObject(u.body); u.hgt = b.max.y - b.min.y; }
-      const o = CARS[save.car]?.cockpit || [0, 0];   // поправка под конкретный салон: [вперёд, вверх]
-      cz = -u.len * 0.055 + o[0]; cy = u.hgt * 0.75 + o[1]; sd = u.wid * 0.2;
-    }
+    const cz = C.z, cy = C.y, sd = C.side || 0;   // sd: смещение влево
     camPos.set(x + fx * cz + Math.cos(carH) * sd, y + cy + f.grade * cz, z + fz * cz - Math.sin(carH) * sd);
     const lh = carH + orbit.yaw, lp = orbit.pitch * 0.6 - 0.04 + (C.tilt || 0);
     camLook.set(camPos.x + Math.sin(lh) * 10, camPos.y + Math.sin(-lp) * 10 + f.grade * 10, camPos.z + Math.cos(lh) * 10);
@@ -754,10 +748,11 @@ const CARS = {
   bmw: { name: 'BMW M3 Competition', sub: 'G80 · рядная 6 Twin-Turbo · 510 л.с.', url: 'models/bmw.glb', build: () => buildBMW('bmw') },
   maybach: { name: 'Mercedes-Maybach GLS 600', sub: 'V8 Biturbo · 558 л.с. · E-Active Body Control', url: 'models/maybach.glb', build: () => buildMaybach('maybach'), bounce: true },
   g63: { name: 'Mercedes-AMG G 63', sub: '4.0 V8 Biturbo · 585 л.с. · 2025', url: 'models/g63.glb', build: () => buildG63('g63') },
-  s63: { name: 'Mercedes-AMG S 63', sub: '4.0 V8 Biturbo · 612 л.с.', url: 'models/s63.glb', build: () => buildS63('s63'), cockpit: [0.32, 0.02] },
+  smaybach: { name: 'Mercedes-Maybach S 680', sub: 'S-Class · V12 Biturbo · 612 л.с.', url: 'models/smaybach.glb', build: () => buildSMaybach('smaybach') },
+  e63: { name: 'Brabus 800 (E 63 S)', sub: 'E 63 S AMG · V8 Biturbo · 800 л.с.', url: 'models/e63.glb', build: () => buildE63('e63') },
   brabus: { name: 'Brabus 800 Coupé', sub: 'S 63 Coupé · V8 Biturbo · 800 л.с.', url: 'models/brabus.glb', build: () => buildBrabus('brabus') },
   bentayga: { name: 'Bentley Bentayga V8', sub: '4.0 V8 Twin-Turbo · 550 л.с.', url: 'models/bentayga.glb', build: () => buildBentayga('bentayga') },
-  batur: { name: 'Bentley Mulliner Batur', sub: 'W12 Twin-Turbo · 740 л.с. · всего 18 штук', url: 'models/batur.glb', build: () => buildBatur('batur'), cockpit: [0, 0.07] },
+  batur: { name: 'Bentley Mulliner Batur', sub: 'W12 Twin-Turbo · 740 л.с. · всего 18 штук', url: 'models/batur.glb', build: () => buildBatur('batur') },
 };
 const DEF_CAR = 'porsche';   // машина по умолчанию (самая лёгкая модель)
 const PAINTS = ['orig', '#f2f2ee', '#0b0c0f', '#7c8590', '#b5101b', '#ff6a12', '#e8c21a', '#1f6b3a', '#1d4fbf', '#5b2a86'];

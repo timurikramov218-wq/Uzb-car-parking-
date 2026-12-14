@@ -513,19 +513,29 @@ export const buildG63 = (id = 'g63') => buildDdiaz(id, 4.87, 0xe9eaec, { paint: 
 export const buildBentayga = (id = 'bentayga') => buildDdiaz(id, 5.14, 0xe9eaec, { paint: /Paint_Geo/, red: /red_glass/i, glass: /Window/, light: /Light_Geo/, base: /Base_Geo/ });
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 
-// Mercedes-AMG S 63 (материалы без текстур)
-export function buildS63(id = 's63', len = 5.25) {
+// Mercedes-AMG E 63 Brabus 800 (материалы без осмысленных имён — по свойствам из исходника)
+export function buildE63(id = 'e63', len = 5.0) {
   return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
     if (n === 'body') { o.material = K.paint; return; }
-    if (n === 'tailights') { o.material = K.brake; K.tails.push(o); return; }
-    if (n === 'frontlights') { o.material = K.headM; K.heads.push(o); return; }
+    if (n === 'plasticRoughrearviewmirror_a_10') { o.material = K.brake; K.tails.push(o); return; }
+    if (/^lbk_CH3Lite|^gls_CH1_Custom/.test(n)) { o.material = K.headM; K.heads.push(o); return; }
     const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
-    if (n === 'windows' || n === 'headlight') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.transparent = true; m.opacity = n === 'headlight' ? 0.25 : 0.45; m.depthWrite = false; m.envMapIntensity = 1.6; }
-    else if (n === 'tailight') { m.color.setRGB(0.35, 0.02, 0.02); m.roughness = 0.05; m.depthWrite = false; }
-    else if (n === 'chrometrim' || n === 'rims') { m.metalness = 1; m.roughness = 0.12; m.color.setRGB(0.85, 0.85, 0.87); m.envMapIntensity = 1.5; }
-    else if (n === 'tires') { m.color.setRGB(0.03, 0.03, 0.03); m.roughness = 0.88; m.metalness = 0; m.envMapIntensity = 0.5; }
-    else if (n === 'blacktrim') { m.color.setRGB(0.02, 0.02, 0.022); m.roughness = 0.35; }
-    else if (n === 'brakedisc') { m.metalness = 0.85; m.roughness = 0.38; }
+    if (m.transparent && m.color.r < 0.05) { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = Math.max(0.35, m.opacity); m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'Carbonblack_coat') { m.roughness = 0.25; }
+    else if (m.roughness > 0.9) m.roughness = 0.6;
+  });
+}
+
+// Mercedes-Maybach S-Class (2021)
+export function buildSMaybach(id = 'smaybach', len = 5.47) {
+  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+    if (n === 'Mphong4SG1' || n === 'Mphong6SG1') { o.material = K.paint; return; }
+    if (n === 'Mphong3SG1') { o.material = K.brake; K.tails.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
+    if (n === 'Mphong13SG1') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.45; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'Mphong11SG1') { m.roughness = 0.1; m.metalness = 0.5; K.lights.push(o); }
+    else if (n === 'Mphong7SG1' || n === 'Mphong22SG1') { m.metalness = 1; m.roughness = 0.12; m.envMapIntensity = 1.5; }
+    else if (n === 'Material_2125663091' || n === 'Material_2125663093') { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
   });
 }
 

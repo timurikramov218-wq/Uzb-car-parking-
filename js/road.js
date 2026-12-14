@@ -66,7 +66,10 @@ export class Road {
       if (s >= S.next) {
         S.kt = rnd() < 0.25 ? 0 : (rnd() * 2 - 1) * B.curve;
         S.next = s + rr(160, 480);
-        if (B.pass) { S.kt = (S.kt >= 0 ? 1 : -1) * B.curve * rr(0.6, 1); S.side = -Math.sign(S.kt) || 1; S.next = s + rr(140, 260); }   // серпантин: поворот за поворотом
+        if (B.pass) {   // серпантин: повороты строго по очереди влево/вправо и не круче ~80°, иначе дорога закручивается в петлю и склон соседнего витка встаёт на трассу
+          S.pSign = -(S.pSign || 1); S.kt = S.pSign * B.curve * rr(0.6, 1); S.side = -S.pSign;
+          S.next = s + Math.max(60, rr(0.75, 1.4) / Math.abs(S.kt));
+        }
         if (B.wind) { S.kt = (rnd() < 0.5 ? -1 : 1) * B.curve * rr(0.45, 1); S.next = s + rr(130, 280); }   // город: плавные изгибы без длинных прямых
         if (S.ev) S.kt *= S.ev.kind === 'br' ? 0 : 0.4;
         if (B.tunnels && t === 0 && rnd() < 0.45) { S.tunnelEnd = s + rr(280, 620); S.kt *= 0.3; }
