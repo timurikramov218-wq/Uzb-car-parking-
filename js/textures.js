@@ -216,14 +216,17 @@ export function makeTextures(maxAniso = 16) {
 // Фототекстуры земли (Poly Haven, CC0): цвет + карта нормалей, вшиты в сборку (window.__TEX) или грузятся из textures/
 export const PHOTO = {};
 export const PHOTO_NAMES = ['grass', 'grassrock', 'leaves', 'rocks', 'rockface', 'cliff', 'dryground', 'sand', 'redsoil', 'snow', 'beach', 'concrete'];
+// фотофасады ambientCG (CC0): размер плитки текстуры в метрах (квадратная), есть ли карта металличности (стёкла)
+export const FACADES = [{ t: 28, m: false }, { t: 21, m: true }, { t: 21, m: true }, { t: 21, m: true }, { t: 43, m: true }, { t: 43, m: true }, { t: 43, m: true }, { t: 28, m: true }, { t: 43, m: true }];
 export async function loadPhoto(aniso = 8) {
   const L = new THREE.TextureLoader();
-  await Promise.all(PHOTO_NAMES.flatMap(n => ['d', 'n'].map(async k => {
+  const jobs = [...PHOTO_NAMES.map(n => [n, ['d', 'n']]), ...FACADES.map((f, i) => ['fac' + i, f.m ? ['d', 'n', 'e', 'm'] : ['d', 'n', 'e']])];
+  await Promise.all(jobs.flatMap(([n, kinds]) => kinds.map(async k => {
     const id = n + '_' + k, b64 = window.__TEX?.[id];
     try {
       const t = await L.loadAsync(b64 ? 'data:image/webp;base64,' + b64 : 'textures/' + id + '.webp');
       t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, aniso);
-      t.colorSpace = k === 'd' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.colorSpace = k === 'd' || k === 'e' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       PHOTO[id] = t;
     } catch (e) { console.warn('tex', id, e); }
   })));

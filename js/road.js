@@ -2,10 +2,29 @@ import * as THREE from 'three';
 import { fogHook } from './sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BIOMES, biomeAt } from './biomes.js';
-import { TEX, ROAD, PHOTO } from './textures.js';
+import { TEX, ROAD, PHOTO, FACADES } from './textures.js';
 import { MODELS } from './cars.js';
 
 export const WIND = { value: 0 };
+// уличные фонари: свет считается в шейдере от каждого фонаря (столбы через sp метров с двух сторон, головы на высоте 10.8 м),
+// соседние фонари перекрываются — освещена вся дорога, без отдельных кругов
+export const LAMP = { value: 0 };
+const LAMP_GLSL = `uniform float uLamp;
+  float streetLight(float s, float u, float sp) {
+    if (sp < 1.0 || uLamp < 0.001) return 0.0;
+    float k0 = floor(s / sp), E = 0.0;
+    for (int i = -2; i <= 2; i++) {
+      float dx = s - (k0 + float(i)) * sp;
+      for (int j = 0; j < 2; j++) {
+        float du = u - (j == 0 ? ${(-9 + 2.3).toFixed(2)} : ${(12.5 - 2.3).toFixed(2)});
+        float d2 = dx * dx + du * du + 116.6;
+        E += 1259.7 / (d2 * sqrt(d2));
+      }
+    }
+    return E * uLamp;
+  }
+`;
+
 const LAT = 48;          // дальше этого от дороги деревья всегда плоские (импосторы)
 
 // Бесконечная трасса: центральная линия строится шагами по 2 м (плавная кривизна и уклон),
@@ -83,15 +102,21 @@ export class Road {
     M.road.userData.wet = { value: 0 };
     M.road.onBeforeCompile = sh => {
       fogHook(sh);
-      sh.uniforms.macroMap = { value: TEX.macro }; sh.uniforms.uWet = M.road.userData.wet;
-      sh.fragmentShader = 'uniform sampler2D macroMap; uniform float uWet; float puddle = 0.0;\n' + sh.fragmentShader
+      sh.uniforms.macroMap = { value: TEX.macro }; sh.uniforms.uWet = M.road.userData.wet; sh.uniforms.uLamp = LAMP;
+      sh.vertexShader = 'attribute float lampSp; varying vec3 vLampSU;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+ vLampSU = vec3(uv.y * 24.0, mix(${ROAD.left.toFixed(1)}, ${ROAD.right.toFixed(1)}, uv.x), lampSp);`);
+      sh.fragmentShader = 'uniform sampler2D macroMap; uniform float uWet; float puddle = 0.0; varying vec3 vLampSU;\n' + LAMP_GLSL + sh.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
           float mac = texture2D(macroMap, vMapUv * vec2(0.8, 0.09) + vec2(0.17, 0.0)).r, mac2 = texture2D(macroMap, vMapUv * vec2(0.27, 0.023) + vec2(0.5, 0.3)).r;
           diffuseColor.rgb *= mix(0.8, 1.16, mac * 0.55 + mac2 * 0.45);
           puddle = smoothstep(0.56, 0.66, mac * 0.45 + mac2 * 0.55) * uWet;
           diffuseColor.rgb *= 1.0 - puddle * 0.3 - uWet * 0.06;`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor *= mix(1.0, 0.42, uWet); roughnessFactor = mix(roughnessFactor, 0.04, puddle);`);
+          roughnessFactor *= mix(1.0, 0.42, uWet); roughnessFactor = mix(roughnessFactor, 0.04, puddle);`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          { float E = streetLight(vLampSU.x, vLampSU.y, vLampSU.z); vec3 lc = vec3(1.0, 0.78, 0.5) * E;
+            reflectedLight.directDiffuse += diffuseColor.rgb * lc * 1.6;
+            reflectedLight.directSpecular += lc * pow(1.0 - roughnessFactor, 2.0) * 0.9; }`);
     };
     M.catEye = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6e0, emissiveIntensity: 0.2, roughness: 0.2 });
     M.catEyeY = new THREE.MeshStandardMaterial({ color: 0xffc23a, emissive: 0xffa800, emissiveIntensity: 0.2, roughness: 0.2 });
@@ -221,8 +246,9 @@ export class Road {
       uS: { value: new THREE.Vector4(...GL.map(n => 1 / SC[n])) } };
     m.onBeforeCompile = sh => {
       fogHook(sh); Object.assign(sh.uniforms, U);
+      sh.uniforms.uLamp = LAMP;
       sh.vertexShader = 'varying vec3 vWP; varying vec3 vON;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vON = normal;');
-      sh.fragmentShader = `uniform sampler2D tB, tC, tR, nB, nC, nR, macro; uniform vec4 uS; varying vec3 vWP; varying vec3 vON;
+      sh.fragmentShader = LAMP_GLSL + `uniform sampler2D tB, tC, tR, nB, nC, nR, macro; uniform vec4 uS; varying vec3 vWP; varying vec3 vON;
         float wR, wC, wB; vec2 G;
         vec3 tri(sampler2D t, float s) { vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= (w.x + w.y + w.z); return texture2D(t, vWP.zy * s).rgb * w.x + texture2D(t, vWP.xz * s).rgb * w.y + texture2D(t, vWP.xy * s).rgb * w.z; }
         vec3 anti(sampler2D t, float s) { float k = smoothstep(0.35, 0.65, texture2D(macro, G * 0.004).r); return mix(texture2D(t, G * s).rgb, texture2D(t, G * s * 0.37 + 0.31).rgb, k); }
@@ -233,10 +259,12 @@ export class Road {
           float mac = texture2D(macro, G * 0.011).r; gc *= mix(0.82, 1.12, mac);
           diffuseColor.rgb *= gc;`)
         .replace('#include <color_fragment>', '')
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * 1.6 * streetLight(G.y, G.x, ${(BIOMES[key].lamps || 0).toFixed(1)});`)
         .replace('#include <normal_fragment_maps>', `vec3 mapN = mix(mix(mix(texture2D(normalMap, G * uS.x).xyz, texture2D(nB, G * uS.y).xyz, wB), texture2D(nC, G * uS.z).xyz, wC), texture2D(nR, G * uS.w).xyz, wR) * 2.0 - 1.0;
           mapN.xy *= normalScale; normal = normalize(tbn * mapN);`);
     };
-    m.customProgramCacheKey = () => 'ground-photo';
+    m.customProgramCacheKey = () => 'ground-photo-' + (BIOMES[key].lamps || 0);
     return (this.gm[key] = m);
   }
   groundColor(key, h, d, n, c) {
@@ -257,13 +285,13 @@ export class Road {
     const { a: ka, b: kb, t: bt } = biomeAt((s0 + s1) / 2, this.order), key = bt > 0.5 ? kb : ka, B = BIOMES[key];
     // дорога
     {
-      const pos = [], uv = [], idx = []; let n = 0;
+      const pos = [], uv = [], idx = [], lsp = []; let n = 0;
       for (let s = s0; s <= s1 + 0.01; s += STEP) {
-        const f = F(s);
-        for (const [u, tu] of [[ROAD.left, 0], [ROAD.right, 1]]) { pos.push(f.x + f.rx * u, f.y + 0.02, f.z + f.rz * u); uv.push(tu, s / 24); }
+        const f = F(s), sp = B.lamps && !f.tun ? B.lamps : 0;
+        for (const [u, tu] of [[ROAD.left, 0], [ROAD.right, 1]]) { pos.push(f.x + f.rx * u, f.y + 0.02, f.z + f.rz * u); uv.push(tu, s / 24); lsp.push(sp); }
         if (n) { const k = (n - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } n++;
       }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('lampSp', new THREE.Float32BufferAttribute(lsp, 1)); g.setIndex(idx); g.computeVertexNormals();
       add(g, this.M.road, false);
       // катафоты на разметке: каждые 12 м
       const geo = this.catGeo || (this.catGeo = new THREE.BoxGeometry(0.12, 0.025, 0.1)), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
@@ -333,7 +361,7 @@ export class Road {
           const pu = u - rot * -2.9 * (rot > 0 ? -1 : 1), pg = new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2); pg.translate(f.x + f.rx * (u + (rot > 0 ? 3.6 : -3.6)), f.y + 0.06, f.z + f.rz * (u + (rot > 0 ? 3.6 : -3.6))); pools.push(pg);
         }
       }
-      if (poles.length) { add(mergeGeometries(poles), this.M.post); add(mergeGeometries(heads), this.M.lampOn, false); const pm = add(mergeGeometries(pools), this.M.pool, false); pm.renderOrder = 2; }
+      if (poles.length) { add(mergeGeometries(poles), this.M.post); add(mergeGeometries(heads), this.M.lampOn, false);  }
     }
     // декор биома
     this.decorate(group, key, s0, s1, F, add);
@@ -622,12 +650,25 @@ export class Road {
 
   // ночной город: башни с уступами, межэтажными карнизами, витринами и козырьками на первом этаже,
   // техникой на крышах (кондиционеры, баки, антенны с красными огнями) и неоновыми вывесками
+  facadeMats() {
+    if (this.fm) return this.fm;
+    this.fm = FACADES.map((f, i) => {
+      const P = k => PHOTO['fac' + i + '_' + k];
+      if (!P('d')) return null;
+      const m = new THREE.MeshStandardMaterial({ map: P('d'), normalMap: P('n'), emissiveMap: P('e'), emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.55, metalness: f.m ? 1 : 0.2, metalnessMap: P('m') || null, envMapIntensity: 1.1 });
+      m.userData.tile = f.t; return m;
+    }).filter(Boolean);
+    return this.fm;
+  }
   cityBlocks(group, s0, s1, F, add) {
+    const FM = this.facadeMats(), fboxes = FM.map(() => []);
     const boxes = [], roofs = [], signs = [], ledges = [], shops = [], dark = [], reds = [];
     const place = (g, f, u, y = 0) => { g.rotateY(f.h); g.translate(f.x + f.rx * u, f.y + y, f.z + f.rz * u); return g.index ? g.toNonIndexed() : g; };
+    let fi = -1, ox = 0, oy = 0;
     const tower = (lw, hgt, aw, y0) => {      // lw — поперёк дороги, aw — вдоль; окна в масштабе этажей
       const g = new THREE.BoxGeometry(lw, hgt, aw), uvs = g.attributes.uv, nrm = g.attributes.normal;
-      for (let i = 0; i < uvs.count; i++) { const ax = Math.abs(nrm.getX(i)) > 0.5 ? aw : lw; uvs.setXY(i, uvs.getX(i) * ax / 16, uvs.getY(i) * hgt / 40); }
+      const tw = fi >= 0 ? FM[fi].userData.tile : 16, th = fi >= 0 ? FM[fi].userData.tile : 40;
+      for (let i = 0; i < uvs.count; i++) { const ax = Math.abs(nrm.getX(i)) > 0.5 ? aw : lw; uvs.setXY(i, uvs.getX(i) * ax / tw + ox, uvs.getY(i) * hgt / th + oy); }
       g.translate(0, y0 + hgt / 2, 0); return g;
     };
     for (const side of [-1, 1]) {
@@ -637,12 +678,14 @@ export class Road {
         const f = F(s + aw / 2), edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * (off + lw / 2);
         if (!f.tun && !f.br) {
           const tiered = hgt > 60 && rnd() < 0.65, h1 = tiered ? hgt * rr(0.5, 0.72) : hgt;
-          boxes.push(place(tower(lw, h1 + 0.3, aw, -0.3), f, u));
+          fi = FM.length ? Math.floor(rnd() * FM.length) : -1; ox = Math.floor(rnd() * 8) / 8; oy = Math.floor(rnd() * 4) / 4;
+          const B = fi >= 0 ? fboxes[fi] : boxes;
+          B.push(place(tower(lw, h1 + 0.3, aw, -0.3), f, u));
           let top = h1, tw = lw, ta = aw;
           if (tiered) {
             tw = lw * rr(0.55, 0.8); ta = aw * rr(0.55, 0.8);
             ledges.push(place(new THREE.BoxGeometry(lw + 0.6, 0.9, aw + 0.6).translate(0, h1 + 0.45, 0), f, u));
-            boxes.push(place(tower(tw, hgt - h1, ta, h1 + 0.9), f, u)); top = hgt + 0.9;
+            B.push(place(tower(tw, hgt - h1, ta, h1 + 0.9), f, u)); top = hgt + 0.9;
           }
           // межэтажные карнизы
           const every = rr(14, 26);
@@ -667,6 +710,7 @@ export class Road {
       }
     }
     if (boxes.length) add(mergeGeometries(boxes), this.M.facade);
+    fboxes.forEach((b, i) => { if (b.length) add(mergeGeometries(b), FM[i]); });
     if (roofs.length) add(mergeGeometries(roofs), this.M.roof);
     if (ledges.length) add(mergeGeometries(ledges), this.M.ledge);
     if (dark.length) add(mergeGeometries(dark), this.M.hDark);
