@@ -217,7 +217,8 @@ export function makeTextures(maxAniso = 16) {
 export const PHOTO = {};
 export const PHOTO_NAMES = ['grass', 'grassrock', 'leaves', 'rocks', 'rockface', 'cliff', 'dryground', 'sand', 'redsoil', 'snow', 'beach', 'concrete'];
 // фотофасады ambientCG (CC0): размер плитки текстуры в метрах (квадратная), есть ли карта металличности (стёкла)
-export const FACADES = [{ t: 28, m: false }, { t: 21, m: true }, { t: 21, m: true }, { t: 21, m: true }, { t: 43, m: true }, { t: 43, m: true }, { t: 43, m: true }, { t: 28, m: true }, { t: 43, m: true }];
+// r × c — сетка окон (этажи × пролёты) на одну плитку: по ней строятся комнаты за стёклами
+export const FACADES = [{ t: 28, m: false }, { t: 21, m: true, r: 6, c: 6 }, { t: 21, m: true, r: 6, c: 6 }, { t: 21, m: true, r: 6, c: 6 }, { t: 43, m: true, r: 12, c: 8 }, { t: 43, m: true, r: 12, c: 8 }, { t: 43, m: true, r: 12, c: 12 }, { t: 28, m: true, r: 8, c: 8 }, { t: 43, m: true, r: 12, c: 8 }];
 export async function loadPhoto(aniso = 8) {
   const L = new THREE.TextureLoader();
   const jobs = [...PHOTO_NAMES.map(n => [n, ['d', 'n']]), ...FACADES.map((f, i) => ['fac' + i, f.m ? ['d', 'n', 'e', 'm'] : ['d', 'n', 'e']])];

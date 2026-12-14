@@ -9,6 +9,7 @@ export const WIND = { value: 0 };
 // уличные фонари: свет считается в шейдере от каждого фонаря (столбы через sp метров с двух сторон, головы на высоте 10.8 м),
 // соседние фонари перекрываются — освещена вся дорога, без отдельных кругов
 export const LAMP = { value: 0 };
+export const NIGHT = { value: 0 };
 const LAMP_GLSL = `uniform float uLamp;
   float streetLight(float s, float u, float sp) {
     if (sp < 1.0 || uLamp < 0.001) return 0.0;
@@ -656,10 +657,71 @@ export class Road {
       const P = k => PHOTO['fac' + i + '_' + k];
       if (!P('d')) return null;
       const m = new THREE.MeshStandardMaterial({ map: P('d'), normalMap: P('n'), emissiveMap: P('e'), emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.55, metalness: f.m ? 1 : 0.2, metalnessMap: P('m') || null, envMapIntensity: 1.1 });
-      m.userData.tile = f.t; return m;
+      m.userData.tile = f.t;
+      if (f.m) this.interior(m, f);
+      return m;
     }).filter(Boolean);
     return this.fm;
   }
+  // «interior mapping»: за каждым окном — виртуальная комната (стены, пол, потолок, мебель, шторы) с параллаксом.
+  // Луч от камеры продолжается внутрь стены; маска стекла — карта металличности фасада, свет в комнате — по ночной карте окон.
+  interior(m, f) {
+    const U = { uGrid: { value: new THREE.Vector2(f.c, f.r) }, uRoom: { value: new THREE.Vector3(f.t / f.c, f.t / f.r, Math.max(3.5, f.t / f.c)) }, uNight: NIGHT };
+    m.onBeforeCompile = sh => {
+      fogHook(sh); Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'varying vec3 vIWP; varying vec3 vIWN;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vIWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vIWN = normalize(mat3(modelMatrix) * normal);');
+      const IFN = `uniform vec2 uGrid; uniform vec3 uRoom; uniform float uNight; varying vec3 vIWP; varying vec3 vIWN;
+        float ih(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        vec3 roomCol(vec2 cell, vec3 T, vec3 B, out float lit) {
+          float h = ih(cell), h2 = ih(cell + 7.3), h3 = ih(cell + 3.1);
+          vec3 N = normalize(vIWN);
+          vec3 V = normalize(vIWP - cameraPosition);
+          vec3 d = vec3(dot(V, T) / uRoom.x, dot(V, B) / uRoom.y, max(dot(V, -N), 1e-3) / uRoom.z);
+          vec2 fr = fract(vMapUv * uGrid); vec3 p = vec3(fr, 0.0);
+          vec3 tt = (step(0.0, d) - p) / d; float t = min(min(tt.x, tt.y), tt.z); vec3 q = p + d * t;
+          vec3 wall = mix(vec3(0.82, 0.76, 0.66), vec3(0.62, 0.72, 0.78), step(0.6, h)); wall = mix(wall, vec3(0.78, 0.62, 0.55), step(0.85, h2));
+          vec3 c;
+          if (t == tt.z) {                       
+            c = wall;
+            if (q.y < 0.3 && abs(q.x - 0.25 - h3 * 0.5) < 0.22) c = mix(vec3(0.25, 0.2, 0.18), vec3(0.35, 0.38, 0.45), h2) * (0.8 + 0.2 * step(0.22, q.y));
+            if (q.y > 0.45 && q.y < 0.68 && abs(q.x - 0.7 + h * 0.4) < 0.1) c = vec3(0.5, 0.35 + h3 * 0.3, 0.3);
+          } else if (t == tt.y) {
+            if (d.y < 0.0) { c = mix(vec3(0.42, 0.28, 0.17), vec3(0.55, 0.5, 0.45), step(0.7, h3)); c *= 0.85 + 0.15 * step(0.5, fract(q.x * 6.0)); }   
+            else c = vec3(0.9, 0.88, 0.84) * (1.0 + 2.5 * smoothstep(0.18, 0.0, length(q.xz - vec2(0.5)))); 
+          } else { c = wall * 0.85; if (q.y < 0.45 && q.z > 0.45 && h2 > 0.5) c = vec3(0.3, 0.24, 0.2); }   
+          c *= mix(0.55, 1.0, q.y) * (1.0 - q.z * 0.35);
+          
+          float cur = step(0.5, h3) * (1.0 - smoothstep(0.1, 0.16, min(fr.x, 1.0 - fr.x)));
+          c = mix(c, mix(vec3(0.75, 0.68, 0.55), vec3(0.4, 0.45, 0.6), h) * 0.8, cur);
+          lit = step(0.62, h2 * 0.6 + h * 0.4);
+          return c;
+        }
+      `;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <uv_pars_fragment>', '#include <uv_pars_fragment>\n' + IFN)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+          float glass = 0.0;
+          #ifdef USE_METALNESSMAP
+            glass = smoothstep(0.35, 0.7, texture2D(metalnessMap, vMetalnessMapUv).b);
+          #endif`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          vec3 dp1 = dFdx(vIWP), dp2 = dFdy(vIWP); vec2 du1 = dFdx(vMapUv), du2 = dFdy(vMapUv);
+          float det = du1.x * du2.y - du1.y * du2.x; det = abs(det) < 1e-12 ? 1e-12 : det;
+          vec3 iT = normalize((dp1 * du2.y - dp2 * du1.y) / det + 1e-6), iB = normalize((dp2 * du1.x - dp1 * du2.x) / det + 1e-6);
+          if (glass > 0.0) {
+            float lit; vec3 rc = roomCol(floor(vMapUv * uGrid) + floor(vIWP.xz * 0.05) * 17.0, iT, iB, lit);
+            float on = lit;
+            float hc = ih(floor(vMapUv * uGrid) + 9.7);
+            vec3 lamp = mix(vec3(0.85, 0.62, 0.38), vec3(0.75, 0.78, 0.8), step(0.7, hc));
+            vec3 tv = vec3(0.12, 0.18, 0.35) * (0.7 + 0.3 * sin(vIWP.y + hc * 40.0)) * step(0.92, ih(floor(vMapUv * uGrid) + 2.2));
+            vec3 light = mix(vec3(0.28, 0.3, 0.32), mix(vec3(0.012) + tv, lamp, on), uNight);
+            vec3 fresnelV = normalize(vIWP - cameraPosition); float fr = pow(1.0 - abs(dot(fresnelV, normalize(vIWN))), 4.0);
+            totalEmissiveRadiance = mix(totalEmissiveRadiance, rc * light * (1.0 - fr * 0.8), glass);
+            diffuseColor.rgb *= mix(1.0, 0.25 + fr * 0.75, glass);
+          }`);
+    };
+    m.customProgramCacheKey = () => 'facade-interior';
+  }
+
   cityBlocks(group, s0, s1, F, add) {
     const FM = this.facadeMats(), fboxes = FM.map(() => []);
     const boxes = [], roofs = [], signs = [], ledges = [], shops = [], dark = [], reds = [];
