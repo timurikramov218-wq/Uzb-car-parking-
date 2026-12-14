@@ -5,7 +5,7 @@
 // s — вдоль дороги, u — поперёк (вправо +), psi — угол машины к дороге (влево +).
 
 export const SPEC = {
-  m: 1680, Iz: 2300, a: 1.25, b: 1.38, h: 0.47, R: 0.345,     // масса, момент инерции, от ЦМ до осей, высота ЦМ, радиус колеса
+  m: 1680, Iz: 2050, a: 1.25, b: 1.38, h: 0.47, R: 0.345,     // масса, момент инерции, от ЦМ до осей, высота ЦМ, радиус колеса
   CdA: 0.47, Crr: 0.013,                                    // аэродинамика (0.5·ρ·Cd·A) и качение
   gears: [3.36, 2.09, 1.47, 1.1, 0.87, 0.71, 0.57], fd: 3.67, eff: 0.9,
   idle: 950, red: 7200, up: 6700, down: 2700,
@@ -34,10 +34,10 @@ export function step(P, inp, env, dt) {
   P.brk += ((inp.down ? 1 : 0) - P.brk) * Math.min(1, dt * 12);
   const v0 = Math.hypot(P.vx, P.vy);
   // угол руля: на скорости меньше (как у настоящей рулевой с переменным передаточным)
-  const lock = 0.14 + 0.5 / (1 + v0 * v0 / 220);   // острее руль на скорости
+  const lock = 0.17 + 0.55 / (1 + v0 * v0 / 260);   // острее руль на скорости
   const beta = v0 > 3 ? Math.atan2(P.vy, Math.abs(P.vx)) : 0;
   const want = ((inp.left ? 1 : 0) - (inp.right ? 1 : 0)) * lock + beta * 0.55;    // + контрруление по углу заноса
-  const rate = 3.0 + 3.0 / (1 + v0 * 0.05);         // руль поворачивается быстрее
+  const rate = 4.2 + 3.5 / (1 + v0 * 0.05);         // руль поворачивается быстрее
   P.steer += Math.max(-dt * rate, Math.min(dt * rate, want - P.steer));
   P.slideF = P.slideR = P.spin = P.lock = 0;
   for (let i = 0; i < n; i++) sub(P, inp, env, h);
@@ -75,8 +75,10 @@ function sub(P, inp, env, h) {
   if (Fdrive > capR) { P.spin += Math.min(1, (Fdrive - capR) / capR); Fdrive = capR; }
   // тормоза с ABS: 62% вперёд
   const braking = !reverse && P.brk > 0.02 && Math.abs(vx) > 0.3;
-  let Fbf = braking ? Math.min(P.brk * 1.08 * m * G * 0.62, mu * Fzf * 0.97) : 0;
-  let Fbr = braking ? Math.min(P.brk * 1.08 * m * G * 0.38, mu * Fzr * 0.97) : 0;
+  // «ABS в повороте»: чем больше боковая нагрузка, тем меньше тормозной силы — шина не срывается в скольжение
+  const latUse = Math.min(0.85, Math.abs(P.ay) / (mu * G)), keep = Math.sqrt(1 - latUse * latUse);
+  let Fbf = braking ? Math.min(P.brk * 1.08 * m * G * 0.66, mu * Fzf * 0.95 * keep) : 0;
+  let Fbr = braking ? Math.min(P.brk * 1.08 * m * G * 0.34, mu * Fzr * 0.8 * keep) : 0;
   // ручник: блокирует задние колёса
   if (inp.hand && Math.abs(vx) > 1) { Fbr = mu * Fzr * 0.85; Fdrive *= 0.2; P.lock += 1; }
   // торможение двигателем
@@ -88,7 +90,7 @@ function sub(P, inp, env, h) {
   const capF = Math.sqrt(Math.max(0, (mu * Fzf) ** 2 - Fxf ** 2)), capRl = Math.sqrt(Math.max(0, (mu * Fzr * (inp.hand ? 0.55 : 1)) ** 2 - Fxr ** 2));
   const low = Math.min(1, v / 3);
   // задние шины шире и цепче, передние мягче по уводу — лёгкая недостаточная поворачиваемость, как у настоящей машины
-  const Fyf = -capF * pac(af, 11.5) * low, Fyr = -capRl * 1.12 * pac(ar, 15) * low;
+  const Fyf = -capF * 1.05 * pac(af, 12.5) * low, Fyr = -capRl * 1.12 * pac(ar, 15) * low;
   P.slideF += Math.max(0, Math.abs(af) - 0.11); P.slideR += Math.max(0, Math.abs(ar) - 0.1);
   // сопротивление и уклон (сила тяжести вдоль дороги в осях машины)
   const drag = S.CdA * v, roll = S.Crr * m * G;
@@ -99,11 +101,12 @@ function sub(P, inp, env, h) {
   let MZ = S.a * (Fyf * cd + Fxf * sd) - S.b * Fyr;
   // стабилизация (как ESP): мягко гасит лишнее вращение; с ручником отключается — можно заносить
   P.esp = Math.max(0, (P.esp ?? 1) + (inp.hand ? -h * 6 : h * 0.8)); const esp = Math.min(1, P.esp);
+  const eb = braking && !inp.hand ? 1.8 : 1;          // при торможении стабилизация сильнее — машину не разворачивает
   if (v > 4 && esp > 0) {
     const rMax = mu * G / v * 1.08, ex = Math.abs(r) - rMax;
-    if (ex > 0) MZ -= Math.sign(r) * ex * S.Iz * 9 * esp;
+    if (ex > 0) MZ -= Math.sign(r) * ex * S.Iz * 9 * esp * eb;
     const bt = Math.atan2(vy, Math.max(1, Math.abs(vx)));
-    if (Math.abs(bt) > 0.12) MZ += (bt - Math.sign(bt) * 0.12) * S.Iz * 2.5 * esp;     // угол заноса больше 7° — подруливаем назад
+    if (Math.abs(bt) > 0.12 / eb) MZ += (bt - Math.sign(bt) * 0.12 / eb) * S.Iz * 2.5 * esp * eb;     // угол заноса больше 7° — подруливаем назад
   }
   const dvx = FX / m + vy * r, dvy = FY / m - vx * r;
   P.vx += dvx * h; P.vy += dvy * h; P.r += MZ / S.Iz * h;

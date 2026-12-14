@@ -979,7 +979,10 @@ export class Road {
     const RK = this.rockKit();
     const rock = (name, p, ry, hgt, sink = 0.2, snow = false, d = 0) => {
       const r = RK?.[name]; if (!r) return false;
-      const sc = hgt / r.size.y, y = p.y - hgt * sink;
+      let sc = hgt / r.size.y;
+      // скала не должна залезать на дорогу: половина её ширины меньше расстояния до края полотна
+      if (d > 0) { const half = Math.max(r.size.x, r.size.z) * 0.5 * sc, room = d - 1.2; if (half > room) { if (room < 0.6) return false; sc *= room / half; hgt *= room / half; } }
+      const y = p.y - hgt * sink;
       const hi = snow ? r.snowHi : r.hi, lo = snow ? r.snowLo : r.lo;
       if (d > LAT) { tag = 'imp'; for (const [g, m] of lo) put(g, m, p.x, y, p.z, ry, sc); tag = ''; return true; }
       tag = 'near'; for (const [g, m] of hi) put(g, m, p.x, y, p.z, ry, sc);

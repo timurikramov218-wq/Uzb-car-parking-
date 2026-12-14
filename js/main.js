@@ -92,11 +92,16 @@ composer.addPass(grade);
 // тон каждого биома: [насыщенность, контраст, оттенок]
 const GRADE = { city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]] };
 function applyGfx() {
-  const ultra = save.gfx === 'ultra';
-  renderer.setPixelRatio(Math.min(devicePixelRatio, ultra ? 2 : 1.5));
+  // 4K: рендер ~3840×2160 пикселей (8.3 Мп) независимо от экрана — сверхчёткая картинка, но тяжело для GPU
+  const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
+  // (раньше коэффициент не доходил до постобработки — картинка всегда считалась в 1×; теперь «Максимум» — Retina, 4K — суперсэмплинг)
+  const pr = uhd ? Math.min(3, Math.max(devicePixelRatio, Math.sqrt(3840 * 2160 / (innerWidth * innerHeight)))) : ultra ? Math.min(devicePixelRatio, 2) : 1;
+  renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
+  // MSAA в 4K не нужен (пикселей и так в 3–9 раз больше) и съел бы сотни МБ видеопамяти
+  const smp = uhd ? 0 : 4; for (const r of [composer.renderTarget1, composer.renderTarget2]) if (r.samples !== smp) { r.samples = smp; r.dispose(); }
   sun.shadow.mapSize.set(ultra ? 4096 : 2048, ultra ? 4096 : 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  $('gfx-t').textContent = ultra ? 'Максимум' : 'Высокая';
-  if (road) road.lodNear = ultra ? 230 : 150;
+  $('gfx-t').textContent = uhd ? '4K' : ultra ? 'Максимум' : 'Высокая';
+  if (road) road.lodNear = uhd ? 300 : ultra ? 230 : 150;
   resize();
 }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
@@ -251,7 +256,7 @@ function toMenu() { playing = false; paused = false; $('pause').hidden = true; $
 function showBest() { $('best').innerHTML = save.best ? `Рекорд · ${save.bestKm.toFixed(1)} км<b>${fmt(save.best)}</b>` : ''; }
 $('btn-run').onclick = startRun; $('btn-again').onclick = startRun; $('btn-restart').onclick = startRun;
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
-$('btn-gfx').onclick = () => { save.gfx = save.gfx === 'ultra' ? 'high' : 'ultra'; persist(); applyGfx(); };
+$('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
 
 // ---------- физика игрока: см. physics.js ----------
 let curL = null;
@@ -308,6 +313,8 @@ const CAMS = [
   { name: 'Капот', inside: true, z: 0.35, y: 1.22, fov: 70 },
   { name: 'Бампер', inside: true, z: 2.45, y: 0.55, fov: 72 },
   { name: 'Дрон', dist: 13, hgt: 6.5, look: 0.4, fov: 55 },
+  { name: 'Над спойлером', inside: true, z: -2.9, y: 1.75, tilt: 0.12, fov: 66 },
+  { name: '360°', free: true, dist: 6.4, hgt: 1.7, look: 0.8, fov: 62 },
   { name: 'Кино', cine: true },
 ];
 let cine = null; const wreckCam = { a: 0 };
@@ -317,7 +324,7 @@ function slowmo(d) { slowT = Math.max(slowT, d); lastSlow = t; }
 function cineBars() { return wreck > 0 ? 1 : (!playing && $('over').hidden) ? 0.7 : CAMS[save.cam]?.cine ? 0.85 : slowT > 0 ? 0.55 : 0; }
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
 const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9 };
-function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; if (playing) toast('Камера: ' + CAMS[save.cam].name); }
+function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; orbit.yaw = orbit.pitch = 0; if (playing) toast('Камера: ' + CAMS[save.cam].name + (CAMS[save.cam].free ? ' — крути пальцем' : '')); }
 // фары: Авто (ночью и в тоннеле), Ближний, Дальний, Выкл
 const LIGHTS = ['Авто', 'Ближний', 'Дальний', 'Выкл'];
 function nextLights() { save.lights = (save.lights + 1) % LIGHTS.length; persist(); $('lights-t').textContent = LIGHTS[save.lights]; if (playing) toast('Фары: ' + LIGHTS[save.lights]); }
@@ -345,7 +352,7 @@ function updateCamera(dt) {
   const C = CAMS[save.cam], f = road.frame(P.s, fr), carH = f.h + P.psi;
   const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = f.y, sp = Math.min(1.2, P.v / 80);
   // обзор: пока палец на экране — держим, потом плавно возвращаем назад
-  if (!orbit.drag) { orbit.idle += dt; if (orbit.idle > 1.2) { const k = 1 - Math.exp(-dt * 2.5); orbit.yaw -= orbit.yaw * k; orbit.pitch -= orbit.pitch * k; } }
+  if (!orbit.drag && !C.free) { orbit.idle += dt; if (orbit.idle > 1.2) { const k = 1 - Math.exp(-dt * 2.5); orbit.yaw -= orbit.yaw * k; orbit.pitch -= orbit.pitch * k; } }
   orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
   if (C.cine) {
     // «кино»: камера стоит у обочины впереди и провожает машину телеобъективом, потом переставляется
@@ -363,7 +370,7 @@ function updateCamera(dt) {
     // вид из машины: камера жёстко на кузове, обзор — поворот головы
     const fx = Math.sin(carH), fz = Math.cos(carH);
     camPos.set(x + fx * C.z, y + C.y + f.grade * C.z, z + fz * C.z);
-    const lh = carH + orbit.yaw, lp = orbit.pitch * 0.6 - 0.04;
+    const lh = carH + orbit.yaw, lp = orbit.pitch * 0.6 - 0.04 + (C.tilt || 0);
     camLook.set(camPos.x + Math.sin(lh) * 10, camPos.y + Math.sin(-lp) * 10 + f.grade * 10, camPos.z + Math.cos(lh) * 10);
     camera.position.copy(camPos); camera.lookAt(camLook);
     camera.rotation.z += -P.ay * 0.0025;
@@ -376,7 +383,7 @@ function updateCamera(dt) {
     camH = snapCam ? target : camH + dh * (1 - Math.exp(-dt * 6));
     const h = camH + orbit.yaw + Math.PI, pitch = orbit.pitch;
     const dist = C.dist + sp * 1.4 + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
-    const la = 8 * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
+    const la = C.free ? 0 : 8 * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
     V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
     const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
     const k = snapCam ? 1 : 1 - Math.exp(-dt * 9);

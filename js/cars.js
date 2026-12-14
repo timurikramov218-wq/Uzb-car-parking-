@@ -304,7 +304,7 @@ export function buildModelCar(id, len = 4.55) {
   const sc = src.clone(true);
   // задние фонари модели — материал bulb_red под тёмным стеклом; своя копия, чтобы менять яркость.
   // (материал «material» — это красные суппорты, их не трогаем)
-  const brake = new THREE.MeshStandardMaterial({ color: 0x5a0306, emissive: 0xff1208, emissiveIntensity: 2, roughness: 0.3 });
+  const brake = new THREE.MeshStandardMaterial({ color: 0x5a0306, emissive: 0xff1208, emissiveIntensity: 2, roughness: 0.3, side: THREE.DoubleSide });
   const headM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4e0, emissiveIntensity: 0.6 });
   const tails = [];
   sc.traverse(o => {
@@ -326,7 +326,7 @@ export function buildModelCar(id, len = 4.55) {
   bx = new THREE.Box3().setFromObject(g); const size = bx.getSize(new THREE.Vector3());
   // общий меш «bulb_red» содержит и передние габариты: передние треугольники — янтарные, задние — стоп-сигнал
   const tailBox = new THREE.Box3();
-  const amberM = new THREE.MeshStandardMaterial({ color: 0x6a3a06, emissive: 0xff7a10, emissiveIntensity: 0.6 });
+  const amberM = new THREE.MeshStandardMaterial({ color: 0x6a3a06, emissive: 0xff7a10, emissiveIntensity: 0.6, side: THREE.DoubleSide });
   for (const t of tails) {
     const geo = t.geometry.clone(), pos = geo.attributes.position, ix = geo.index ? geo.index.array : [...Array(pos.count).keys()], v = new THREE.Vector3();
     const back = [], fr = [];
