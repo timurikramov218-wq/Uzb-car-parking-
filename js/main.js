@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
-import { ORDER, BIOMES, lightingAt, biomeAt } from './biomes.js';
+import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { buildCar, buildModelCar, loadModels, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
@@ -18,7 +18,7 @@ import { PHOTO } from './textures.js';
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
 const SAVE = 'shashki-mania-v1';
-const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0, lights: 0 }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0, lights: 0, start: 'city' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
 
 // ---------- рендер: HDR, тени, ACES, свечение (bloom) ----------
@@ -181,12 +181,27 @@ function toast(text) { const d = document.createElement('div'); d.className = 't
 let bannerT = 0, lastBiome = '';
 function banner(t, sub) { $('banner-t').textContent = t; $('banner-s').textContent = sub; $('banner').classList.add('show'); bannerT = 3.2; }
 
+// начало выбранного биома (первый круг), не в тоннеле и не на мосту
+function startOf(key) {
+  let s = 0; for (const k of ORDER) { if (k === key) break; s += blen(k); }
+  s += key === ORDER[0] ? 30 : 80; road.extend(s + 1500);
+  for (let i = 0; i < 60; i++) { const f = road.frame(s); if (!f.tun && !f.br && Math.abs(f.off || 0) < 0.05) break; s += 25; }
+  return s;
+}
+function pickBiome(key, preview = true) {
+  if (!BIOMES[key]) key = ORDER[0];
+  save.start = key; persist();
+  for (const b of document.querySelectorAll('#biomes button')) b.classList.toggle('on', b.dataset.k === key);
+  if (preview && !playing) { traffic.reset(); P.s = startOf(key); P.u = 5.25; road.prime(P.s); lastBiome = ''; }
+}
+{ const box = $('biomes'); ORDER.forEach((k, i) => { const b = document.createElement('button'); b.dataset.k = k; b.innerHTML = `<i>${i + 1}</i>${BIOMES[k].name}`; b.onclick = () => pickBiome(k); box.append(b); }); }
 function startRun() {
   audio.init();
   traffic.reset();
-  Object.assign(P, newState(), { s: 30, u: 5.25, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0 });
+  const s0 = startOf(save.start); traffic.s0 = s0;
+  Object.assign(P, newState(), { s: s0, u: 5.25, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0 });
   skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0;
-  run = { chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
+  run = { s0, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
   road.prime(P.s);
   for (const c of traffic.cars) c.passed = false;
   playing = true; paused = false; lastBiome = '';
@@ -195,7 +210,7 @@ function startRun() {
 }
 function endRun() {
   playing = false;
-  const km = P.s / 1000, isBest = run.score > save.best;
+  const km = (P.s - run.s0) / 1000, isBest = run.score > save.best;
   save.best = Math.max(save.best, Math.round(run.score)); save.bestKm = Math.max(save.bestKm, km); persist();
   $('over-title').textContent = isBest ? 'Новый рекорд!' : 'Авария';
   $('over-score').textContent = fmt(run.score);
@@ -510,7 +525,7 @@ function frame() {
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     road.update(P.s); placePlayer(dt); updateCamera(dt); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car); lighting(dt, t);
-    $('speed').textContent = Math.round(P.v * 3.6); $('score').textContent = fmt(run.score); $('dist').textContent = (P.s / 1000).toFixed(1);
+    $('speed').textContent = Math.round(P.v * 3.6); $('score').textContent = fmt(run.score); $('dist').textContent = ((P.s - run.s0) / 1000).toFixed(1);
     $('gear').textContent = P.vx < -0.3 ? 'R' : P.gear;
     $('mult').textContent = '×' + run.mult; $('mult').classList.toggle('hot', run.mult >= 5);
     $('chain').classList.toggle('on', run.combo > 0); $('chain-pts').textContent = fmt(run.chainPts); $('chain-t').style.width = Math.max(0, run.comboT / 3.5 * 100) + '%';
@@ -582,7 +597,7 @@ function farMountains() {
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
   ring = farMountains(); scene.add(ring);
   applyGfx();
-  road.prime(0); updateEnv(0);
+  pickBiome(save.start); if (!road.chunks.size) road.prime(P.s); updateEnv(0);
   $('load').textContent = 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · мышью/пальцем — обзор · P — пауза';
   showBest();
   frame();

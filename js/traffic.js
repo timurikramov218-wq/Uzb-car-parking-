@@ -34,7 +34,7 @@ export class Traffic {
   update(dt, player, density, night) {
     const sp = player.s;
     // сколько машин держим впереди: плотность растёт с расстоянием
-    const want = Math.round(14 * density * (1 + Math.min(1.6, sp / 9000)));
+    const want = Math.round(8 * density * (1 + Math.min(0.8, (sp - (this.s0 || 0)) / 12000)));   // поток реже, со временем чуть плотнее
     for (let k = 0; k < 3 && this.cars.length < want; k++) this.spawn(sp, density);
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
