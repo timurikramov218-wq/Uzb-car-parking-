@@ -622,6 +622,75 @@ export class Road {
     return (this.rocks = Object.keys(R).length ? R : null);
   }
 
+  // магазины первого этажа: пристройка-подиум глубиной 3.4 м перед фасадом. Внутри видна обстановка (атлас
+  // интерьеров), стекло витрин, рамы и импосты, дверь с ручкой, световые линии на потолке, вывеска с названием,
+  // маркизы, бра на простенках. Координаты: x вдоль фасада, +z наружу (к дороге), y вверх. Возвращает {ведро: [геом.]}.
+  storefront(W, out) {
+    const M = this.M;
+    if (!M.stInt) {
+      M.stClad = new THREE.MeshStandardMaterial({ color: 0x45484d, roughness: 0.55, map: TEX.noise, normalMap: TEX.noiseN });
+      M.stFrame = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.35, metalness: 0.7 });
+      M.stGlass = new THREE.MeshStandardMaterial({ color: 0xb4c6d4, roughness: 0.04, metalness: 0.9, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 1.6 });
+      M.stInt = new THREE.MeshStandardMaterial({ map: TEX.store, emissiveMap: TEX.store, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.85 });
+      M.stLight = new THREE.MeshBasicMaterial({ color: 0xfff1d0 });
+      M.stSign = new THREE.MeshStandardMaterial({ map: TEX.storeSign, emissiveMap: TEX.storeSign, emissive: 0xffffff, emissiveIntensity: 0.8, roughness: 0.4 });
+      M.stAwn = new THREE.MeshStandardMaterial({ map: TEX.awning, roughness: 0.9, side: THREE.DoubleSide });
+    }
+    const B = k => (out[k] || (out[k] = []));
+    const box = (k, w, h, d, x, y, z) => B(k).push(new THREE.BoxGeometry(w, h, d).translate(x, y, z));
+    const quad = (k, p, uv) => {          // p: 4 угла против часовой (вид спереди), uv: 4 пары
+      const pos = [], u = [], ix = [0, 1, 2, 0, 2, 3]; for (const i of ix) { pos.push(...p[i]); u.push(...uv[i]); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.computeVertexNormals(); B(k).push(g);
+    };
+    const tile = (t, a, b) => [((t % 4) + a) / 4, 1 - (Math.floor(t / 4) + 1) / 2 + b / 2];   // локальные (a,b) в тайле интерьера
+    const D = 3.4, H = 5.2, top = 4.0, bot = 0.45, n = Math.max(1, Math.round(W / 7.5)), uw = W / n;
+    // каркас подиума
+    box('clad', W + 0.4, H - top, 0.5, 0, (top + H) / 2, D - 0.15);
+    box('clad', W + 0.5, 0.3, D + 0.7, 0, H + 0.15, D / 2 + 0.15);
+    box('clad', W, bot, 0.4, 0, bot / 2, D - 0.1);
+    for (const sx of [-1, 1]) box('clad', 0.3, H, D, sx * W / 2, H / 2, D / 2);
+    let last = -1;
+    for (let i = 0; i < n; i++) {
+      const cx = -W / 2 + uw * (i + 0.5), a = cx - uw / 2 + 0.28, b = cx + uw / 2 - 0.28, ow = b - a;
+      let t = Math.floor(rnd() * 8); if (t === last) t = (t + 3) % 8; last = t;
+      box('clad', 0.56, top, 0.5, cx - uw / 2, top / 2, D - 0.1);
+      if (i === n - 1) box('clad', 0.56, top, 0.5, cx + uw / 2, top / 2, D - 0.1);
+      // интерьер: задняя стена с обстановкой, пол, потолок, боковые стены
+      const zb = 0.12, zf = D - 0.2;
+      quad('int', [[a, bot, zb], [b, bot, zb], [b, top, zb], [a, top, zb]], [tile(t, 0, 0.04), tile(t, 1, 0.04), tile(t, 1, 0.97), tile(t, 0, 0.97)]);
+      quad('int', [[a, bot, zf], [b, bot, zf], [b, bot, zb], [a, bot, zb]], [tile(t, 0.1, 0.03), tile(t, 0.9, 0.03), tile(t, 0.9, 0.06), tile(t, 0.1, 0.06)]);
+      quad('int', [[a, top, zb], [b, top, zb], [b, top, zf], [a, top, zf]], [tile(t, 0.1, 0.96), tile(t, 0.9, 0.96), tile(t, 0.9, 0.99), tile(t, 0.1, 0.99)]);
+      quad('int', [[a, bot, zf], [a, bot, zb], [a, top, zb], [a, top, zf]], [tile(t, 0.0, 0.1), tile(t, 0.08, 0.1), tile(t, 0.08, 0.95), tile(t, 0.0, 0.95)]);
+      quad('int', [[b, bot, zb], [b, bot, zf], [b, top, zf], [b, top, zb]], [tile(t, 0.92, 0.1), tile(t, 1.0, 0.1), tile(t, 1.0, 0.95), tile(t, 0.92, 0.95)]);
+      for (const z of [0.9, 2.1]) box('light', ow * 0.7, 0.05, 0.22, cx, top - 0.04, z);
+      // витрина: стекло, рама, импосты, фрамуга, дверь
+      quad('glass', [[a, bot, D - 0.06], [b, bot, D - 0.06], [b, top, D - 0.06], [a, top, D - 0.06]], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      const zr = D - 0.04;
+      box('frame', ow, 0.1, 0.14, cx, bot + 0.05, zr); box('frame', ow, 0.1, 0.14, cx, top - 0.05, zr);
+      box('frame', 0.1, top - bot, 0.14, a + 0.05, (top + bot) / 2, zr); box('frame', 0.1, top - bot, 0.14, b - 0.05, (top + bot) / 2, zr);
+      box('frame', ow, 0.08, 0.12, cx, 3.25, zr);
+      const doorL = rnd() < 0.5, dx0 = doorL ? a + 0.1 : b - 1.3, dx1 = dx0 + 1.2;
+      box('frame', 0.09, 3.25 - bot, 0.13, doorL ? dx1 : dx0, (3.25 + bot) / 2, zr);
+      box('frame', 1.2, 0.08, 0.13, (dx0 + dx1) / 2, 2.6, zr);
+      box('frame', 0.05, 0.7, 0.08, doorL ? dx1 - 0.18 : dx0 + 0.18, 1.45, zr + 0.08);
+      const rest0 = doorL ? dx1 : a, rest1 = doorL ? b : dx0, nm = Math.max(0, Math.round((rest1 - rest0) / 2.2) - 1);
+      for (let k = 1; k <= nm; k++) box('frame', 0.07, 3.25 - bot, 0.12, rest0 + (rest1 - rest0) * k / (nm + 1), (3.25 + bot) / 2, zr);
+      // вывеска: короб с подсвеченным лицом
+      const sw = Math.min(uw * 0.82, 9), sv = [1 - (t + 1) / 8, 1 - t / 8];
+      box('frame', sw + 0.2, 0.86, 0.22, cx, 4.6, D + 0.2);
+      quad('sign', [[cx - sw / 2, 4.2, D + 0.32], [cx + sw / 2, 4.2, D + 0.32], [cx + sw / 2, 5.0, D + 0.32], [cx - sw / 2, 5.0, D + 0.32]], [[0, sv[0]], [1, sv[0]], [1, sv[1]], [0, sv[1]]]);
+      // маркиза
+      if (rnd() < 0.5) {
+        const c = Math.floor(rnd() * 4), v0 = 1 - (c + 1) / 4 + 0.02, v1 = 1 - c / 4 - 0.02, ua = a / 1.2, ub = b / 1.2;
+        quad('awn', [[a, 3.35, D + 1.5], [b, 3.35, D + 1.5], [b, 3.98, D + 0.02], [a, 3.98, D + 0.02]], [[ua, v0], [ub, v0], [ub, v1], [ua, v1]]);
+        quad('awn', [[a, 3.05, D + 1.5], [b, 3.05, D + 1.5], [b, 3.35, D + 1.5], [a, 3.35, D + 1.5]], [[ua, v0], [ub, v0], [ub, v0 + 0.06], [ua, v0 + 0.06]]);
+      }
+      // бра на простенке
+      box('light', 0.16, 0.34, 0.12, cx - uw / 2, 3.3, D + 0.22); box('frame', 0.24, 0.06, 0.3, cx - uw / 2, 3.5, D + 0.12);
+    }
+    return out;
+  }
+
   // небоскрёбы из GLB (models/buildings.glb): единый вид материалов и ночные огни в окнах
   bldKit() {
     if (this.blds !== undefined) return this.blds;
@@ -859,6 +928,7 @@ export class Road {
     const FM = this.facadeMats(), fboxes = FM.map(() => []), BK = this.bldKit(), BN = BK ? Object.keys(BK) : [];
     let lastB = '';
     // участок годится: не над рекой (тоннель под землёй строить не мешает)
+    const ST = {}, shopRow = (W, f, fu, rot) => { const o = this.storefront(W, {}); for (const k in o) for (const g of o[k]) { g.rotateY(rot); (ST[k] || (ST[k] = [])).push(place(g, f, fu)); } };
     const okLot = (s, a, f) => ![F(s), f, F(s + a)].some(q => q.br || (q.tun && !q.off) || q.riv > 0);
     // на внутренней стороне поворота дуга короче — шаг больше, чтобы дома не налезали друг на друга
     const adv = (a, f, side, d) => Math.sign(f.k) === side ? a / Math.max(0.35, 1 - Math.abs(f.k) * d) : a;
@@ -881,7 +951,8 @@ export class Road {
           const b = BK[n], k = Math.floor(rnd() * 4), sc = rr(0.92, 1.08), swap = k % 2 === 1;
           const bl = (swap ? b.size.z : b.size.x) * sc, ba = (swap ? b.size.x : b.size.z) * sc, off = rr(14, 30);
           const f = F(s + ba / 2), edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * (off + bl / 2);
-          if (okLot(s, ba, f)) glb(b, f.x + f.rx * u, f.y - (f.off || 0) - 0.25, f.z + f.rz * u, f.h + k * Math.PI / 2, sc);
+          if (okLot(s, ba, f)) { glb(b, f.x + f.rx * u, f.y - (f.off || 0) - 0.25, f.z + f.rz * u, f.h + k * Math.PI / 2, sc);
+            if (rnd() < 0.75) shopRow(Math.min(ba * 0.85, 40), Object.assign({}, f, { y: f.y - (f.off || 0) }), u - side * (bl / 2 - 0.3), side > 0 ? Math.PI / 2 : -Math.PI / 2); }
           s += adv(ba + rr(6, 16), f, side, off + bl); continue;
         }
         const aw = rr(18, 40), lw = rr(18, 34), hgt = rnd() < 0.15 ? rr(110, 190) : rr(24, 90), off = rr(16, 40);
@@ -921,8 +992,7 @@ export class Road {
           if (hgt > 90) { const mh = rr(10, 26); dark.push(place(new THREE.CylinderGeometry(0.18, 0.35, mh, 6).translate(0, top + 1 + mh / 2, 0), f, u)); reds.push(place(new THREE.SphereGeometry(0.55, 8, 6).translate(0, top + 1.2 + mh, 0), f, u)); }
           // первый этаж к дороге: витрины и козырёк
           const fu = u - side * (lw / 2 + 0.06), rot = side > 0 ? Math.PI / 2 : -Math.PI / 2;   // локальная +x после поворота — влево от дороги
-          { const g = new THREE.PlaneGeometry(aw * 0.92, 4.2), uv = g.attributes.uv, k = Math.floor(rnd() * 4); for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * aw / 30 + k * 0.25, uv.getY(i)); g.rotateY(rot); g.translate(0, 2.4, 0); shops.push(place(g, f, fu)); }
-          { const g = new THREE.BoxGeometry(1.6, 0.18, aw * 0.94); g.translate(side * 0.8, 4.75, 0); dark.push(place(g, f, fu)); }
+          shopRow(aw * 0.94, f, fu, rot);
           if (rnd() < 0.55) {            // неоновая вывеска на фасаде к дороге
             const k = Math.floor(rnd() * 8), sw = Math.min(aw * 0.8, 14), sg = new THREE.PlaneGeometry(sw, sw / 4), uv = sg.attributes.uv, u0 = (k % 2) / 2, v0 = 1 - (Math.floor(k / 2) + 1) / 4;
             for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) / 2, v0 + uv.getY(i) / 4);
@@ -939,7 +1009,8 @@ export class Road {
     if (roofs.length) add(mergeGeometries(roofs), this.M.roof);
     if (ledges.length) add(mergeGeometries(ledges), this.M.ledge);
     if (dark.length) add(mergeGeometries(dark), this.M.hDark);
-    if (shops.length) add(mergeGeometries(shops), this.M.shop, false);
+    const SM = { clad: this.M.stClad, frame: this.M.stFrame, int: this.M.stInt, light: this.M.stLight, sign: this.M.stSign, awn: this.M.stAwn, glass: this.M.stGlass };
+    for (const k in ST) if (ST[k].length) { const m = add(mergeGeometries(ST[k]), SM[k], k === 'clad' || k === 'awn'); if (k === 'glass') m.renderOrder = 2; }
     if (reds.length) add(mergeGeometries(reds), this.M.redLight, false);
     if (signs.length) { const m = add(mergeGeometries(signs), this.M.neon, false); m.renderOrder = 3; }
   }

@@ -208,6 +208,67 @@ export function makeTextures(maxAniso = 16) {
     }
   });
   TEX.shop = tex(shop(false)); TEX.shopLit = tex(shop(true));
+  // магазины первых этажей: интерьеры 8 типов (атлас 4×2, тайл 512) — видны сквозь витрины
+  // 0 супермаркет, 1 кофейня, 2 одежда, 3 аптека, 4 электроника, 5 пекарня, 6 цветы, 7 банк
+  const RR = (a, b) => a + Math.random() * (b - a), pk = a => a[Math.floor(Math.random() * a.length)];
+  const person = (g, x, y, s, c = 'rgba(25,22,20,0.85)') => { g.fillStyle = c; g.beginPath(); g.arc(x, y - s * 0.92, s * 0.11, 0, 7); g.fill(); g.beginPath(); g.moveTo(x - s * 0.16, y - s * 0.78); g.lineTo(x + s * 0.16, y - s * 0.78); g.lineTo(x + s * 0.12, y - s * 0.38); g.lineTo(x + s * 0.09, y); g.lineTo(x - s * 0.09, y); g.lineTo(x - s * 0.12, y - s * 0.38); g.closePath(); g.fill(); };
+  const shelves = (g, x0, x1, y0, y1, rows, cols, dark = '#3a3530') => {
+    g.fillStyle = dark; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    const rh = (y1 - y0) / rows;
+    for (let r = 0; r < rows; r++) { const yb = y0 + (r + 1) * rh; g.fillStyle = '#d9d4cc'; g.fillRect(x0, yb - 5, x1 - x0, 5);
+      for (let x = x0 + 3; x < x1 - 8;) { const w = RR(7, 18), h = RR(rh * 0.45, rh * 0.85); g.fillStyle = pk(cols); g.fillRect(x, yb - 5 - h, w, h); g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(x + 1, yb - 5 - h + 2, 2, h - 4); x += w + RR(1, 4); } }
+  };
+  const store = canvas(2048, 1024, (g) => {
+    for (let t = 0; t < 8; t++) {
+      const X = (t % 4) * 512, Y = Math.floor(t / 4) * 512;
+      g.save(); g.translate(X, Y); g.beginPath(); g.rect(0, 0, 512, 512); g.clip();
+      const wall = ['#efe9dc', '#6b4a33', '#e8e2da', '#f4f7f5', '#20252c', '#c79a62', '#e9efe4', '#d6d9de'][t], floor = ['#b9b4aa', '#4a3424', '#c9c1b5', '#dfe3e0', '#3a3f46', '#8a6a45', '#a7a08f', '#8d939b'][t];
+      g.fillStyle = wall; g.fillRect(0, 0, 512, 512);
+      const gr = g.createLinearGradient(0, 430, 0, 512); gr.addColorStop(0, floor); gr.addColorStop(1, '#00000088'); g.fillStyle = gr; g.fillRect(0, 440, 512, 72);
+      g.fillStyle = '#f3f1ea'; g.fillRect(0, 0, 512, 26);                                         // потолок
+      for (let x = 40; x < 512; x += 110) { g.fillStyle = '#fffdf2'; g.fillRect(x, 6, 60, 10); }   // светильники
+      const lightPool = (x, w) => { const p = g.createRadialGradient(x, 40, 5, x, 40, w); p.addColorStop(0, 'rgba(255,250,230,0.35)'); p.addColorStop(1, 'rgba(255,250,230,0)'); g.fillStyle = p; g.fillRect(x - w, 0, w * 2, 300); };
+      switch (t) {
+        case 0: shelves(g, 10, 250, 120, 440, 5, ['#e63946', '#f1c40f', '#2a9d8f', '#e76f51', '#457b9d', '#ffffff', '#8ac926', '#ff9f1c']); shelves(g, 270, 500, 120, 440, 5, ['#d62828', '#fcbf49', '#06d6a0', '#118ab2', '#f4a261', '#ffffff']);
+          g.fillStyle = '#c0392b'; g.fillRect(0, 70, 512, 26); g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.fillText('ФРУКТЫ · МОЛОКО · ХЛЕБ', 120, 90); person(g, 200, 470, 150); person(g, 380, 475, 140, 'rgba(40,30,25,0.8)'); break;
+        case 1: g.fillStyle = '#3d2a1d'; g.fillRect(0, 60, 512, 110); g.fillStyle = '#f5e6c8'; g.font = 'bold 22px serif'; g.fillText('ESPRESSO  45 000', 40, 100); g.fillText('LATTE  48 000', 40, 135); g.fillText('ЧАЙ  20 000', 300, 100);
+          g.fillStyle = '#2a1c12'; g.fillRect(260, 300, 252, 150); g.fillStyle = '#a0522d'; g.fillRect(260, 290, 252, 14); g.fillStyle = '#c0c0c0'; g.fillRect(320, 250, 60, 40);
+          for (const x of [70, 190]) { g.fillStyle = '#1a120c'; g.fillRect(x - 40, 380, 80, 8); g.fillRect(x - 3, 388, 6, 60); g.strokeStyle = '#ffd27a'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, 26); g.lineTo(x, 200); g.stroke(); g.fillStyle = '#ffcf70'; g.beginPath(); g.arc(x, 210, 16, Math.PI, 0); g.fill(); }
+          person(g, 120, 450, 120); person(g, 400, 300, 110, 'rgba(20,14,10,0.9)'); break;
+        case 2: for (let k = 0; k < 3; k++) { const x0 = 30 + k * 160; g.fillStyle = '#888'; g.fillRect(x0, 180, 130, 4); for (let x = x0 + 4; x < x0 + 126; x += 9) { g.fillStyle = pk(['#2b2d42', '#8d99ae', '#ef233c', '#edf2f4', '#a68a64', '#264653', '#e9c46a']); g.fillRect(x, 184, 8, RR(110, 160)); } }
+          for (const x of [100, 260, 420]) { g.fillStyle = '#f0ebe3'; g.beginPath(); g.arc(x, 360, 12, 0, 7); g.fill(); g.fillStyle = pk(['#222', '#b5838d', '#6d6875', '#e5989b']); g.fillRect(x - 22, 374, 44, 70); g.fillStyle = '#ccc'; g.fillRect(x - 2, 444, 4, 30); }
+          lightPool(100, 120); lightPool(400, 120); break;
+        case 3: g.fillStyle = '#ffffff'; g.fillRect(0, 100, 512, 340); shelves(g, 20, 492, 120, 330, 4, ['#ffffff', '#d8f3dc', '#95d5b2', '#e63946', '#a8dadc', '#f1faee'], '#e4ece8');
+          g.fillStyle = '#2bb24c'; g.fillRect(200, 40, 112, 50); g.fillStyle = '#fff'; g.fillRect(244, 46, 24, 38); g.fillRect(230, 58, 52, 14);
+          g.fillStyle = '#f7f7f7'; g.fillRect(60, 360, 392, 90); g.fillStyle = '#2bb24c'; g.fillRect(60, 360, 392, 8); person(g, 256, 360, 110, 'rgba(240,240,240,0.95)'); person(g, 120, 480, 150); break;
+        case 4: for (let k = 0; k < 6; k++) { const x = 20 + (k % 3) * 165, y = 80 + Math.floor(k / 3) * 140; g.fillStyle = '#0b0d10'; g.fillRect(x, y, 150, 100); const sg = g.createLinearGradient(x, y, x + 150, y + 100); sg.addColorStop(0, pk(['#3a86ff', '#8338ec', '#06d6a0', '#ff006e'])); sg.addColorStop(1, pk(['#001233', '#023e8a', '#3c096c'])); g.fillStyle = sg; g.fillRect(x + 5, y + 5, 140, 90); }
+          g.fillStyle = '#d8dee6'; g.fillRect(40, 380, 432, 20); for (let x = 60; x < 460; x += 45) { g.fillStyle = '#111'; g.fillRect(x, 360, 24, 20); g.fillStyle = '#5aa9ff'; g.fillRect(x + 2, 362, 20, 14); }
+          person(g, 150, 480, 140); person(g, 360, 478, 135); break;
+        case 5: shelves(g, 20, 492, 110, 330, 3, ['#d4a373', '#c68b59', '#e9c46a', '#b5651d', '#f4d58d', '#8b5a2b'], '#6b4a2b');
+          g.fillStyle = '#5c3d22'; g.fillRect(40, 360, 432, 90); g.fillStyle = '#e8c38f'; g.fillRect(40, 352, 432, 10);
+          for (let x = 60; x < 450; x += 36) { g.fillStyle = '#d9a05b'; g.beginPath(); g.ellipse(x + 14, 345, 16, 9, 0, 0, 7); g.fill(); }
+          person(g, 300, 352, 100, 'rgba(250,245,235,0.95)'); lightPool(256, 200); break;
+        case 6: for (let k = 0; k < 40; k++) { const x = RR(10, 500), y = RR(180, 430), r = RR(14, 34); g.fillStyle = pk(['#2d6a4f', '#40916c', '#52b788', '#1b4332']); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); for (let j = 0; j < 4; j++) { g.fillStyle = pk(['#ff4d6d', '#ffb3c1', '#ffd60a', '#ffffff', '#c77dff', '#ff7f51']); g.beginPath(); g.arc(x + RR(-r, r) * 0.7, y + RR(-r, r) * 0.7, RR(4, 9), 0, 7); g.fill(); } }
+          g.fillStyle = '#7f5539'; for (let x = 30; x < 500; x += 70) g.fillRect(x, 430, 50, 20); break;
+        case 7: g.fillStyle = '#1d3557'; g.fillRect(0, 60, 512, 40); g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.fillText('КУРС  USD  12 650   EUR  13 720', 40, 88);
+          for (let k = 0; k < 3; k++) { const x = 30 + k * 165; g.fillStyle = '#e9ecef'; g.fillRect(x, 330, 140, 110); g.fillStyle = '#1d3557'; g.fillRect(x, 322, 140, 10); g.fillStyle = '#111'; g.fillRect(x + 40, 280, 60, 40); g.fillStyle = '#4ea8de'; g.fillRect(x + 43, 283, 54, 32); person(g, x + 70, 330, 90, 'rgba(30,40,60,0.9)'); }
+          person(g, 120, 485, 150); lightPool(256, 260); break;
+      }
+      g.restore();
+    }
+  });
+  TEX.store = tex(store, { repeat: false });
+  // вывески: 8 строк 1024×64, по типу магазина
+  const SIGNS = [['SUPERMARKET', '#c1121f', '#fff'], ['КОФЕЙНЯ', '#3b2416', '#ffd28a'], ['ОДЕЖДА · FASHION', '#111', '#f1f1f1'], ['+ АПТЕКА', '#ffffff', '#1f9d3a'], ['ЭЛЕКТРОНИКА', '#0b3d91', '#7fd4ff'], ['НОН · ПЕКАРНЯ', '#6f4518', '#ffe8b0'], ['ЦВЕТЫ', '#f8edeb', '#d6336c'], ['БАНК', '#1d3557', '#ffd166']];
+  TEX.storeSign = tex(canvas(1024, 512, (g) => {
+    SIGNS.forEach(([txt, bg, fg], k) => { const y = k * 64; g.fillStyle = bg; g.fillRect(0, y, 1024, 64); g.strokeStyle = fg; g.globalAlpha = 0.5; g.lineWidth = 3; g.strokeRect(6, y + 6, 1012, 52); g.globalAlpha = 1;
+      g.fillStyle = fg; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 512, y + 34); });
+  }), { repeat: false });
+  // маркизы: 4 расцветки полос
+  TEX.awning = tex(canvas(256, 256, (g) => {
+    [['#b5172b', '#f6efe6'], ['#1f5f3a', '#f2ede0'], ['#1d3557', '#eef1f4'], ['#3b2a20', '#d8b47a']].forEach(([a, b], k) => { for (let x = 0; x < 256; x += 32) { g.fillStyle = a; g.fillRect(x, k * 64, 16, 64); g.fillStyle = b; g.fillRect(x + 16, k * 64, 16, 64); } g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, k * 64 + 56, 256, 8); });
+  }));
+
   // звёзды/мягкий ореол для фар и фонарей
   TEX.glow = tex(canvas(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 2, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }), { repeat: false });
   return TEX;
