@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 const out = process.argv[2] || 'dist/shashki-mania.html';
 // крупные модели не встраиваются (лимит размера страницы) — грузятся рядом лежащим файлом models/<имя>.glb
-const EXTERNAL = ['npc.glb', 'trees.glb', 'nature.glb', 'buildings.glb', 'props.glb', 'npc2.glb', 'bmw.glb', 'porsche.glb', 'maybach.glb'];   // все модели — отдельными файлами, HTML открывается быстро
+const EXTERNAL = ['npc.glb', 'trees.glb', 'nature.glb', 'buildings.glb', 'props.glb', 'npc2.glb', 'bmw.glb', 'porsche.glb', 'maybach.glb', 'g63.glb', 's63.glb', 'brabus.glb', 'bentayga.glb', 'batur.glb'];   // все модели — отдельными файлами, HTML открывается быстро
 const res = await build({ entryPoints: ['js/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*'], minify: true, target: 'es2020' });
 const js = res.outputFiles[0].text;
 let html = fs.readFileSync('index.html', 'utf8');

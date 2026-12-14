@@ -496,6 +496,54 @@ export function buildPorsche(id = 'porsche', len = 4.57) {
   });
 }
 
+// модели одной схемы материалов (рипы Forza от Ddiaz Design): краска, красное стекло фонарей, общая сетка фар, стёкла, тёмная база
+function buildDdiaz(id, len, paintHex, R) {
+  return buildGroupedCar(id, len, paintHex, (o, n, K) => {
+    if (R.paint.test(n)) { o.material = K.paint; return; }
+    if (R.red.test(n)) { o.material = K.brake; K.tails.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
+    if (R.glass.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (R.light.test(n)) { m.roughness = 0.1; m.metalness = 0.5; K.lights.push(o); }
+    else if (/Wheel1A|wheel|Tire_Hub/i.test(n)) { m.envMapIntensity = 1.3; }
+    else if (/Carbon/.test(n)) { m.roughness = 0.25; }
+    else if (R.base && R.base.test(n)) { m.color.setRGB(0.015, 0.015, 0.017); }
+  });
+}
+export const buildG63 = (id = 'g63') => buildDdiaz(id, 4.87, 0xe9eaec, { paint: /CarPaint/, red: /^$/, glass: /Glass/, light: /Lights/ });
+export const buildBentayga = (id = 'bentayga') => buildDdiaz(id, 5.14, 0xe9eaec, { paint: /Paint_Geo/, red: /red_glass/i, glass: /Window/, light: /Light_Geo/, base: /Base_Geo/ });
+export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
+
+// Mercedes-AMG S 63 (материалы без текстур)
+export function buildS63(id = 's63', len = 5.25) {
+  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+    if (n === 'body') { o.material = K.paint; return; }
+    if (n === 'tailights') { o.material = K.brake; K.tails.push(o); return; }
+    if (n === 'frontlights') { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
+    if (n === 'windows' || n === 'headlight') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.transparent = true; m.opacity = n === 'headlight' ? 0.25 : 0.45; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'tailight') { m.color.setRGB(0.35, 0.02, 0.02); m.roughness = 0.05; m.depthWrite = false; }
+    else if (n === 'chrometrim' || n === 'rims') { m.metalness = 1; m.roughness = 0.12; m.color.setRGB(0.85, 0.85, 0.87); m.envMapIntensity = 1.5; }
+    else if (n === 'tires') { m.color.setRGB(0.03, 0.03, 0.03); m.roughness = 0.88; m.metalness = 0; m.envMapIntensity = 0.5; }
+    else if (n === 'blacktrim') { m.color.setRGB(0.02, 0.02, 0.022); m.roughness = 0.35; }
+    else if (n === 'brakedisc') { m.metalness = 0.85; m.roughness = 0.38; }
+  });
+}
+
+// Brabus 800 (S 63 Coupé)
+export function buildBrabus(id = 'brabus', len = 5.03) {
+  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+    if (/^(s63amg21|S63_Carbon1)$/.test(n)) { o.material = K.paint; return; }   // кузовные панели модели — «карбоновые» (_cf)
+    if (/taillight|S63_Light$/.test(n)) { o.material = K.brake; K.tails.push(o); return; }
+    if (/s63amg21_headlight|runninglight\.001/.test(n)) { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
+    if (/glass/.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.transparent = true; m.opacity = 0.42; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/Scene_-_Root/.test(n)) { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
+    else if (/brabus_black/.test(n)) { m.roughness = 0.18; m.metalness = 0.9; }
+    else if (/amdb11_brake/.test(n)) { m.metalness = 0.85; m.roughness = 0.38; }
+    else if (m.roughness > 0.9) m.roughness = 0.6;
+  });
+}
+
 // Mercedes-Maybach GLS 600: много хрома, тёмный лак
 export function buildMaybach(id = 'maybach', len = 5.21) {
   return buildGroupedCar(id, len, 0x111216, (o, n, K) => {

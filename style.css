@@ -90,7 +90,11 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 #hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; font-family: var(--display); }
 #hud > * { position: absolute; }
 #hud button { pointer-events: auto; }
-.tl { top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); display: flex; gap: 8px; }
+.tl { top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; width: 128px; }
+/* только иконки: подпись режима показывает всплывающее сообщение */
+.tl .pill, .tl .rb { width: 38px; height: 38px; padding: 0; justify-content: center; border-radius: 50%; }
+.tl .pill span { display: none; }
+.tl .pill svg { width: 19px; height: 19px; }
 .rb { width: 48px; height: 48px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); display: grid; place-items: center; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .rb svg { width: 16px; height: 16px; }
 .pill { height: 48px; padding: 0 14px 0 11px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); display: flex; align-items: center; gap: 9px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -167,6 +171,7 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
   .g-in b { font-size: 34px; } .gear { font-size: 24px; } .g-in small { font-size: 8px; }
   .chain { top: 28%; width: 210px; }
   .loc { bottom: auto; top: 80px; }
+  .tl { top: calc(max(14px, env(safe-area-inset-top)) + 146px); right: max(12px, env(safe-area-inset-right)); width: 128px; }   /* под мини-картой */
 }
 @media (max-width: 860px) { .stats { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .total b { font-size: 26px; } .big { font-size: 68px; } }
