@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildCar, buildNPC, pickNPC, MODELS, PAINTS, TRAFFIC_TYPES } from './cars.js';
 import { ROAD } from './textures.js';
 import { biomeAt, baseKey } from './biomes.js';
+import { launch, flyStep, flyPose } from './flight.js';
 
 // Поток машин в координатах трассы (s — вдоль, u — поперёк). Попутные едут медленнее игрока
 // и иногда перестраиваются; встречные едут навстречу по своим двум полосам.
@@ -22,6 +23,30 @@ export class Traffic {
     m.visible = true; m.rotation.order = 'YXZ'; this.group.add(m); return m;
   }
   release(c) { c.mesh.visible = false; this.group.remove(c.mesh); this.pool.push(c.mesh); }
+  // сильный удар: машина взлетает и кувыркается (vs — скорость вдоль +s, vu — поперёк)
+  knock(c, vs, vu, vh, wp, wr, wy) {
+    const F = launch(c, vh, wp, wr, wy); F.vs = vs; F.vu = vu;
+    c.blink = 0; c.next = undefined; c.wsp = Math.abs(c.v) / (c.mesh.userData.R || 0.33); c.hitT = 99;
+    return F;
+  }
+  flyCar(c, dt, night) {
+    const F = c.fly, d = c.mesh.userData, H = d.hgt || 1.5;
+    const g = flyStep(F, dt, c.wid, H, c.len);
+    if (g) { const up = Math.cos(F.roll) * Math.cos(F.pitch), k = Math.exp(-dt * (up > 0.7 ? 0.8 : 2.6)); F.vs *= k; F.vu *= k; }   // на колёсах катится, на крыше/боку скребёт
+    c.s += F.vs * dt; c.u += F.vu * dt;
+    const lo = ROAD.left + 1.0, hi = ROAD.right - 1.0;   // отбойники
+    if ((c.u < lo && F.vu < 0) || (c.u > hi && F.vu > 0)) { F.vu = -F.vu * 0.3; F.vs *= 0.8; F.wy += (Math.random() - 0.5) * 1.5; }
+    c.u = Math.max(lo - 0.3, Math.min(hi + 0.3, c.u)); c.v = F.vs * c.dir;
+    const f = this.road.frame(c.s, this.f), m = c.mesh;
+    m.position.set(f.x + f.rx * c.u, f.y + 0.02, f.z + f.rz * c.u);
+    m.rotation.set(-Math.atan(f.grade) * c.dir + F.pitch, f.h + (c.dir < 0 ? Math.PI : 0) + F.yaw, F.roll);
+    flyPose(m, F, H);
+    c.wsp = (c.wsp || 0) * Math.exp(-dt * (g ? 1.5 : 0.4));
+    for (const w of d.wheels) { w.spin.rotation.x += Math.min(0.32, c.wsp * dt); if (w.steer) w.steer.rotation.y *= 0.95; }
+    const br = d.brake; if (br.isSpriteMaterial) br.opacity = 0.12 + night * 0.55;
+    // аварийка: мигают оба поворотника
+    if (d.sig) { const ph = (c.bt = (c.bt || 0) + dt * 1.5) % 1, on = ph < 0.5 ? 1.6 + night * 0.4 : 0; d.sig[0].opacity = d.sig[1].opacity = on; }
+  }
   laneFree(dir, u, s, gap) { return !this.cars.some(c => c.dir === dir && Math.abs(c.u - u) < 2 && Math.abs(c.s - s) < gap); }
   spawn(sp, density) {
     const ahead = 280 + Math.random() * 420, s = sp + ahead, onc = Math.random() < 0.38;
@@ -39,6 +64,7 @@ export class Traffic {
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       if (c.s < sp - 90 || c.s > sp + 900) { this.release(c); this.cars.splice(i, 1); continue; }
+      if (c.fly) { this.flyCar(c, dt, night); continue; }
       // держим дистанцию до впереди идущего в своей полосе
       let lead = null;
       for (const o of this.cars) if (o !== c && o.dir === c.dir && Math.abs(o.u - c.u) < 2.2) { const ds = (o.s - c.s) * c.dir; if (ds > 0 && ds < 45 && (!lead || ds < lead.ds)) lead = { o, ds }; }
@@ -47,7 +73,14 @@ export class Traffic {
       // после удара: машину несёт по инерции, водитель приходит в себя не сразу
       if (c.hitT > 0) c.hitT -= dt;
       const hit = c.hitT > 0;
-      if (lead && lead.ds < (c.len + lead.o.len) / 2 + 0.1 && c.v > lead.o.v) { const av = (c.v + lead.o.v) / 2; c.v = lead.o.v = av; lead.o.hitT = Math.max(lead.o.hitT || 0, 0.8); }   // толкнутая машина упирается в переднюю
+      if (lead && lead.o.fly) {
+        c.change = Math.min(c.change, 0.6);   // впереди авария — объезжаем
+        if (lead.ds < (c.len + lead.o.len) / 2 + 0.1 && c.v > lead.o.v) {
+          const rel = c.v - lead.o.v;
+          if (rel > 5) { this.knock(c, c.dir * (lead.o.v + rel * 0.3), (Math.random() - 0.5) * 2, 0.8 + rel * 0.12, c.dir * rel * 0.05, (Math.random() - 0.5) * rel * 0.12, (Math.random() - 0.5) * rel * 0.06); lead.o.fly.vs += c.dir * rel * 0.6; lead.o.fly.vh += rel * 0.08; continue; }
+          c.v = Math.max(0, lead.o.v);
+        }
+      } else if (lead && lead.ds < (c.len + lead.o.len) / 2 + 0.1 && c.v > lead.o.v) { const av = (c.v + lead.o.v) / 2; c.v = lead.o.v = av; lead.o.hitT = Math.max(lead.o.hitT || 0, 0.8); }   // толкнутая машина упирается в переднюю
       // перестроение попутных
       c.change -= dt;
       if (c.dir > 0 && c.change < 0) {

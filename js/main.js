@@ -10,6 +10,7 @@ import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
+import { launch, flyStep, flyPose } from './flight.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
 import { SkySystem } from './sky.js';
@@ -173,7 +174,7 @@ document.querySelectorAll('#touch button').forEach(b => {
   b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
 });
 
-const P = Object.assign(newState(), { yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0 });
+const P = Object.assign(newState(), { yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0 });
 let skids, smoke;
 let road, traffic, car, headL = [], playing = false, paused = false, run = null;
 const fr = {};
@@ -245,7 +246,7 @@ function startRun() {
   audio.init(); wreck = 0; slowT = 0; timeScale = 1;
   traffic.reset();
   const s0 = startOf(save.start); traffic.s0 = s0;
-  Object.assign(P, newState(), { s: s0, u: 5.25, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0 });
+  Object.assign(P, newState(), { s: s0, u: 5.25, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0 });
   skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0;
   run = { s0, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
   road.prime(P.s);
@@ -261,7 +262,7 @@ function endRun() {
   $('over-title').textContent = isBest ? 'Новый рекорд!' : 'Авария';
   $('over-score').textContent = fmt(run.score);
   $('over-stats').innerHTML = `<div><small>Дистанция</small><b>${km.toFixed(2)} км</b></div><div><small>Близкие обгоны</small><b>${run.near}</b></div><div><small>Макс. множитель</small><b>×${run.best}</b></div><div><small>Рекорд</small><b>${fmt(save.best)}</b></div>`;
-  setTimeout(() => { if (!playing) { $('over').hidden = false; $('hud').hidden = true; $('touch').hidden = true; } }, 2300);
+  setTimeout(() => setTimeout(() => { if (!playing) { $('over').hidden = false; $('hud').hidden = true; $('touch').hidden = true; } }, P.fly ? 1300 : 0), 2300);   // после полёта — дать досмотреть
   showBest();
 }
 function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
@@ -274,7 +275,16 @@ $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gf
 // ---------- физика игрока: см. physics.js ----------
 let curL = null;
 function physics(dt) {
-  if (P.crashed) { P.crashT += dt; P.vx *= Math.exp(-dt * 1.6); P.v = Math.abs(P.vx); P.crashSpin += dt * P.v * 0.08; P.s += P.v * dt; return; }
+  if (P.crashed) {
+    P.crashT += dt; P.vx *= Math.exp(-dt * 1.6); P.crashSpin += dt * P.v * 0.08;
+    if (P.fly) {
+      const F = P.fly, g = flyStep(F, dt, car.userData.wid, car.userData.hgt || 1.3, car.userData.len);
+      if (g && Math.cos(F.roll) * Math.cos(F.pitch) < 0.7) P.vx *= Math.exp(-dt * 2);   // на крыше/боку скребёт
+      P.u += (P.fvu || 0) * dt; P.fvu = (P.fvu || 0) * Math.exp(-dt * (g ? 2 : 0.2));
+      const lo = ROAD.left + 1.25, hi = ROAD.right - 1.25; if (P.u < lo || P.u > hi) { P.u = Math.max(lo, Math.min(hi, P.u)); P.fvu = -(P.fvu || 0) * 0.3; }
+    }
+    P.v = Math.abs(P.vx); P.s += P.v * dt; return;
+  }
   const f = road.frame(P.s, fr), L = curL;
   const mu = 1.06 * (1 - 0.16 * L.wet) * (1 - 0.25 * L.snow);
   P.nitroOK = P.nitro > 0.02;
@@ -284,7 +294,7 @@ function physics(dt) {
   // отбойники: удар, искры, скрежет; сильный удар — авария
   const hit = rail(P, ROAD.left + 1.25, ROAD.right - 1.25);
   if (P.u <= ROAD.left + 1.26 || P.u >= ROAD.right - 1.26) {
-    if (hit > 13) { P.crashed = true; shake = 1.2; audio.hit(1); endRun(); return; }
+    if (hit > 13) { P.crashed = true; shake = 1.2; audio.hit(1); endRun(); launch(P, Math.min(5, 1 + hit * 0.12), (Math.random() - 0.5) * 1.2, (P.u < (ROAD.left + ROAD.right) / 2 ? 1 : -1) * Math.min(3.5, hit * 0.12), 0); wreck = Math.max(wreck, 3.6); return; }
     if (hit > 1) { shake = Math.max(shake, Math.min(1, hit * 0.08)); audio.hit(Math.min(1, 0.2 + hit * 0.06)); }
     run.scrape += dt; if (run.scrape > 0.2) { run.scrape = 0; shake = Math.max(shake, 0.25); audio.hit(0.2); }
     run.combo = 0; run.mult = 1;
@@ -296,6 +306,7 @@ function physics(dt) {
 // быстрый (> ~50 км/ч разницы) — авария в замедленной съёмке. Работает и во время аварии, чтобы машины не проходили насквозь.
 const NPC_MASS = { car: 1.4, suv: 2.1, pickup: 2.4, van: 2.6, truck: 7, semi: 16, sedan: 1.4 };
 const CRASH_V = 14;   // м/с разницы скоростей в момент удара
+const LAUNCH_V = 8;   // с какой разницы скоростей NPC подбрасывает
 let bumpT = 0;
 function contacts(dt) {
   bumpT -= dt;
@@ -304,7 +315,7 @@ function contacts(dt) {
     const ds = c.s - P.s, du = c.u - P.u, penS = (L + c.len) / 2 - 0.12 - Math.abs(ds), penU = (W + c.wid) / 2 - 0.08 - Math.abs(du);
     if (penS <= 0 || penU <= 0) continue;
     const m2 = NPC_MASS[c.mesh.userData.type] || 1.6, M = m1 + m2;
-    const v1 = P.vx * cs - P.vy * sn, v2 = c.v * c.dir;          // скорости вдоль дороги
+    const v1 = P.vx * cs - P.vy * sn, v2 = c.fly ? c.fly.vs : c.v * c.dir;          // скорости вдоль дороги
     if (penS < penU + 0.4) {
       // удар передом/задом
       const n = Math.sign(ds) || 1, closing = (v1 - v2) * n;
@@ -315,8 +326,24 @@ function contacts(dt) {
       const n1 = (mv - m2 * e * (v1 - v2)) / M, n2 = (mv + m1 * e * (v1 - v2)) / M;
       if (P.crashed) { P.vx = Math.max(0, n1); P.v = Math.abs(P.vx); }
       else { const k = Math.max(0, n1) / Math.max(1, Math.abs(v1)); P.vx *= k; P.vy *= k; P.v = Math.hypot(P.vx, P.vy); }
-      c.v = Math.max(0, n2 * c.dir); c.hitT = 1.6;
-      c.yawK = (c.yawK || 0) + (Math.random() - 0.5) * Math.min(0.5, closing * 0.03) + du * 0.02 * n;   // NPC чуть разворачивает
+      const sq = Math.sqrt(1.6 / m2);   // тяжёлые взлетают ниже
+      if (c.fly) { c.fly.vs = n2; c.fly.vh += Math.max(0, closing - 4) * 0.12 * sq; c.fly.wp += n * c.dir * closing * 0.04 * sq; }
+      else if (closing > LAUNCH_V) {
+        // сильный удар: NPC подбрасывает — поднимается тот конец, в который пришёлся удар
+        const k = closing - LAUNCH_V + 2;
+        traffic.knock(c, n2, du * 0.8 + (Math.random() - 0.5) * 3 * sq, Math.min(10, k * 0.6 * sq), n * c.dir * Math.min(6, k * 0.26) * sq,
+          (Math.random() < 0.5 ? -1 : 1) * (0.4 + Math.random()) * Math.min(5, k * 0.2) * sq, ((Math.random() - 0.5) * 0.35 * k + du * 0.5) * sq);
+        if (!P.crashed && !CAMS[save.cam].inside) slowmo(0.9);   // красивый полёт — на миг замедляем
+      } else {
+        c.v = Math.max(0, n2 * c.dir); c.hitT = 1.6;
+        c.yawK = (c.yawK || 0) + (Math.random() - 0.5) * Math.min(0.5, closing * 0.03) + du * 0.02 * n;   // NPC чуть разворачивает
+      }
+      if (P.crashed && !P.fly && closing > CRASH_V) {
+        // и нашу машину подбрасывает: поднимается нос (удар передом) или корма (удар сзади)
+        const k = (closing - CRASH_V + 3) * Math.min(1.6, m2 / m1);
+        launch(P, Math.min(7.5, 2 + k * 0.25), -n * Math.min(4.5, k * 0.14), (Math.random() < 0.5 ? -1 : 1) * (0.3 + Math.random()) * Math.min(4, k * 0.14) + du * 0.4, 0);
+        P.fvu = -du * 0.5 + (Math.random() - 0.5) * 1.5; wreck = Math.max(wreck, 3.6);
+      }
       if (!P.crashed && bumpT <= 0) {
         bumpT = 0.25; shake = Math.max(shake, Math.min(0.9, 0.3 + closing * 0.05)); audio.hit(Math.min(1, 0.35 + closing * 0.05));
         P.r += (Math.random() - 0.5) * 0.2 * Math.min(1, closing / 8);
@@ -325,8 +352,14 @@ function contacts(dt) {
     } else {
       // касание бортами: расталкиваем в стороны, скорость по ходу чуть выравнивается
       const n = Math.sign(du) || 1;
-      P.u -= n * penU * m2 / M; c.u += n * penU * m1 / M; c.hitT = Math.max(c.hitT || 0, 0.8);
+      P.u -= n * penU * m2 / M; c.u += n * penU * m1 / M; if (!c.fly) c.hitT = Math.max(c.hitT || 0, 0.8);
       const vl = P.vx * sn + P.vy * cs, into = -vl * n;              // скорость игрока в сторону NPC
+      if (c.fly) { c.fly.vu += n * Math.max(0, into) * m1 / M; continue; }
+      if (into > 7) {   // таран в бок: NPC опрокидывается от удара
+        const sq = Math.sqrt(1.6 / m2), k = into - 5;
+        traffic.knock(c, v2, n * into * m1 / M * 1.3, Math.min(6, k * 0.3 * sq), (Math.random() - 0.5) * 0.6, n * c.dir * Math.min(4, k * 0.25) * sq, (Math.random() - 0.5) * k * 0.15);
+        P.vx *= 0.8; P.vy *= 0.3; shake = Math.max(shake, 0.8); audio.hit(0.9); run.combo = 0; run.mult = 1; pop('Таран', 'hot', ''); continue;
+      }
       if (into > 0) { const dv = into * (1 + 0.3) * m2 / M; P.vx += n * dv * sn; P.vy += n * dv * cs; }   // отскок в сторону
       P.r *= 0.7; c.yawK = (c.yawK || 0) - n * 0.06;
       const avg = (v1 * m1 + v2 * m2) / M; P.vx += (avg - v1) * 0.04; c.v += (avg - v2) * 0.04 * c.dir;
@@ -565,7 +598,8 @@ function updateBounce(dt) {
 function placePlayer(dt) {
   const f = road.frame(P.s, fr), h = f.h + P.psi + P.crashSpin;
   car.position.set(f.x + f.rx * P.u, f.y + 0.02, f.z + f.rz * P.u);
-  car.rotation.set(-Math.atan(f.grade), h, 0);
+  car.rotation.set(-Math.atan(f.grade) + (P.fly ? P.fly.pitch : 0), h, P.fly ? P.fly.roll : 0);
+  if (P.fly) flyPose(car, P.fly, car.userData.hgt || 1.3);
   // крен в повороте и клевок/приседание от ускорений (подвеска)
   const b = car.userData.body, kk = 1 - Math.exp(-dt * 7);
   b.rotation.z += (Math.max(-0.065, Math.min(0.065, P.ay * 0.006)) - b.rotation.z) * kk;
@@ -760,6 +794,7 @@ const carCache = {};
 function prepCar(id) {
   const c = CARS[id].build() || buildCar('coupe', '#d7ff3a'); c.rotation.order = 'YXZ';
   c.userData.orig = (c.userData.paints || []).map(m => m.color.clone());
+  if (!c.userData.hgt) c.userData.hgt = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;
   const prev = car, keep = { spots: HL.spots, beams: HL.beams, glows: HL.glows, streaks: HL.streaks, bg: [...brakeGlow] }; car = c;
   HL.spots = []; HL.beams = []; HL.glows = []; HL.streaks = []; brakeGlow.length = 0;
   // свечение стоп-сигналов (ореол вокруг фонарей)

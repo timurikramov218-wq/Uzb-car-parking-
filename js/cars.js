@@ -709,7 +709,7 @@ export function buildNPC(key) {
   // пятно света фар на асфальте (ночью)
   if (!NPC_HEAD.pool) { NPC_HEAD.pool = new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xffe6c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }); NPC_HEAD.poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); }
   const pool = new THREE.Mesh(NPC_HEAD.poolGeo, NPC_HEAD.pool); pool.scale.set(W * 1.9, 1, 13); pool.position.set(0, 0.06, size.z / 2 + 6); pool.renderOrder = 1; g.add(pool);
-  g.userData = { len: size.z, wid: size.x * 0.94, wheels, brake, sig, body, R, type: cls, key, base: Math.max(1.8, size.z * 0.6) };
+  g.userData = { len: size.z, wid: size.x * 0.94, hgt: size.y, wheels, brake, sig, body, R, type: cls, key, base: Math.max(1.8, size.z * 0.6) };
   return g;
 }
 
