@@ -6,7 +6,7 @@ export const BIOMES = {
   city: {
     name: 'Ночной город', clouds: [0.55, 0.2], pollution: 0x2a170a, night: true, sun: [-8, 200], sunColor: 0x9fb4ff, sunI: 0.25, hemi: [0x2a3560, 0x0b0c12, 0.35],
     fog: [0x0a0e1c, 160, 1100], sky: { turbidity: 2, rayleigh: 0.2 }, exposure: 0.9, bloom: 0.7,
-    ground: [0x2b2d33, 0x23252b, 0x1d1f24], wet: 0.22, curve: 0.0035, grade: 0.015, traffic: 1.3, lamps: 28, rails: true,
+    ground: [0x2b2d33, 0x23252b, 0x1d1f24], wet: 0.22, curve: 0.006, grade: 0.015, traffic: 1.3, lamps: 28, rails: true, wind: true, works: true,
   },
   desert: {
     name: 'Пустыня', clouds: [0.12, 0.45], night: false, sun: [11, 250], sunColor: 0xffc58a, sunI: 3.2, hemi: [0xffe0b8, 0x8a6a45, 0.7],

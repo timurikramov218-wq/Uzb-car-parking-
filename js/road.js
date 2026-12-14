@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { fogHook } from './sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BIOMES, biomeAt } from './biomes.js';
+import { BIOMES, biomeAt, BLEND } from './biomes.js';
 import { TEX, ROAD, PHOTO, FACADES } from './textures.js';
 import { MODELS } from './cars.js';
 
@@ -67,8 +67,22 @@ export class Road {
         S.kt = rnd() < 0.25 ? 0 : (rnd() * 2 - 1) * B.curve;
         S.next = s + rr(160, 480);
         if (B.pass) { S.kt = (S.kt >= 0 ? 1 : -1) * B.curve * rr(0.6, 1); S.side = -Math.sign(S.kt) || 1; S.next = s + rr(140, 260); }   // серпантин: поворот за поворотом
+        if (B.wind) { S.kt = (rnd() < 0.5 ? -1 : 1) * B.curve * rr(0.45, 1); S.next = s + rr(130, 280); }   // город: плавные изгибы без длинных прямых
+        if (S.ev) S.kt *= S.ev.kind === 'br' ? 0.15 : 0.4;
         if (B.tunnels && t === 0 && rnd() < 0.45) { S.tunnelEnd = s + rr(280, 620); S.kt *= 0.3; }
         if (B.sea && t === 0 && rnd() < 0.35) { S.bridgeEnd = s + rr(300, 520); S.kt *= 0.2; }
+      }
+      // город: подземный тоннель (спуск под землю) и мост над рекой (подъём на эстакаду)
+      let off = 0, riv = 0, ea = 0, eb = 0;
+      if (B.works && t === 0 && !S.ev && s >= (S.evNext ?? 420)) {
+        const kind = (S.evK ?? (rnd() < 0.5 ? 1 : 0)) ? 'tun' : 'br', R = 180, mid = kind === 'tun' ? rr(240, 380) : rr(200, 280);
+        if (bi.L - bi.f > R * 2 + mid + BLEND + 20) { S.evK = kind === 'tun' ? 0 : 1; S.ev = { kind, a: s, b: s + R * 2 + mid, R, H: kind === 'tun' ? -10.5 : 9 }; S.kt *= 0.3; }
+      }
+      if (S.ev) {
+        const E = S.ev, x = s - E.a, L = E.b - E.a;
+        if (x >= L) { S.ev = null; S.evNext = s + rr(160, 320); }
+        else { off = E.H * sstep(0, E.R, x) * (1 - sstep(L - E.R, L, x)); ea = E.a + E.R; eb = E.b - E.R;
+          if (E.kind === 'br') riv = sstep(E.R + 8, E.R + 45, x) * (1 - sstep(L - E.R - 45, L - E.R - 8, x)); }
       }
       S.k += (S.kt - S.k) * 0.012;
       S.h += S.k * STEP;
@@ -77,11 +91,11 @@ export class Road {
       if (B.pass) { const ph = Math.min(1, bi.f / (bi.L * 0.9)); base += 0.07 * bi.L * 0.45 * Math.sin(Math.PI * ph); }   // подъём на перевал и спуск
       const mg = B.maxGrade || 0.065;
       const gt = Math.max(-mg, Math.min(mg, (base - S.y) * (B.pass ? 0.007 : 0.004) + (fbm(s * 0.004, 3.1) - 0.5) * B.grade * 2));
-      S.g += ((inTun || inBr ? 0 : gt) - S.g) * 0.01;
+      S.g += ((inTun || inBr || S.ev ? 0 : gt) - S.g) * 0.01;
       S.y += S.g * STEP;
       S.x += Math.sin(S.h) * STEP; S.z += Math.cos(S.h) * STEP;
       S.cliff = (S.cliff ?? 1) + ((S.side || 1) - (S.cliff ?? 1)) * 0.012;      // сторона скалы меняется плавно
-      P.push({ s, x: S.x, y: S.y, z: S.z, h: S.h, k: S.k, tun: inTun, br: inBr, cliff: S.cliff });
+      P.push({ s, x: S.x, y: S.y + off, z: S.z, h: S.h, k: S.k, tun: inTun || off < -9.4, br: inBr || riv > 0.02, cliff: S.cliff, off, riv, ea, eb });
     }
   }
   // кадр в точке s: позиция, направление вперёд и вправо
@@ -90,7 +104,7 @@ export class Road {
     const h = a.h + (b.h - a.h) * t;
     o.x = a.x + (b.x - a.x) * t; o.y = a.y + (b.y - a.y) * t; o.z = a.z + (b.z - a.z) * t; o.h = h;
     o.fx = Math.sin(h); o.fz = Math.cos(h); o.rx = -Math.cos(h); o.rz = Math.sin(h);
-    o.k = a.k; o.grade = (b.y - a.y) / STEP; o.tun = a.tun; o.br = a.br;
+    o.k = a.k; o.grade = (b.y - a.y) / STEP; o.tun = a.tun; o.br = a.br; o.off = a.off + (b.off - a.off) * t; o.riv = a.riv; o.ea = a.ea; o.eb = a.eb;
     return o;
   }
   pos(s, u, o = {}) { const f = this.frame(s, o); o.x = f.x + f.rx * u; o.z = f.z + f.rz * u; return o; }
@@ -199,7 +213,7 @@ export class Road {
   sideH(key, s, d, side, pt) {
     const n = fbm(s * 0.006 + side * 13, d * 0.012, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
     switch (key) {
-      case 'city': return -0.25 + sstep(220, 600, d) * n * 40;
+      case 'city': return -0.25 - (pt.off || 0) + sstep(220, 600, d) * n * 40 * (1 - (pt.riv || 0)) - (pt.riv || 0) * (7 + n * 2);
       case 'desert': return -0.4 + sstep(8, 60, d) * (n2 * 10 + n * 22) + sstep(500, 900, d) * 120 * sstep(0.55, 0.62, n);
       case 'canyon': return -0.4 + sstep(10, 40, d) * (50 + n * 60) * sstep(0.25, 0.4, n * 0.6 + 0.25) + sstep(40, 120, d) * 30 * n2;
       case 'mountains': return -0.5 + sstep(9, 30, d) * (d - 9) * (0.7 + n * 0.9) + n2 * 6 * sstep(5, 20, d);
@@ -343,12 +357,13 @@ export class Road {
     // мост: настил снизу, опоры в воду
     if (br) {
       const piers = [];
-      for (let s = Math.ceil(s0 / 40) * 40; s < s1; s += 40) { const f = F(s); if (!f.br) continue; for (const u of [-4, 8]) { const h = f.y - SEA_Y + 4; const g = new THREE.CylinderGeometry(1.1, 1.3, h, 12); g.translate(f.x + f.rx * u, f.y - h / 2 - 0.6, f.z + f.rz * u); piers.push(g.toNonIndexed()); } }
+      for (let s = Math.ceil(s0 / 40) * 40; s < s1; s += 40) { const f = F(s); if (!f.br) continue; for (const u of [-4, 8]) { const h = f.off ? f.off + 8 : f.y - SEA_Y + 4; const g = new THREE.CylinderGeometry(1.1, 1.3, h, 12); g.translate(f.x + f.rx * u, f.y - h / 2 - 0.6, f.z + f.rz * u); piers.push(g.toNonIndexed()); } }
       const slab = []; let n = 0; const sidx = [];
       for (let s = s0; s <= s1 + 0.01; s += STEP) { const f = F(s); for (const u of [ROAD.left - 0.6, ROAD.right + 0.6]) slab.push(f.x + f.rx * u, f.y - 1.2, f.z + f.rz * u); if (n) { const a = (n - 1) * 2; sidx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } n++; }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(slab, 3)); g.setIndex(sidx); g.computeVertexNormals(); add(g, this.M.concrete);
       if (piers.length) add(mergeGeometries(piers), this.M.concrete);
     }
+    if (B.works) this.cityWorks(s0, s1, add);
     // тоннель: свод, лампы на потолке, световые пятна, порталы
     if (tun0) this.buildTunnel(group, s0, s1, add);
     // фонари
@@ -368,6 +383,51 @@ export class Road {
     this.decorate(group, key, s0, s1, F, add);
     this.scene.add(group);
     return group;
+  }
+
+  // город: подпорные стены рамп, перекрытие над тоннелем (улица сверху), река под мостом, арки моста
+  cityWorks(s0, s1, add) {
+    const F = s => this.frame(s), M = this.M;
+    if (!M.wall) {
+      M.wall = new THREE.MeshStandardMaterial({ color: 0x9d9a94, roughness: 0.85, map: TEX.noise, normalMap: TEX.noiseN, side: THREE.DoubleSide });
+      M.river = new THREE.MeshStandardMaterial({ color: 0x1b3140, roughness: 0.12, metalness: 0.2, emissive: 0x06121c, emissiveIntensity: 1, normalMap: TEX.noiseN.clone(), normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 1.4 });
+      M.river.normalMap.repeat.set(40, 40); M.river.normalMap.wrapS = M.river.normalMap.wrapT = THREE.RepeatWrapping; M.river.normalMap.needsUpdate = true;
+      M.steel = new THREE.MeshStandardMaterial({ color: 0x8a939c, roughness: 0.5, metalness: 0.6, emissive: 0x6fb4ff, emissiveIntensity: 0 });
+    }
+    const strip = (rows, mat, sh = true) => {   // rows: [[x,y,z,x,y,z] | null] вдоль s, полоса из пар точек
+      const pos = [], idx = []; let prev = -1;
+      for (const r of rows) { if (!r) { prev = -1; continue; } const k = pos.length / 3; pos.push(...r); if (prev >= 0) idx.push(prev, prev + 1, k, prev + 1, k + 1, k); prev = k; }
+      if (!idx.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const uv = new Float32Array(pos.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = (pos[i * 3] + pos[i * 3 + 2]) / 8; uv[i * 2 + 1] = pos[i * 3 + 1] / 8; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      add(g, mat, sh);
+    };
+    const P = (f, u, y) => [f.x + f.rx * u, f.y + y, f.z + f.rz * u];
+    const walls = [[], []], deck = [], deckE = [[], []], water = [], arch = [[], []], hang = [];
+    let any = false;
+    for (let s = s0; s <= s1 + 0.01; s += STEP) {
+      const f = F(s), o = f.off || 0; if (Math.abs(o) > 0.05 || f.riv) any = true;
+      // стены рамп: от дороги до уровня улицы (над водой и в тоннеле не нужны)
+      [ROAD.left - 0.7, ROAD.right + 0.7].forEach((u, i) => walls[i].push(Math.abs(o) > 0.3 && !f.tun && f.riv < 0.02 ? [...P(f, u, Math.min(0, -o) - 0.3), ...P(f, u, Math.max(0, -o) + (o < 0 ? 0.9 : 0))] : null));
+      // перекрытие над тоннелем на уровне улицы
+      const top = -o - 0.15;
+      deck.push(f.tun ? [...P(f, ROAD.left - 1.5, top), ...P(f, ROAD.right + 1.5, top)] : null);
+      [ROAD.left - 1.5, ROAD.right + 1.5].forEach((u, i) => deckE[i].push(f.tun ? [...P(f, u, 8.4), ...P(f, u, top)] : null));
+      // река
+      water.push(f.riv > 0.02 ? [...P(f, -900, -o - 4.6), ...P(f, 900, -o - 4.6)] : null);
+      // арки моста над рекой
+      if (f.ea && f.eb && s > f.ea + 40 && s < f.eb - 40) {
+        const a = Math.sin(Math.PI * (s - f.ea - 40) / (f.eb - f.ea - 80)) * 16;
+        [ROAD.left - 1.1, ROAD.right + 1.1].forEach((u, i) => arch[i].push([...P(f, u - 0.35, a + 0.6), ...P(f, u + 0.35, a + 0.6)], [...P(f, u, a + 0.25), ...P(f, u, a + 1.0)]));
+        if (Math.round(s) % 8 === 0 && a > 1.5) for (const u of [ROAD.left - 1.1, ROAD.right + 1.1]) { const g = new THREE.BoxGeometry(0.16, a, 0.16); g.translate(0, a / 2 + 0.5, 0); g.rotateY(f.h); g.translate(...P(f, u, 0)); hang.push(g); }
+      } else for (const i of [0, 1]) arch[i].push(null, null);
+    }
+    if (!any) return;
+    for (const w of walls) strip(w, M.wall);
+    strip(deck, M.wall); for (const e of deckE) strip(e, M.wall);
+    strip(water, M.river, false);
+    for (const a of arch) { strip(a.filter((_, k) => k % 2 === 0), M.steel); strip(a.filter((_, k) => k % 2 === 1), M.steel); }
+    if (hang.length) add(mergeGeometries(hang), M.steel);
+    this.steel = M.steel;
   }
 
   buildTunnel(group, s0, s1, add) {
@@ -798,7 +858,12 @@ export class Road {
   cityBlocks(group, s0, s1, F, add, glb) {
     const FM = this.facadeMats(), fboxes = FM.map(() => []), BK = this.bldKit(), BN = BK ? Object.keys(BK) : [];
     let lastB = '';
-    const boxes = [], roofs = [], signs = [], ledges = [], shops = [], dark = [], reds = [];
+    // участок годится: не над рекой (тоннель под землёй строить не мешает)
+    const okLot = (s, a, f) => ![F(s), f, F(s + a)].some(q => q.br || (q.tun && !q.off) || q.riv > 0);
+    // на внутренней стороне поворота дуга короче — шаг больше, чтобы дома не налезали друг на друга
+    const adv = (a, f, side, d) => Math.sign(f.k) === side ? a / Math.max(0.35, 1 - Math.abs(f.k) * d) : a;
+    const boxes = [], roofs = [], signs = [], ledges = [], shops = [], dark = [], reds = [], balc = [], rails = [];
+    const RESI = [1, 2, 3].filter(i => FM[i]), OFFI = FM.map((m, i) => i).filter(i => FM[i] && !RESI.includes(i));
     const place = (g, f, u, y = 0) => { g.rotateY(f.h); g.translate(f.x + f.rx * u, f.y + y, f.z + f.rz * u); return g.index ? g.toNonIndexed() : g; };
     let fi = -1, ox = 0, oy = 0;
     const tower = (lw, hgt, aw, y0) => {      // lw — поперёк дороги, aw — вдоль; окна в масштабе этажей
@@ -816,14 +881,15 @@ export class Road {
           const b = BK[n], k = Math.floor(rnd() * 4), sc = rr(0.92, 1.08), swap = k % 2 === 1;
           const bl = (swap ? b.size.z : b.size.x) * sc, ba = (swap ? b.size.x : b.size.z) * sc, off = rr(14, 30);
           const f = F(s + ba / 2), edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * (off + bl / 2);
-          if (!f.tun && !f.br) glb(b, f.x + f.rx * u, f.y - 0.25, f.z + f.rz * u, f.h + k * Math.PI / 2, sc);
-          s += ba + rr(6, 16); continue;
+          if (okLot(s, ba, f)) glb(b, f.x + f.rx * u, f.y - (f.off || 0) - 0.25, f.z + f.rz * u, f.h + k * Math.PI / 2, sc);
+          s += adv(ba + rr(6, 16), f, side, off + bl); continue;
         }
         const aw = rr(18, 40), lw = rr(18, 34), hgt = rnd() < 0.15 ? rr(110, 190) : rr(24, 90), off = rr(16, 40);
-        const f = F(s + aw / 2), edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * (off + lw / 2);
-        if (!f.tun && !f.br) {
+        const f0 = F(s + aw / 2), f = Object.assign({}, f0, { y: f0.y - (f0.off || 0) }), edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * (off + lw / 2);
+        const resi = RESI.length && rnd() < 0.5;    // жилая высотка: «жилой» фасад и балконы на каждом этаже
+        if (okLot(s, aw, f0)) {
           const tiered = hgt > 60 && rnd() < 0.65, h1 = tiered ? hgt * rr(0.5, 0.72) : hgt;
-          fi = FM.length ? Math.floor(rnd() * FM.length) : -1; ox = Math.floor(rnd() * 8) / 8; oy = Math.floor(rnd() * 4) / 4;
+          fi = FM.length ? (resi ? RESI[Math.floor(rnd() * RESI.length)] : OFFI[Math.floor(rnd() * OFFI.length)]) : -1; ox = Math.floor(rnd() * 8) / 8; oy = Math.floor(rnd() * 4) / 4;
           const B = fi >= 0 ? fboxes[fi] : boxes;
           B.push(place(tower(lw, h1 + 0.3, aw, -0.3), f, u));
           let top = h1, tw = lw, ta = aw;
@@ -832,9 +898,21 @@ export class Road {
             ledges.push(place(new THREE.BoxGeometry(lw + 0.6, 0.9, aw + 0.6).translate(0, h1 + 0.45, 0), f, u));
             B.push(place(tower(tw, hgt - h1, ta, h1 + 0.9), f, u)); top = hgt + 0.9;
           }
+          if (resi && fi >= 0) {
+            // балконы по рядам окон фасада (ряд = tile / rows метров), сплошной лентой вдоль длинных сторон, со стеклянным ограждением
+            const F0 = FACADES[fi], rowH = F0.t / F0.r;
+            for (let y = (Math.ceil((6 / F0.t + oy) * F0.r) / F0.r - oy) * F0.t; y < h1 - 3; y += rowH) {
+              for (const sx of [-1, 1]) {
+                balc.push(place(new THREE.BoxGeometry(1.6, 0.3, aw - 1.2).translate(sx * (lw / 2 + 0.8), y, 0), f, u));
+                rails.push(place(new THREE.BoxGeometry(0.05, 1.05, aw - 1.2).translate(sx * (lw / 2 + 1.57), y + 0.66, 0), f, u));
+              }
+              if (Math.round(y / rowH) % 2 === 0) for (const sx of [-1, 1]) for (const sz of [-1, 1]) dark.push(place(new THREE.BoxGeometry(1.6, rowH - 0.2, 0.18).translate(sx * (lw / 2 + 0.8), y + rowH / 2, sz * (aw / 2 - 0.7)), f, u));   // боковые стенки лоджий
+            }
+          } else {
           // межэтажные карнизы
           const every = rr(14, 26);
           for (let y = 6 + every; y < h1 - 4; y += every) ledges.push(place(new THREE.BoxGeometry(lw + 0.5, 0.35, aw + 0.5).translate(0, y, 0), f, u));
+          }
           ledges.push(place(new THREE.BoxGeometry(tw + 0.9, 1.0, ta + 0.9).translate(0, top + 0.5, 0), f, u));
           // крыша: парапет, кондиционеры, бак, антенна
           roofs.push(place(new THREE.BoxGeometry(tw * rr(0.3, 0.55), rr(2, 5), ta * rr(0.3, 0.55)).translate(rr(-2, 2), top + 2, rr(-2, 2)), f, u));
@@ -851,9 +929,11 @@ export class Road {
             sg.rotateY(rot); sg.translate(0, rr(8, Math.min(h1 - 4, 30)), 0); signs.push(place(sg, f, u - side * (lw / 2 + 0.25)));
           }
         }
-        s += aw + rr(4, 14);
+        s += adv(aw + rr(4, 14), f0, side, off + lw);
       }
     }
+    if (balc.length) add(mergeGeometries(balc), this.M.balc || (this.M.balc = new THREE.MeshStandardMaterial({ color: 0xc8c2b6, roughness: 0.8, map: TEX.noise, emissive: 0x8a6c4c, emissiveIntensity: 0 })));
+    if (rails.length) add(mergeGeometries(rails), this.M.balcGlass || (this.M.balcGlass = new THREE.MeshStandardMaterial({ color: 0x8fa4b4, roughness: 0.08, metalness: 0.5, transparent: true, opacity: 0.45, depthWrite: false, envMapIntensity: 1.3 })), false);
     if (boxes.length) add(mergeGeometries(boxes), this.M.facade);
     fboxes.forEach((b, i) => { if (b.length) add(mergeGeometries(b), FM[i]); });
     if (roofs.length) add(mergeGeometries(roofs), this.M.roof);
