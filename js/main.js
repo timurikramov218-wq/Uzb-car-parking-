@@ -215,22 +215,8 @@ const audio = {
   whoosh() { if (!this.ctx) return; const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 0.35, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length); const s = c.createBufferSource(); s.buffer = b; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; const g = c.createGain(); g.gain.value = 0.35; s.connect(f); f.connect(g); g.connect(this.m); s.start(); },
 };
 
-// ---------- цвет интерфейса ----------
-const THEMES = {
-  blue: ['#1f7bff', '#35d4ff', '0,20,60'], orange: ['#ff5b1f', '#ffb21a', '40,10,0'], pink: ['#ff2d87', '#ff8ac4', '60,0,25'],
-  green: ['#12c25e', '#b8f03a', '0,40,10'], purple: ['#7b3cff', '#e06bff', '30,0,60'], red: ['#e8132b', '#ff7a3d', '60,0,0'], gold: ['#e89a00', '#ffe14a', '50,30,0'],
-};
-const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',');
-let TH = {};
-function setTheme(k) {
-  if (!THEMES[k]) k = 'blue'; save.theme = k; persist();
-  const [a, b, ink] = THEMES[k], st = document.documentElement.style;
-  TH = { a, rgb: rgbOf(a) };
-  st.setProperty('--acc', a); st.setProperty('--acc2', b); st.setProperty('--g1', rgbOf(a)); st.setProperty('--g2', rgbOf(b)); st.setProperty('--ink', ink);
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#07080c');
-  for (const el of document.querySelectorAll('#themes button')) el.classList.toggle('on', el.dataset.k === k);
-}
-{ const box = $('themes'); for (const k in THEMES) { const b = document.createElement('button'); b.dataset.k = k; b.setAttribute('aria-label', 'Цвет ' + k); b.style.background = `linear-gradient(135deg, ${THEMES[k][0]}, ${THEMES[k][1]})`; b.onclick = () => setTheme(k); box.append(b); } setTheme(save.theme); }
+// ---------- цвет интерфейса: чёрно-белый ----------
+const TH = { a: '#ffffff', rgb: '255,255,255' };
 
 // ---------- очки ----------
 function pop(text, cls = '', pts = '') {
@@ -248,14 +234,12 @@ function startOf(key) {
   for (let i = 0; i < 60; i++) { const f = road.frame(s); if (!f.tun && !f.br && Math.abs(f.off || 0) < 0.05) break; s += 25; }
   return s;
 }
+const randBiome = () => { const l = ORDER.filter(k => k !== save.start); return l[Math.floor(Math.random() * l.length)]; };
 function pickBiome(key, preview = true) {
   if (!BIOMES[key]) key = ORDER[0];
   save.start = key; persist();
-  for (const b of document.querySelectorAll('#biomes button')) b.classList.toggle('on', b.dataset.k === key);
-  $('run-loc').textContent = BIOMES[key].name;
   if (preview && !playing) { traffic.reset(); P.s = startOf(key); P.u = 5.25; lastBiome = ''; }   // куски подгрузятся по 2 за кадр, без зависания
 }
-{ const box = $('biomes'); ORDER.forEach((k, i) => { const b = document.createElement('button'); b.dataset.k = k; b.innerHTML = `<i>${i + 1}</i>${BIOMES[k].name}`; b.onclick = () => pickBiome(k); box.append(b); }); }
 function startRun() {
   if (!garage || document.getElementById('boot')) return;
   audio.init(); wreck = 0; slowT = 0; timeScale = 1;
@@ -281,8 +265,8 @@ function endRun() {
   showBest();
 }
 function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
-function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); showBest(); }
-function showBest() { $('best').innerHTML = save.best ? `Рекорд · ${save.bestKm.toFixed(1)} км<b>${fmt(save.best)}</b>` : ''; }
+function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(randBiome()); showBest(); }
+function showBest() { $('best').innerHTML = save.best ? `Рекорд<b>${fmt(save.best)}</b>` : ''; }
 $('btn-run').onclick = startRun; $('btn-again').onclick = startRun; $('btn-restart').onclick = startRun;
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
@@ -370,7 +354,7 @@ $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   // в меню: крутить машину пальцем/мышью (как в автосалоне)
   const mn = $('menu');
-  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a, #biomes, #themes, #paints')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a, #paints')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
   addEventListener('pointermove', e => { const d = showroom.drag; if (!d || d.id !== e.pointerId) return; showroom.yaw -= (e.clientX - d.x) * 0.008; showroom.pitch = Math.max(-0.1, Math.min(0.9, showroom.pitch + (e.clientY - d.y) * 0.004)); d.x = e.clientX; d.y = e.clientY; showroom.idle = 0; });
   addEventListener('pointerup', e => { if (showroom.drag && showroom.drag.id === e.pointerId) showroom.drag = null; });
 }
@@ -573,8 +557,8 @@ function drawTacho() {
   g.fillStyle = 'rgba(255,255,255,0.45)'; g.font = '700 13px Barlow, sans-serif'; g.textAlign = 'center'; g.fillText('×1000 об/мин', c, c - 82);
   // нитро — дуга внизу
   const n0 = Math.PI * 0.32, n1 = Math.PI * 0.68;
-  g.beginPath(); g.arc(c, c, R + 4, n1, n0, true); g.strokeStyle = 'rgba(52,215,255,0.18)'; g.lineWidth = 7; g.stroke();
-  g.beginPath(); g.arc(c, c, R + 4, n1, n1 - (n1 - n0) * P.nitro, true); g.strokeStyle = '#34d7ff'; g.stroke();
+  g.beginPath(); g.arc(c, c, R + 4, n1, n0, true); g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 7; g.stroke();
+  g.beginPath(); g.arc(c, c, R + 4, n1, n1 - (n1 - n0) * P.nitro, true); g.strokeStyle = '#ffffff'; g.stroke();
   // стрелка
   const na = ang(needle), nx = Math.cos(na), ny = Math.sin(na), px = -ny, py = nx;
   g.save(); g.shadowColor = TH.a; g.shadowBlur = 14;
@@ -633,9 +617,9 @@ function frame() {
     P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
     showroom.idle += dt; if (!showroom.drag && showroom.idle > 3) showroom.yaw += dt * 0.22;
     garage.yaw = showroom.yaw; garage.place(car);
-    const a = 0.62, d = 7.6, cp = Math.cos(showroom.pitch), wide = camera.aspect > 1.2;
+    const a = 0.62, d = 7.4, cp = Math.cos(showroom.pitch), wide = camera.aspect > 1.2;
     camera.position.set(Math.sin(a) * d * cp, 1.05 + Math.sin(showroom.pitch) * d, Math.cos(a) * d * cp);
-    { const off = wide ? 2.0 : 0, l = Math.hypot(camera.position.x, camera.position.z); camera.lookAt(-camera.position.z / l * off, wide ? 0.62 : 1.3, camera.position.x / l * off); }
+    camera.lookAt(0, wide ? -0.2 : 0.2, 0);
     camera.fov = 44; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
     renderer.toneMappingExposure = 0.92; bloom.strength = 0.22; grade.uniforms.uSunI.value = 0; grade.uniforms.uTint.value.setRGB(1, 1, 1); grade.uniforms.uBlur.value = 0;
     for (const o of HL.spots) o.intensity = 0; for (const o of [...HL.beams, ...HL.glows, ...HL.streaks, ...brakeGlow]) o.visible = false;
@@ -719,7 +703,7 @@ function setPaint(p, store = true) {
 }
 {
   const box = $('paints');
-  for (const p of PAINTS) { const b = document.createElement('button'); b.dataset.p = p; b.setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); if (p === 'orig') b.textContent = 'З'; else b.style.background = p; b.onclick = () => setPaint(p); box.append(b); }
+  for (const p of PAINTS) { const b = document.createElement('button'); b.dataset.p = p; b.setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); b.style.background = p === 'orig' ? 'conic-gradient(#fff 0 25%, #000 0 50%, #fff 0 75%, #000 0)' : p; b.onclick = () => setPaint(p); box.append(b); }
   const keys = Object.keys(CARS), step = d => { if (!garage) return; selectCar(keys[(keys.indexOf(save.car) + d + keys.length) % keys.length]); showroom.idle = 0; };
   $('car-prev').onclick = () => step(-1); $('car-next').onclick = () => step(1);
 }
@@ -727,16 +711,13 @@ function setPaint(p, store = true) {
 // ---------- запуск ----------
 // ---------- заставка загрузки: настоящий прогресс по шагам + плавная полоса ----------
 const bootUI = (() => {
-  const TIPS = ['Обгоняй машины впритирку — растёт множитель очков', 'Встречка даёт больше очков, но и риск выше', 'Нитро — Shift или кнопка N₂O, заряжается само', 'Камера: кнопка сверху или клавиша C', 'Выбери локацию старта внизу главного меню', '13 локаций: от ночного города до заснеженного перевала'];
   let target = 0, shown = 0, done = false, ti = 0, tipT = 0;
-  const bar = $('boot-bar'), pct = $('boot-p'), txt = $('boot-t'), tip = $('boot-tip');
-  tip.textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+  const bar = $('boot-bar'), pct = $('boot-p'), txt = $('boot-t');
   (function tick() {
     if (done && shown > 0.995) return;
     // ползём к цели и чуть дальше (пока идёт шаг), чтобы полоса не стояла
     shown += (Math.min(1, target + (done ? 0 : 0.06)) - shown) * 0.06; if (done) shown += (1 - shown) * 0.2;
     bar.style.width = (shown * 100).toFixed(1) + '%'; pct.textContent = Math.min(100, Math.floor(shown * 100)) + '%';
-    if ((tipT += 1) > 260) { tipT = 0; ti++; tip.textContent = TIPS[(TIPS.indexOf(tip.textContent) + 1) % TIPS.length]; tip.style.animation = 'none'; void tip.offsetWidth; tip.style.animation = ''; }
     requestAnimationFrame(tick);
   })();
   return {
@@ -762,8 +743,7 @@ const bootUI = (() => {
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
   ring = farMountains(); scene.add(ring);
   applyGfx();
-  pickBiome(save.start); road.prime(P.s); updateEnv(0);
-  $('load').textContent = isTouch ? 'Стрелки слева — руль · справа газ, тормоз, ручник и нитро · проведи пальцем по экрану — обзор вокруг машины' : 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · H — фары · мышью — обзор · P — пауза';
+  pickBiome(randBiome()); road.prime(P.s); updateEnv(0);
   showBest();
   bootUI.step(0.85, 'Подготовка гаража');
   await new Promise(r => setTimeout(r, 30));
