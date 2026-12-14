@@ -18,7 +18,7 @@ import { PHOTO } from './textures.js';
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
 const SAVE = 'shashki-mania-v1';
-const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0, lights: 0, start: 'city' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0, lights: 0, start: 'city', theme: 'blue' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
 
 // ---------- рендер: HDR, тени, ACES, свечение (bloom) ----------
@@ -214,6 +214,23 @@ const audio = {
   whoosh() { if (!this.ctx) return; const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 0.35, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length); const s = c.createBufferSource(); s.buffer = b; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; const g = c.createGain(); g.gain.value = 0.35; s.connect(f); f.connect(g); g.connect(this.m); s.start(); },
 };
 
+// ---------- цвет интерфейса ----------
+const THEMES = {
+  blue: ['#1f7bff', '#35d4ff', '0,20,60'], orange: ['#ff5b1f', '#ffb21a', '40,10,0'], pink: ['#ff2d87', '#ff8ac4', '60,0,25'],
+  green: ['#12c25e', '#b8f03a', '0,40,10'], purple: ['#7b3cff', '#e06bff', '30,0,60'], red: ['#e8132b', '#ff7a3d', '60,0,0'], gold: ['#e89a00', '#ffe14a', '50,30,0'],
+};
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',');
+let TH = {};
+function setTheme(k) {
+  if (!THEMES[k]) k = 'blue'; save.theme = k; persist();
+  const [a, b, ink] = THEMES[k], st = document.documentElement.style;
+  TH = { a, rgb: rgbOf(a) };
+  st.setProperty('--acc', a); st.setProperty('--acc2', b); st.setProperty('--g1', rgbOf(a)); st.setProperty('--g2', rgbOf(b)); st.setProperty('--ink', ink);
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#07080c');
+  for (const el of document.querySelectorAll('#themes button')) el.classList.toggle('on', el.dataset.k === k);
+}
+{ const box = $('themes'); for (const k in THEMES) { const b = document.createElement('button'); b.dataset.k = k; b.setAttribute('aria-label', 'Цвет ' + k); b.style.background = `linear-gradient(135deg, ${THEMES[k][0]}, ${THEMES[k][1]})`; b.onclick = () => setTheme(k); box.append(b); } setTheme(save.theme); }
+
 // ---------- очки ----------
 function pop(text, cls = '', pts = '') {
   const d = document.createElement('div'); d.className = 'pop ' + cls; d.innerHTML = '<span></span><i></i>'; d.firstChild.textContent = text; d.lastChild.textContent = pts;
@@ -351,7 +368,7 @@ $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   // в меню: крутить машину пальцем/мышью (как в автосалоне)
   const mn = $('menu');
-  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a, #biomes')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a, #biomes, #themes')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
   addEventListener('pointermove', e => { const d = showroom.drag; if (!d || d.id !== e.pointerId) return; showroom.yaw -= (e.clientX - d.x) * 0.008; showroom.pitch = Math.max(-0.1, Math.min(0.9, showroom.pitch + (e.clientY - d.y) * 0.004)); d.x = e.clientX; d.y = e.clientY; showroom.idle = 0; });
   addEventListener('pointerup', e => { if (showroom.drag && showroom.drag.id === e.pointerId) showroom.drag = null; });
 }
@@ -535,15 +552,15 @@ function drawTacho() {
   g.beginPath(); g.arc(c, c, R - 4, 0, Math.PI * 2); g.fillStyle = 'rgba(10,11,15,0.55)'; g.fill();
   g.lineCap = 'butt';
   g.beginPath(); g.arc(c, c, R - 22, a0, a0 + sw); g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 16; g.stroke();
-  g.beginPath(); g.arc(c, c, R - 22, ang(6800), a0 + sw); g.strokeStyle = 'rgba(255,91,31,0.55)'; g.stroke();
+  g.beginPath(); g.arc(c, c, R - 22, ang(6800), a0 + sw); g.strokeStyle = `rgba(${TH.rgb},0.55)`; g.stroke();
   // обороты
   const rpm = playing ? P.rpm : 0;
-  g.beginPath(); g.arc(c, c, R - 22, a0, ang(rpm)); g.strokeStyle = rpm > 6800 ? '#ff6a1c' : '#ffffff'; g.lineWidth = 16; g.stroke();
+  g.beginPath(); g.arc(c, c, R - 22, a0, ang(rpm)); g.strokeStyle = rpm > 6800 ? TH.a : '#ffffff'; g.lineWidth = 16; g.stroke();
   // деления и цифры
   g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = 'italic 800 26px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (let k = 0; k <= 8; k++) {
     const a = ang(k * 1000), cs = Math.cos(a), sn = Math.sin(a);
-    g.beginPath(); g.moveTo(c + cs * (R - 2), c + sn * (R - 2)); g.lineTo(c + cs * (R - 14), c + sn * (R - 14)); g.strokeStyle = k >= 7 ? '#ff6a1c' : 'rgba(255,255,255,0.8)'; g.lineWidth = 4; g.stroke();
+    g.beginPath(); g.moveTo(c + cs * (R - 2), c + sn * (R - 2)); g.lineTo(c + cs * (R - 14), c + sn * (R - 14)); g.strokeStyle = k >= 7 ? TH.a : 'rgba(255,255,255,0.8)'; g.lineWidth = 4; g.stroke();
     g.fillText(k, c + cs * (R - 52), c + sn * (R - 52));
     if (k < 8) { const a2 = ang(k * 1000 + 500); g.beginPath(); g.moveTo(c + Math.cos(a2) * (R - 2), c + Math.sin(a2) * (R - 2)); g.lineTo(c + Math.cos(a2) * (R - 9), c + Math.sin(a2) * (R - 9)); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2; g.stroke(); }
   }
@@ -564,7 +581,7 @@ function drawMap() {
   for (const t of traffic.cars) { const f = road.frame(t.s, fr2), [x, y] = to(f.x + f.rx * t.u, f.z + f.rz * t.u); g.fillStyle = t.dir < 0 ? '#ffcf3a' : '#ffffff'; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
   g.restore();
   // игрок — стрелка
-  g.save(); g.translate(c, cy); g.beginPath(); g.moveTo(0, -16); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fillStyle = '#ff6a1c'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.restore();
+  g.save(); g.translate(c, cy); g.beginPath(); g.moveTo(0, -16); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fillStyle = TH.a; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); g.restore();
 }
 const fr2 = {};
 

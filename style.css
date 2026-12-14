@@ -1,7 +1,7 @@
 /* Шашки Мания — интерфейс: тёмное стекло, оранжево-янтарный акцент, косые срезы, крупные кнопки под палец. */
 :root {
   --bg: #07080c; --glass: rgba(12, 14, 20, 0.58); --glass2: rgba(16, 18, 26, 0.86); --line: rgba(255, 255, 255, 0.14); --text: #fff; --muted: #9da3b4;
-  --acc: #ff5b1f; --acc2: #ffb21a; --grad: linear-gradient(100deg, #ff4a1c 0%, #ff7a1a 55%, #ffb21a 100%);
+  --acc: #1f7bff; --acc2: #35d4ff; --g1: 31,123,255; --g2: 53,212,255; --ink: 0,20,60; --grad: linear-gradient(100deg, var(--acc) 0%, var(--acc2) 100%);
   --cool: #34d7ff; --gold: #ffd23f; --red: #ff3b4e;
   --display: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "Barlow", system-ui, sans-serif;
   --cut: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
@@ -31,18 +31,18 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .m-nav { display: grid; gap: 10px; }
 /* главная кнопка старта */
 .go { position: relative; display: grid; gap: 2px; padding: 18px 92px 18px 26px; min-height: 150px; align-content: end; background: var(--grad); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 26px), calc(100% - 26px) 100%, 0 100%);
-  box-shadow: 0 10px 40px rgba(255,90,30,0.35); transition: transform .15s, filter .15s; overflow: hidden; }
+  box-shadow: 0 10px 40px rgba(var(--g1),0.35); transition: transform .15s, filter .15s; overflow: hidden; }
 .go::before { content: ""; position: absolute; inset: -40% auto -40% -30%; width: 40%; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent); transform: skewX(-20deg); animation: shine 3.2s 1s ease-in-out infinite; }
 @keyframes shine { 0% { left: -40%; } 45%, 100% { left: 130%; } }
 .go:hover { filter: brightness(1.08); } .go:active { transform: scale(0.985); }
-.go-k { font: 800 12px var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: rgba(40,10,0,0.75); }
-.go-t { font: italic 900 72px/0.85 var(--display); text-transform: uppercase; letter-spacing: -0.01em; text-shadow: 0 3px 0 rgba(120,30,0,0.25); }
+.go-k { font: 800 12px var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: rgba(var(--ink),0.75); }
+.go-t { font: italic 900 72px/0.85 var(--display); text-transform: uppercase; letter-spacing: -0.01em; text-shadow: 0 3px 0 rgba(var(--ink),0.25); }
 .go-l { display: flex; align-items: center; gap: 6px; margin-top: 6px; font: italic 800 19px var(--display); text-transform: uppercase; color: #fff; }
 .go-l svg { width: 18px; height: 18px; }
 .go-arrow { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); width: 58px; height: 58px; border-radius: 50%; background: #120a06; display: grid; place-items: center; transition: transform .2s; }
 .go-arrow svg { width: 28px; height: 28px; stroke: var(--acc2); stroke-width: 2.6; }
 .go:hover .go-arrow { transform: translate(4px, -50%); }
-.go kbd { position: absolute; right: 24px; top: 16px; border-color: rgba(40,10,0,0.45); color: rgba(40,10,0,0.75); }
+.go kbd { position: absolute; right: 24px; top: 16px; border-color: rgba(var(--ink),0.45); color: rgba(var(--ink),0.75); }
 .m-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .nb { display: flex; align-items: center; gap: 12px; height: 66px; padding: 0 16px; background: var(--glass); border: 1px solid var(--line); border-left: 3px solid var(--acc); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: background .15s, transform .15s; }
 .nb:hover:not(:disabled) { background: rgba(255,255,255,0.12); } .nb:active:not(:disabled) { transform: scale(0.97); }
@@ -51,6 +51,10 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .nb small { font: 800 10px var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
 .nb b { font: italic 900 20px/1 var(--display); text-transform: uppercase; }
 .nb:disabled { opacity: 0.5; cursor: default; border-left-color: var(--muted); } .nb:disabled svg { color: var(--muted); }
+.m-colors { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.m-colors > span { font: 800 10px var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin-right: auto; }
+.m-colors button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); transition: transform .15s; }
+.m-colors button.on { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 0 3px rgba(255,255,255,0.15); }
 .m-help { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: rgba(10,12,18,0.45); border: 1px solid rgba(255,255,255,0.08); font-size: 12.5px; line-height: 1.5; color: #cfd3de; }
 .m-help svg { width: 24px; height: 24px; color: var(--muted); margin-top: 1px; }
 .best { grid-area: best; justify-self: end; text-align: right; animation: rise .5s .1s both; }
@@ -98,7 +102,7 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .btn { display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 22px; background: rgba(255,255,255,0.08); border: 1px solid var(--line); font: italic 900 22px var(--display); text-transform: uppercase; letter-spacing: 0.02em; transition: background .15s, transform .15s; clip-path: var(--cut); white-space: nowrap; }
 .btn svg { width: 22px; height: 22px; }
 .btn:hover { background: rgba(255,255,255,0.18); } .btn:active { transform: scale(0.98); }
-.btn.primary { background: var(--grad); border: 0; box-shadow: 0 8px 30px rgba(255,90,30,0.3); }
+.btn.primary { background: var(--grad); border: 0; box-shadow: 0 8px 30px rgba(var(--g1),0.3); }
 #btn-resume svg { fill: currentColor; }
 .card.side .btn { width: min(380px, 80vw); height: 64px; }
 .row .btn { justify-content: center; }
@@ -161,7 +165,7 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 #touch { position: fixed; left: 0; right: 0; bottom: 0; height: 240px; z-index: 11; pointer-events: none; }
 #touch button { pointer-events: auto; touch-action: none; display: grid; place-items: center; align-content: center; gap: 2px; color: #fff; background: rgba(12,14,20,0.42); border: 2px solid rgba(255,255,255,0.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   font: 800 11px var(--body); letter-spacing: 0.12em; text-transform: uppercase; text-align: center; transition: transform .08s, background .08s; }
-#touch button.on { transform: scale(0.94); background: rgba(255,91,31,0.45); border-color: var(--acc2); }
+#touch button.on { transform: scale(0.94); background: rgba(var(--g1),0.45); border-color: var(--acc2); }
 #touch svg { width: 36px; height: 36px; stroke-width: 2.6; }
 .t-steer { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); display: flex; gap: 14px; }
 .t-steer button { width: 100px; height: 100px; border-radius: 50%; }
@@ -173,9 +177,9 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .t-pedals .nos.on { background: rgba(52,215,255,0.35); border-color: var(--cool); }
 .t-pedals .brake, .t-pedals .gas { border-radius: 14px; align-content: end; padding-bottom: 12px; }
 .t-pedals .brake { width: 86px; height: 104px; }
-.t-pedals .gas { width: 98px; height: 146px; border-color: rgba(255,178,26,0.6); }
+.t-pedals .gas { width: 98px; height: 146px; border-color: rgba(var(--g2),0.6); }
 .t-pedals .brake i, .t-pedals .gas i { display: block; width: 44px; height: 46px; margin: 0 auto 8px; background: repeating-linear-gradient(180deg, rgba(255,255,255,0.35) 0 4px, transparent 4px 12px); border-radius: 4px; }
-.t-pedals .gas i { height: 86px; background: repeating-linear-gradient(180deg, rgba(255,178,26,0.7) 0 4px, transparent 4px 12px); }
+.t-pedals .gas i { height: 86px; background: repeating-linear-gradient(180deg, rgba(var(--g2),0.7) 0 4px, transparent 4px 12px); }
 .t-pedals .brake.on { background: rgba(255,59,78,0.45); border-color: var(--red); }
 /* на планшете/телефоне карта и спидометр уходят наверх, чтобы не мешать пальцам */
 @media (pointer: coarse) {
