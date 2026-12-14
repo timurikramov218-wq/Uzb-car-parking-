@@ -71,8 +71,10 @@ function sub(P, inp, env, h) {
   const sgn = vx >= 0 ? 1 : -1, vxa = Math.max(Math.abs(vx), 1.2);
   const af = Math.atan2(vy + S.a * r, vxa) - d * sgn, ar = Math.atan2(vy - S.b * r, vxa);
   // трекшн-контроль: снимает момент, когда зад уже скользит вбок (без ручника); немного пробуксовки разрешено
-  const capR = mu * Fzr * (inp.hand ? 1.04 : 1.04 - 0.4 * Math.min(1, Math.abs(ar) / 0.16));
-  if (Fdrive > capR) { P.spin += Math.min(1, (Fdrive - capR) / capR); Fdrive = capR; }
+  // трекшн-контроль «без пробуксовки»: тяга всегда ниже предела сцепления с запасом на поворот
+  const latU = Math.min(0.9, Math.abs(P.ay) / (mu * G));
+  const capR = inp.hand ? mu * Fzr * 1.04 : mu * Fzr * 0.98 * Math.sqrt(1 - latU * latU);
+  if (Fdrive > capR) { if (inp.hand) P.spin += Math.min(1, (Fdrive - capR) / capR); Fdrive = capR; }
   // тормоза с ABS: 62% вперёд
   const braking = !reverse && P.brk > 0.02 && Math.abs(vx) > 0.3;
   // «ABS в повороте»: чем больше боковая нагрузка, тем меньше тормозной силы — шина не срывается в скольжение
@@ -90,7 +92,7 @@ function sub(P, inp, env, h) {
   const capF = Math.sqrt(Math.max(0, (mu * Fzf) ** 2 - Fxf ** 2)), capRl = Math.sqrt(Math.max(0, (mu * Fzr * (inp.hand ? 0.55 : 1)) ** 2 - Fxr ** 2));
   const low = Math.min(1, v / 3);
   // задние шины шире и цепче, передние мягче по уводу — лёгкая недостаточная поворачиваемость, как у настоящей машины
-  const Fyf = -capF * 1.05 * pac(af, 12.5) * low, Fyr = -capRl * 1.12 * pac(ar, 15) * low;
+  const gripR = inp.hand ? 1.12 : 1.4, Fyf = -capF * 1.15 * pac(af, 12.5) * low, Fyr = -capRl * gripR * pac(ar, 15) * low;   // зад «приклеен» — без заноса (кроме ручника)
   P.slideF += Math.max(0, Math.abs(af) - 0.11); P.slideR += Math.max(0, Math.abs(ar) - 0.1);
   // сопротивление и уклон (сила тяжести вдоль дороги в осях машины)
   const drag = S.CdA * v, roll = S.Crr * m * G;
@@ -103,13 +105,15 @@ function sub(P, inp, env, h) {
   P.esp = Math.max(0, (P.esp ?? 1) + (inp.hand ? -h * 6 : h * 0.8)); const esp = Math.min(1, P.esp);
   const eb = braking && !inp.hand ? 1.8 : 1;          // при торможении стабилизация сильнее — машину не разворачивает
   if (v > 4 && esp > 0) {
-    const rMax = mu * G / v * 1.08, ex = Math.abs(r) - rMax;
+    const rMax = mu * G / v * 1.15, ex = Math.abs(r) - rMax;
     if (ex > 0) MZ -= Math.sign(r) * ex * S.Iz * 9 * esp * eb;
     const bt = Math.atan2(vy, Math.max(1, Math.abs(vx)));
-    if (Math.abs(bt) > 0.12 / eb) MZ += (bt - Math.sign(bt) * 0.12 / eb) * S.Iz * 2.5 * esp * eb;     // угол заноса больше 7° — подруливаем назад
+    if (Math.abs(bt) > 0.04) MZ += (bt - Math.sign(bt) * 0.04) * S.Iz * 6 * esp * eb;     // угол заноса больше 7° — подруливаем назад
   }
   const dvx = FX / m + vy * r, dvy = FY / m - vx * r;
   P.vx += dvx * h; P.vy += dvy * h; P.r += MZ / S.Iz * h;
+  // боковое скольжение гасится (шины держат), если не тянут ручник
+  if (!inp.hand && esp > 0.5 && v > 3) P.vy -= P.vy * Math.min(1, h * 4);
   P.ax += ((dvx - vy * r) - P.ax) * Math.min(1, h * 12); P.ay += ((dvy + vx * r) - P.ay) * Math.min(1, h * 12);
   // на малой скорости — кинематика (без дрожи шин)
   if (v < 2.5) { const k = 1 - v / 2.5; P.vy *= 1 - k * Math.min(1, h * 20); P.r += ((vx * Math.tan(d) / L) - P.r) * k * Math.min(1, h * 20); }
