@@ -83,7 +83,27 @@ scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6); scene.add(hemi);
 const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene(); envScene.add(skySys.envMesh);
 let envRT = null, envT = -99;
+// ночной город в отражениях: кольцо светящихся окон, ряды фонарей и тёплый отсвет асфальта — без этого
+// ночью машины и стены отражают только чёрное небо и выглядят чёрными
+const cityEnv = (() => {
+  const g = new THREE.Group(), cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const c = cv.getContext('2d');
+  c.fillStyle = '#05070c'; c.fillRect(0, 0, 1024, 256);
+  for (let x = 0; x < 1024;) { const w = 30 + Math.random() * 70, h = 80 + Math.random() * 170; c.fillStyle = '#0b0e16'; c.fillRect(x, 256 - h, w, h);
+    for (let yy = 256 - h + 6; yy < 250; yy += 7) for (let xx = x + 3; xx < x + w - 4; xx += 6) if (Math.random() < 0.38) { c.fillStyle = Math.random() < 0.7 ? '#ffcf8a' : '#cfe3ff'; c.fillRect(xx, yy, 3, 4); }
+    x += w + 2; }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.x = 3;
+  const ringM = new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, color: 0xffffff });
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(120, 120, 70, 48, 1, true).translate(0, 22, 0), ringM); g.add(ring);
+  const lampM = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
+  for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2, r = 22 + (i % 3) * 18; const m = new THREE.Mesh(new THREE.BoxGeometry(5, 0.8, 5), lampM); m.position.set(Math.cos(a) * r, 11, Math.sin(a) * r); g.add(m); }
+  const groundM = new THREE.MeshBasicMaterial({ color: 0x3a2a1a });
+  g.add(new THREE.Mesh(new THREE.CircleGeometry(119, 32).rotateX(-Math.PI / 2).translate(0, -2, 0), groundM));
+  const mats = [ringM, lampM, groundM], base = mats.map(m => m.color.clone());
+  g.visible = false; envScene.add(g);
+  return { set(k) { g.visible = k > 0.02; mats.forEach((m, i) => m.color.copy(base[i]).multiplyScalar(k)); } };
+})();
 function updateEnv(night) {
+  cityEnv.set(night * (1 - (lighting.tun || 0)));
   if (envRT) envRT.dispose();
   envRT = pmrem.fromScene(envScene, 0.02);
   scene.environment = envRT.texture;
@@ -339,7 +359,7 @@ function lighting(dt, t) {
   sun.position.set(px + sunDir.x * 200, f.y + Math.max(30, sunDir.y * 200), pz + sunDir.z * 200); sun.target.position.set(px, f.y, pz);
   hemi.color.setHex(L.hemiSky); hemi.groundColor.setHex(L.hemiGround); hemi.intensity = L.hemiI * (L.night ? 1 : dark);
   scene.fog.color.setHex(L.fogColor); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
-  renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom + lighting.tun * 0.25;
+  renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom - lighting.tun * 0.25;
   // ночь: окна, фонари, звёзды, фары
   const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.2; NIGHT.value = L.night;
   M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
@@ -487,7 +507,7 @@ function frame() {
   curL = lightingAt(P.s, ORDER);
   if (playing && !paused) {
     physics(dt); scoring(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night);
-    if (NPC_HEAD.mat) NPC_HEAD.mat.opacity = Math.max(curL.night, lighting.tun || 0) * 0.85; if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
+    if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     road.update(P.s); placePlayer(dt); updateCamera(dt); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car); lighting(dt, t);
     $('speed').textContent = Math.round(P.v * 3.6); $('score').textContent = fmt(run.score); $('dist').textContent = (P.s / 1000).toFixed(1);

@@ -427,12 +427,23 @@ export function buildNPC(key) {
     wheels.push({ m: pivot, spin: pivot, front: /^on|_on/.test(w.name) });
   }
   // фонари: ореолы стоп-сигналов и фар (текстура кузова сама не светится)
-  if (!NPC_HEAD.mat) NPC_HEAD.mat = new THREE.SpriteMaterial({ color: 0xfff1d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-  const brake = new THREE.SpriteMaterial({ color: 0xff1a10, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
-  const big = cls === 'truck' || cls === 'semi', W = size.x, ty = big ? 0.95 : cls === 'van' ? 1.0 : Math.min(1.0, Math.max(0.72, size.y * 0.55)), hy = big ? 1.0 : Math.min(0.85, size.y * 0.45);
+  // фары: круглое яркое ядро + мягкий ореол (текстура glow) и слабый конус луча; без текстуры спрайт был квадратом
+  if (!NPC_HEAD.mat) {
+    NPC_HEAD.mat = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xfff6e6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    NPC_HEAD.halo = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xffe2b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    NPC_HEAD.beam = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uO: { value: 0 } },
+      vertexShader: 'varying float vT, vD; varying vec3 vN, vV; void main(){ vT = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = length(mv.xyz); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform float uO; varying float vT, vD; varying vec3 vN, vV; void main(){ float e = pow(abs(dot(vN, vV)), 1.5); gl_FragColor = vec4(vec3(1.0, 0.93, 0.8) * uO * vT * vT * e * smoothstep(6.0, 18.0, vD), 1.0); }' });
+    NPC_HEAD.beamGeo = new THREE.ConeGeometry(1.6, 11, 20, 1, true).translate(0, -5.5, 0).rotateX(-Math.PI / 2);   // вершина у фары, раструб вперёд
+  }
+  const brake = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xff1a10, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
+  const big = cls === 'truck' || cls === 'semi', W = size.x, ty = big ? 0.95 : cls === 'van' ? 1.0 : Math.min(1.0, Math.max(0.72, size.y * 0.55)), hy = big ? 1.0 : Math.min(0.95, Math.max(0.7, size.y * 0.54));
   for (const sx of [-1, 1]) {
-    const t = new THREE.Sprite(brake); t.position.set(sx * (W / 2 - 0.25), ty, -size.z / 2 - 0.05); t.scale.set(0.75, 0.45, 1); body.add(t);
-    const h = new THREE.Sprite(NPC_HEAD.mat); h.position.set(sx * (W / 2 - 0.32), hy, size.z / 2 + 0.08); h.scale.set(1.3, 0.8, 1); body.add(h);
+    const t = new THREE.Sprite(brake); t.position.set(sx * (W / 2 - 0.25), ty, -size.z / 2 - 0.05); t.scale.set(1.0, 0.7, 1); body.add(t);
+    const hx = sx * (W / 2 - 0.45), hz = size.z / 2 + 0.12;   // у скруглённых углов кузова фара стоит ближе к центру
+    const h = new THREE.Sprite(NPC_HEAD.mat); h.position.set(hx, hy, hz); h.scale.set(0.38, 0.3, 1); body.add(h);
+    const hl = new THREE.Sprite(NPC_HEAD.halo); hl.position.set(hx, hy, hz + 0.05); hl.scale.set(1.5, 0.75, 1); body.add(hl);
+    const bm = new THREE.Mesh(NPC_HEAD.beamGeo, NPC_HEAD.beam); bm.position.set(hx, hy, hz + 0.1); bm.rotation.x = 0.06; bm.renderOrder = 2; bm.frustumCulled = false; body.add(bm);
   }
   // пятно света фар на асфальте (ночью)
   if (!NPC_HEAD.pool) { NPC_HEAD.pool = new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xffe6c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }); NPC_HEAD.poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); }

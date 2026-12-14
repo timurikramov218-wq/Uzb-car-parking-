@@ -415,7 +415,7 @@ export class Road {
       // река
       water.push(f.riv > 0.02 ? [...P(f, -900, -o - 4.6), ...P(f, 900, -o - 4.6)] : null);
       // арки моста над рекой
-      if (f.ea && f.eb && s > f.ea + 40 && s < f.eb - 40) {
+      if (f.ea && f.eb && s > f.ea + 40 && s < f.eb - 40 && F((f.ea + f.eb) / 2).riv > 0.5) {   // только у моста (у тоннеля тоже есть границы события)
         const a = Math.sin(Math.PI * (s - f.ea - 40) / (f.eb - f.ea - 80)) * 16;
         [ROAD.left - 1.1, ROAD.right + 1.1].forEach((u, i) => arch[i].push([...P(f, u - 0.35, a + 0.6), ...P(f, u + 0.35, a + 0.6)], [...P(f, u, a + 0.25), ...P(f, u, a + 1.0)]));
         if (Math.round(s) % 8 === 0 && a > 1.5) for (const u of [ROAD.left - 1.1, ROAD.right + 1.1]) { const g = new THREE.BoxGeometry(0.16, a, 0.16); g.translate(0, a / 2 + 0.5, 0); g.rotateY(f.h); g.translate(...P(f, u, 0)); hang.push(g); }
@@ -430,29 +430,83 @@ export class Road {
     this.steel = M.steel;
   }
 
+  // тоннель: облицовка плиткой внизу и окрашенный бетон свода, тротуары с бордюром в жёлто-чёрную полосу,
+  // сплошные LED-линии и светильники на потолке, струйные вентиляторы, кабельные лотки, зелёные эвакуационные
+  // огни, ниши SOS с табличками, катафоты на стенах, световые пятна на асфальте, порталы
   buildTunnel(group, s0, s1, add) {
-    const F = s => this.frame(s), arch = [], aidx = [], lights = [], pools = [];
-    const prof = []; const W0 = ROAD.left - 1.2, W1 = ROAD.right + 1.2, cx = (W0 + W1) / 2, rx = (W1 - W0) / 2;
-    for (let i = 0; i <= 16; i++) { const a = Math.PI * i / 16; prof.push([cx - Math.cos(a) * rx, i === 0 || i === 16 ? 0 : 2.2 + Math.sin(a) * 6.2]); }
-    prof.unshift([W0, -0.2]); prof.push([W1, -0.2]);
+    const F = s => this.frame(s), M = this.M;
+    if (!M.tunTile) {
+      const tt = TEX.tiles.clone(); tt.needsUpdate = true;
+      M.tunTile = new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.25, metalness: 0.05, map: tt, normalMap: TEX.tilesN, normalScale: new THREE.Vector2(0.6, 0.6), side: THREE.BackSide, envMapIntensity: 1.2 });
+      M.tunnel.color.setHex(0x6a6d72); M.tunnel.emissive = new THREE.Color(0x2a2824); M.tunnel.emissiveIntensity = 1;
+      M.tunLed = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3dc, emissiveIntensity: 1.1 });
+      M.tunTile.emissive = new THREE.Color(0xfff4e4); M.tunTile.emissiveMap = tt; M.tunTile.emissiveIntensity = 0.16;
+      M.tunWalk = new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 0.8, map: TEX.noise, normalMap: TEX.noiseN });
+      const hz = document.createElement('canvas'); hz.width = 128; hz.height = 16; const g = hz.getContext('2d'); for (let x = 0; x < 128; x += 32) { g.fillStyle = '#f2c200'; g.fillRect(x, 0, 16, 16); g.fillStyle = '#151515'; g.fillRect(x + 16, 0, 16, 16); }
+      const ht = new THREE.CanvasTexture(hz); ht.colorSpace = THREE.SRGBColorSpace; ht.wrapS = ht.wrapT = THREE.RepeatWrapping;
+      M.tunCurb = new THREE.MeshStandardMaterial({ map: ht, roughness: 0.6, emissiveMap: ht, emissive: 0xffffff, emissiveIntensity: 0.08 });
+      M.tunMetal = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.45, metalness: 0.75 });
+      M.tunGreen = new THREE.MeshBasicMaterial({ color: 0x29ff7a });
+      M.tunAmber = new THREE.MeshBasicMaterial({ color: 0xffa21a });
+      const sc = document.createElement('canvas'); sc.width = 256; sc.height = 128; const c = sc.getContext('2d');
+      c.fillStyle = '#0f5fd0'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#fff'; c.font = 'bold 52px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('SOS', 64, 66);
+      c.fillStyle = '#0c9a3c'; c.fillRect(128, 0, 128, 128); c.fillStyle = '#fff'; c.font = 'bold 30px sans-serif'; c.fillText('ВЫХОД', 192, 40); c.font = 'bold 54px sans-serif'; c.fillText('→', 192, 92);
+      const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
+      M.tunSign = new THREE.MeshBasicMaterial({ map: st });
+    }
+    const W0 = ROAD.left - 1.2, W1 = ROAD.right + 1.2, cx = (W0 + W1) / 2, rx = (W1 - W0) / 2, TOP = 8.4;
+    const prof = [[W0, -0.2]]; for (let i = 0; i <= 24; i++) { const a = Math.PI * i / 24; prof.push([cx - Math.cos(a) * rx, i === 0 || i === 24 ? 0.28 : 2.6 + Math.sin(a) * (TOP - 2.6)]); } prof.push([W1, -0.2]);
+    const arcL = [0]; for (let i = 1; i < prof.length; i++) arcL.push(arcL[i - 1] + Math.hypot(prof[i][0] - prof[i - 1][0], prof[i][1] - prof[i - 1][1]));
+    const P = (f, u, y) => [f.x + f.rx * u, f.y + y, f.z + f.rz * u];
+    const arch = [], auv = [], low = [], high = [], walk = [], curb = [], led = [], parts = { light: [], metal: [], green: [], amber: [], sign: [] }, pools = [];
+    const box = (k, f, w, h, d, u, y, rot = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rot) g.rotateZ(rot); g.rotateY(f.h); g.translate(...P(f, u, y)); parts[k].push(g.toNonIndexed()); };
+    const strips = { walk: [], curb: [], led: [] };
     let n = 0;
     for (let s = s0; s <= s1 + 0.01; s += STEP) {
-      const f = F(s); if (!f.tun) { n = 0; continue; }
-      for (const [u, y] of prof) arch.push(f.x + f.rx * u, f.y + y, f.z + f.rz * u);
-      if (n) { const per = prof.length, b = arch.length / 3 - per, a = b - per; for (let k = 0; k < per - 1; k++) aidx.push(a + k, a + k + 1, b + k, a + k + 1, b + k + 1, b + k); }
+      const f = F(s); if (!f.tun) { n = 0; for (const k in strips) strips[k].push(null); continue; }
+      for (let i = 0; i < prof.length; i++) { arch.push(...P(f, prof[i][0], prof[i][1])); auv.push(s / 3, arcL[i] / 3); }
+      if (n) { const per = prof.length, b = arch.length / 3 - per, a = b - per; for (let k = 0; k < per - 1; k++) { const L = (prof[k][1] + prof[k + 1][1]) / 2 < 3.4 ? low : high; L.push(a + k, a + k + 1, b + k, a + k + 1, b + k + 1, b + k); } }
       n++;
-      if (Math.round(s) % 12 === 0) for (const u of [cx - 3.5, cx + 3.5]) { const l = new THREE.BoxGeometry(0.5, 0.1, 2.6); l.rotateY(f.h); l.translate(f.x + f.rx * u, f.y + 8.2, f.z + f.rz * u); lights.push(l.toNonIndexed()); const p = new THREE.PlaneGeometry(9, 12).rotateX(-Math.PI / 2); p.rotateY(f.h); p.translate(f.x + f.rx * u, f.y + 0.07, f.z + f.rz * u); pools.push(p); }
+      // тротуары (верх) и бордюр (вертикаль) с обеих сторон
+      strips.walk.push([[...P(f, W0, 0.28), ...P(f, ROAD.left - 0.02, 0.28)], [...P(f, ROAD.right + 0.02, 0.28), ...P(f, W1, 0.28)]]);
+      strips.curb.push([[...P(f, ROAD.left - 0.02, 0.28), ...P(f, ROAD.left - 0.02, 0.0)], [...P(f, ROAD.right + 0.02, 0.0), ...P(f, ROAD.right + 0.02, 0.28)]]);
+      strips.led.push([[...P(f, cx - 3.7, TOP - 0.25), ...P(f, cx - 3.4, TOP - 0.22)], [...P(f, cx + 3.4, TOP - 0.22), ...P(f, cx + 3.7, TOP - 0.25)]]);
+      const sr = Math.round(s);
+      if (sr % 6 === 0) for (const u of [cx - 3.55, cx + 3.55]) box('light', f, 0.42, 0.08, 2.2, u, TOP - 0.32);
+      if (sr % 12 === 0) for (const u of [cx - 3.5, cx + 3.5]) { const p = new THREE.PlaneGeometry(8, 11).rotateX(-Math.PI / 2); p.rotateY(f.h); p.translate(...P(f, u, 0.07)); pools.push(p); }
+      // кабельные лотки
+      if (sr % 4 === 0) for (const u of [W0 + 0.9, W1 - 0.9]) box('metal', f, 0.35, 0.12, 4, u, 5.2);
+      // эвакуационные огни и катафоты
+      if (sr % 24 === 0) for (const u of [W0 + 0.2, W1 - 0.2]) box('green', f, 0.08, 0.22, 0.22, u, 0.9);
+      if (sr % 10 === 0) for (const u of [W0 + 0.15, W1 - 0.15]) box('amber', f, 0.06, 0.12, 0.12, u, 1.35);
+      // струйные вентиляторы парами
+      if (sr % 90 === 30) for (const u of [cx - 3.2, cx + 3.2]) { const c = new THREE.CylinderGeometry(0.62, 0.62, 3.6, 16, 1, true).rotateX(Math.PI / 2); c.rotateY(f.h); c.translate(...P(f, u, TOP - 1.35)); parts.metal.push(c.toNonIndexed());
+        for (const dz of [-1.5, 1.5]) { const r = new THREE.TorusGeometry(0.64, 0.06, 6, 16); r.translate(0, 0, dz); r.rotateY(f.h); r.translate(...P(f, u, TOP - 1.35)); parts.metal.push(r.toNonIndexed()); }
+        box('metal', f, 0.12, 0.7, 0.12, u, TOP - 0.55); }
+      // ниши SOS с табличками и ВЫХОД
+      if (sr % 150 === 70) for (const [u, side] of [[W0 + 0.12, 1], [W1 - 0.12, -1]]) {
+        for (const [k, du] of [[0, 1.2], [1, -1.2]]) { const g = new THREE.PlaneGeometry(1.1, 0.55); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * 0.5 + k * 0.5); g.rotateY(side > 0 ? -Math.PI / 2 : Math.PI / 2); g.translate(0, 0, du); g.rotateY(f.h); g.translate(...P(f, u, 2.3)); parts.sign.push(g.toNonIndexed()); }
+        box('metal', f, 0.1, 2.1, 1.4, u, 1.33);
+      }
     }
-    if (aidx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arch, 3)); g.setIndex(aidx); g.computeVertexNormals();
-      const uvA = new Float32Array(arch.length / 3 * 2); for (let i = 0; i < uvA.length / 2; i++) { uvA[i * 2] = arch[i * 3] / 6; uvA[i * 2 + 1] = arch[i * 3 + 2] / 6; } g.setAttribute('uv', new THREE.BufferAttribute(uvA, 2)); add(g, this.M.tunnel, false); }
-    if (lights.length) add(mergeGeometries(lights), this.M.tunLight, false);
-    if (pools.length) { const m = add(mergeGeometries(pools), this.M.tunPool, false); m.renderOrder = 2; }
+    if (low.length || high.length) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arch, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(auv, 2));
+      g.setIndex([...low, ...high]); g.addGroup(0, low.length, 0); g.addGroup(low.length, high.length, 1); g.computeVertexNormals();
+      add(g, [M.tunTile, M.tunnel], false);
+    }
+    const strip = (rows, mat, i, uvs = 4) => { const pos = [], uv = [], idx = []; let prev = -1, sAcc = 0;
+      for (const r of rows) { if (!r) { prev = -1; continue; } const k = pos.length / 3; pos.push(...r[i]); uv.push(sAcc / uvs, 0, sAcc / uvs, 1); sAcc += STEP; if (prev >= 0) idx.push(prev, prev + 1, k, prev + 1, k + 1, k); prev = k; }
+      if (!idx.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); add(g, mat, false); };
+    for (const i of [0, 1]) { strip(strips.walk, M.tunWalk, i); strip(strips.curb, M.tunCurb, i, 1); strip(strips.led, M.tunLed, i); }
+    const PM = { light: M.tunLed, metal: M.tunMetal, green: M.tunGreen, amber: M.tunAmber, sign: M.tunSign };
+    for (const k in parts) if (parts[k].length) add(mergeGeometries(parts[k]), PM[k], k === 'metal');
+    if (pools.length) { const m = add(mergeGeometries(pools), M.tunPool, false); m.renderOrder = 2; }
     // порталы на входе и выходе
     for (let s = s0; s < s1; s += STEP) {
       const a = F(s), b = F(s + STEP);
       if (a.tun === b.tun) continue;
-      const f = a.tun ? a : b, g = new THREE.BoxGeometry(ROAD.right - ROAD.left + 12, 6, 2.5); g.rotateY(f.h); g.translate(f.x + f.rx * cx, f.y + 11, f.z + f.rz * cx); add(g, this.M.concrete);
-      for (const u of [W0 - 2.5, W1 + 2.5]) { const p = new THREE.BoxGeometry(5, 14, 2.5); p.rotateY(f.h); p.translate(f.x + f.rx * u, f.y + 7, f.z + f.rz * u); add(p, this.M.concrete); }
+      const f = a.tun ? a : b, g = new THREE.BoxGeometry(ROAD.right - ROAD.left + 12, 6, 2.5); g.rotateY(f.h); g.translate(f.x + f.rx * cx, f.y + 11, f.z + f.rz * cx); add(g, M.concrete);
+      for (const u of [W0 - 2.5, W1 + 2.5]) { const p = new THREE.BoxGeometry(5, 14, 2.5); p.rotateY(f.h); p.translate(f.x + f.rx * u, f.y + 7, f.z + f.rz * u); add(p, M.concrete); }
     }
   }
 
