@@ -12,6 +12,13 @@
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
 </head>
 <body>
+<!-- Заставка загрузки -->
+<div id="boot">
+  <img class="b-img" src="splash.jpg" alt="">
+  <div class="b-shade"></div>
+  <div class="b-logo"><b>Шашки</b><span>Мания</span></div>
+  <div class="b-low"><div class="b-tip" id="boot-tip">Обгоняй машины впритирку — растёт множитель очков</div><div class="b-bar"><i id="boot-bar"></i></div><div class="b-st"><span id="boot-t">Загрузка</span><b id="boot-p">0%</b></div></div>
+</div>
 <canvas id="game"></canvas>
 
 <!-- HUD -->
@@ -39,7 +46,7 @@
 <!-- Меню -->
 <section id="menu" class="screen menu">
   <div class="m-side">
-    <div class="logo"><b>Шашки</b><span>Мания</span><em>Бесконечная трасса · 12 локаций</em></div>
+    <div class="logo"><b>Шашки</b><span>Мания</span><em>Бесконечная трасса · 13 локаций</em></div>
     <nav class="m-nav">
       <button class="go" id="btn-run">
         <span class="go-k">Новый заезд</span>
@@ -57,7 +64,7 @@
     </nav>
   </div>
   <div class="best" id="best"></div>
-  <div class="m-hint"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg>Крути машину пальцем</div>
+  <div class="m-car"><div class="plate"><b>Mercedes-AMG GT</b><span>V8 Biturbo · 585 л.с. · 0–100 за 3,8 с</span></div><div class="m-hint"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg>Крути машину пальцем</div></div>
   <div class="m-biomes"><div class="mb-h"><span>Локация старта</span><i></i></div><div id="biomes"></div></div>
   <footer class="m-foot"><span class="cred">Машина игрока: «Cliff's Mercedes V8 Biturbo» — Libau Media, CC BY 4.0 · Поток: «Traffic Rider NPC Vehicles» — Mason, CC BY-NC 4.0 (Sketchfab)</span></footer>
 </section>

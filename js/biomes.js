@@ -64,8 +64,13 @@ export const BIOMES = {
     fog: [0x7d8893, 90, 1100], sky: { turbidity: 6, rayleigh: 0.5 }, exposure: 0.9, bloom: 0.22,
     ground: [0x4a6a33, 0x5d7a3c, 0x7a7a4a], wet: 1.0, curve: 0.004, grade: 0.02, traffic: 0.9, lamps: 0, rails: true,
   },
+  cityday: {
+    name: 'Дневной город', like: 'city', clouds: [0.4, 0.3], night: false, sun: [40, 150], sunColor: 0xfff2dc, sunI: 3.3, hemi: [0xd6e6ff, 0x5a5650, 0.8],
+    fog: [0xbfcad6, 260, 2300], sky: { turbidity: 3, rayleigh: 1.1 }, exposure: 0.82, bloom: 0.22,
+    ground: [0x2b2d33, 0x23252b, 0x1d1f24], wet: 0.8, curve: 0.006, grade: 0.015, traffic: 1.3, lamps: 28, rails: true, wind: true, works: true,
+  },
 };
-export const ORDER = ['city', 'nightway', 'desert', 'canyon', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'coast'];
+export const ORDER = ['city', 'nightway', 'desert', 'canyon', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'cityday', 'coast'];
 export const baseKey = k => BIOMES[k]?.like || k;
 export const BIOME_LEN = 2400, BLEND = 320;          // обычная длина биома и зона перехода, м
 export const blen = k => (BIOMES[k]?.len || BIOME_LEN);

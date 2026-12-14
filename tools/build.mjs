@@ -10,6 +10,7 @@ const res = await build({ entryPoints: ['js/main.js'], bundle: true, format: 'es
 const js = res.outputFiles[0].text;
 let html = fs.readFileSync('index.html', 'utf8');
 const css = fs.readFileSync('style.css', 'utf8');
+if (fs.existsSync('splash.jpg')) html = html.replace('src="splash.jpg"', 'src="data:image/jpeg;base64,' + fs.readFileSync('splash.jpg').toString('base64') + '"');
 html = html.replace('<link rel="stylesheet" href="style.css">', `<style>${css}</style>`);
 html = html.replace('{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }',
   '{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }');

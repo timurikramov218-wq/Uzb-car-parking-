@@ -32,7 +32,7 @@ const LAT = 48;          // дальше этого от дороги дерев
 // вокруг неё кусками по 120 м собираются дорога, рельеф, отбойники, фонари, тоннели, мосты и декор биома.
 const STEP = 2, CH = 120, AHEAD = 1700, BEHIND = 320;
 export const SEA_Y = -1.5;
-const BASE_Y = { city: 0, nightway: 10, desert: 14, canyon: 40, steppe: 30, mountains: 120, pass: 140, autumn: 70, forest: 36, rain: 45, snow: 150, coast: 5 };
+const BASE_Y = { city: 0, nightway: 10, desert: 14, canyon: 40, steppe: 30, mountains: 120, pass: 140, autumn: 70, forest: 36, rain: 45, snow: 150, cityday: 20, coast: 5 };
 
 // детерминированный шум
 function h2(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }

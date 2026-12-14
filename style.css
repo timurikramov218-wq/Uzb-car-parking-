@@ -18,6 +18,23 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
 @keyframes slideL { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
 
+/* =================== ЗАСТАВКА =================== */
+#boot { position: fixed; inset: 0; z-index: 60; background: #07080c; overflow: hidden; transition: opacity .7s; }
+#boot.out { opacity: 0; pointer-events: none; }
+.b-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: kb 14s ease-out both; }
+@keyframes kb { from { transform: scale(1.12); } to { transform: scale(1.0); } }
+.b-shade { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(5,6,10,0.92) 0, rgba(5,6,10,0.2) 38%, rgba(5,6,10,0) 60%), linear-gradient(90deg, rgba(5,6,10,0.55), rgba(5,6,10,0) 45%); }
+.b-logo { position: absolute; left: max(34px, env(safe-area-inset-left)); top: max(30px, env(safe-area-inset-top)); display: grid; line-height: 0.82; font-family: var(--display); font-style: italic; text-transform: uppercase; animation: slideL .8s .2s both; }
+.b-logo b, .b-logo span { font-weight: 900; font-size: clamp(56px, 8vw, 104px); letter-spacing: -0.02em; text-shadow: 0 4px 30px rgba(0,0,0,0.5); }
+.b-logo span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; padding-right: 8px; }
+.b-low { position: absolute; left: max(34px, env(safe-area-inset-left)); right: max(34px, env(safe-area-inset-right)); bottom: max(28px, env(safe-area-inset-bottom)); display: grid; gap: 10px; }
+.b-tip { font: italic 800 22px var(--display); text-transform: uppercase; max-width: 640px; animation: rise .6s both; }
+.b-tip::before { content: "Совет"; display: block; font: 800 11px var(--body); font-style: normal; letter-spacing: 0.2em; color: var(--acc2); margin-bottom: 2px; }
+.b-bar { height: 5px; background: rgba(255,255,255,0.16); overflow: hidden; }
+.b-bar i { display: block; height: 100%; width: 0; background: var(--grad); box-shadow: 0 0 14px var(--acc); }
+.b-st { display: flex; justify-content: space-between; font: 800 12px var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: rgba(255,255,255,0.75); }
+.b-st b { font: italic 900 20px/1 var(--display); color: #fff; letter-spacing: 0; }
+
 /* =================== МЕНЮ =================== */
 .menu { touch-action: none; display: grid; grid-template-columns: minmax(300px, 430px) 1fr; grid-template-rows: auto 1fr auto auto; gap: 14px 24px;
   grid-template-areas: "side best" "side hint" "bio bio" "foot foot";
@@ -61,7 +78,12 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .best:empty { display: none; }
 .best { padding: 10px 18px 12px 26px; background: var(--glass); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); clip-path: var(--cut); font: 800 11px var(--body); color: var(--muted); text-transform: uppercase; letter-spacing: 0.16em; }
 .best b { display: block; font: italic 900 38px/1 var(--display); color: var(--gold); letter-spacing: 0; }
-.m-hint { grid-area: hint; align-self: end; justify-self: end; display: flex; align-items: center; gap: 8px; font: 700 11px var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255,255,255,0.6); }
+.m-car { grid-area: hint; align-self: end; justify-self: end; display: grid; justify-items: end; gap: 10px; animation: rise .5s .2s both; }
+.plate { position: relative; padding: 10px 26px 12px 34px; background: rgba(8,10,14,0.82); clip-path: polygon(16px 0, 100% 0, 100% 100%, 0 100%); text-align: right; }
+.plate::after { content: ""; position: absolute; left: 16px; right: 0; bottom: 0; height: 4px; background: var(--grad); }
+.plate b { display: block; font: italic 900 30px/1 var(--display); text-transform: uppercase; }
+.plate span { font: 700 11px var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.m-hint { display: flex; align-items: center; gap: 8px; font: 700 11px var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255,255,255,0.6); }
 .m-hint svg { width: 18px; height: 18px; }
 /* выбор локации — карточки */
 .m-biomes { grid-area: bio; display: grid; gap: 8px; min-width: 0; animation: rise .5s .15s both; }
@@ -82,7 +104,7 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 #biomes [data-k=steppe] { --a: #9b7a34; --b: #e3cf86; } #biomes [data-k=mountains] { --a: #284c6c; --b: #7fb0d6; }
 #biomes [data-k=pass] { --a: #2c5a4a; --b: #8fc3a8; } #biomes [data-k=autumn] { --a: #8c2e0c; --b: #eb9a28; }
 #biomes [data-k=forest] { --a: #174a22; --b: #6aa846; } #biomes [data-k=rain] { --a: #2a333c; --b: #7d8893; }
-#biomes [data-k=snow] { --a: #6f88aa; --b: #dfe9f8; } #biomes [data-k=coast] { --a: #5b2a6e; --b: #ff8a50; }
+#biomes [data-k=cityday] { --a: #3a6c9c; --b: #b9d6ee; } #biomes [data-k=snow] { --a: #6f88aa; --b: #dfe9f8; } #biomes [data-k=coast] { --a: #5b2a6e; --b: #ff8a50; }
 .m-foot { grid-area: foot; font-size: 10.5px; color: rgba(255,255,255,0.4); }
 
 /* =================== ПАУЗА / ИТОГ =================== */
@@ -156,10 +178,10 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 /* спидометр */
 .gauge { right: max(14px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: 230px; height: 230px; }
 .gauge canvas { width: 100%; height: 100%; }
-.g-in { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; padding-top: 16px; }
-.g-in b { font: italic 900 62px/0.9 var(--display); font-variant-numeric: tabular-nums; text-shadow: 0 2px 12px rgba(0,0,0,0.5); }
-.g-in small { font: 800 10px var(--body); letter-spacing: 0.22em; color: var(--muted); text-transform: uppercase; }
-.gear { margin-top: 6px; min-width: 34px; text-align: center; padding: 1px 9px; background: var(--grad); clip-path: var(--cut); font: italic 900 22px/1.15 var(--display); }
+.g-in { position: absolute; inset: 0; }
+.g-in b { position: absolute; left: 0; right: 0; top: 61%; text-align: center; font: italic 900 50px/1 var(--display); font-variant-numeric: tabular-nums; text-shadow: 0 2px 12px rgba(0,0,0,0.6); }
+.g-in small { position: absolute; left: 0; right: 0; top: 83%; text-align: center; font: 800 10px var(--body); letter-spacing: 0.22em; color: var(--muted); text-transform: uppercase; }
+.gear { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: italic 900 34px/1 var(--display); color: #fff; }
 
 /* =================== СЕНСОРНОЕ УПРАВЛЕНИЕ =================== */
 #touch { position: fixed; left: 0; right: 0; bottom: 0; height: 240px; z-index: 11; pointer-events: none; }
@@ -184,13 +206,14 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 /* на планшете/телефоне карта и спидометр уходят наверх, чтобы не мешать пальцам */
 @media (pointer: coarse) {
   .map { left: auto; right: max(16px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top)); bottom: auto; width: 120px; height: 120px; }
-  .gauge { right: max(146px, calc(env(safe-area-inset-right) + 146px)); top: max(4px, env(safe-area-inset-top)); bottom: auto; width: 158px; height: 158px; }
-  .g-in b { font-size: 42px; } .g-in { padding-top: 12px; } .gear { font-size: 17px; }
+  .gauge { right: max(146px, calc(env(safe-area-inset-right) + 146px)); top: max(4px, env(safe-area-inset-top)); bottom: auto; width: 170px; height: 170px; }
+  .g-in b { font-size: 34px; } .gear { font-size: 24px; } .g-in small { font-size: 8px; }
   .chain { top: 28%; width: 210px; }
   .loc { bottom: auto; top: 80px; }
   .m-hint { display: flex; }
 }
 @media (pointer: fine) { .m-hint { display: none; } }
+@media (max-width: 860px) { .m-car { justify-self: start; justify-items: start; } }
 @media (max-width: 860px) {
   .menu { grid-template-columns: 1fr; grid-template-areas: "best" "side" "hint" "bio" "foot"; grid-template-rows: auto 1fr auto auto auto; background: linear-gradient(0deg, rgba(5,6,10,0.92) 0, rgba(5,6,10,0.4) 60%, rgba(5,6,10,0.6)); }
   .best { justify-self: start; } .m-side { justify-content: flex-end; } .logo b, .logo span { font-size: 48px; } .go { min-height: 120px; } .go-t { font-size: 56px; }

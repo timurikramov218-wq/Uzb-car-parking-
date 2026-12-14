@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
+import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { buildCar, buildModelCar, loadModels, NPC_HEAD } from './cars.js';
@@ -31,7 +32,7 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 9000);
 scene.fog = new THREE.Fog(0x000000, 200, 2000);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
-composer.addPass(new RenderPass(scene, camera));
+const renderPass = new RenderPass(scene, camera); composer.addPass(renderPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.5, 0.9);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -90,7 +91,7 @@ const grade = new ShaderPass({
 });
 composer.addPass(grade);
 // тон каждого биома: [насыщенность, контраст, оттенок]
-const GRADE = { city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]], nightway: [1.1, 1.1, [0.95, 0.98, 1.07]], steppe: [1.06, 1.06, [1.05, 1.01, 0.92]], autumn: [1.14, 1.08, [1.07, 0.99, 0.9]], rain: [0.82, 1.04, [0.95, 1.0, 1.05]] };
+const GRADE = { city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]], nightway: [1.1, 1.1, [0.95, 0.98, 1.07]], steppe: [1.06, 1.06, [1.05, 1.01, 0.92]], autumn: [1.14, 1.08, [1.07, 0.99, 0.9]], rain: [0.82, 1.04, [0.95, 1.0, 1.05]], cityday: [1.08, 1.07, [1.0, 1.0, 1.0]] };
 function applyGfx() {
   // 4K: рендер ~3840×2160 пикселей (8.3 Мп) независимо от экрана — сверхчёткая картинка, но тяжело для GPU
   const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
@@ -256,6 +257,7 @@ function pickBiome(key, preview = true) {
 }
 { const box = $('biomes'); ORDER.forEach((k, i) => { const b = document.createElement('button'); b.dataset.k = k; b.innerHTML = `<i>${i + 1}</i>${BIOMES[k].name}`; b.onclick = () => pickBiome(k); box.append(b); }); }
 function startRun() {
+  if (!garage || document.getElementById('boot')) return;
   audio.init(); wreck = 0; slowT = 0; timeScale = 1;
   traffic.reset();
   const s0 = startOf(save.start); traffic.s0 = s0;
@@ -264,7 +266,7 @@ function startRun() {
   run = { s0, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
   road.prime(P.s);
   for (const c of traffic.cars) c.passed = false;
-  playing = true; paused = false; lastBiome = '';
+  playing = true; paused = false; lastBiome = ''; scene.add(car);
   $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
   camPos.set(0, 0, 0); snapCam = true;
 }
@@ -279,7 +281,7 @@ function endRun() {
   showBest();
 }
 function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
-function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; showBest(); }
+function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); showBest(); }
 function showBest() { $('best').innerHTML = save.best ? `Рекорд · ${save.bestKm.toFixed(1)} км<b>${fmt(save.best)}</b>` : ''; }
 $('btn-run').onclick = startRun; $('btn-again').onclick = startRun; $('btn-restart').onclick = startRun;
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
@@ -336,8 +338,8 @@ function scoring(dt) {
 // ---------- камера: режимы (C или кнопка) и обзор пальцем/мышью ----------
 // камеры как в Forza Horizon: две погони, капот, бампер (вид из салона — когда будет модель с проработанным интерьером)
 const CAMS = [
-  { name: 'Сзади близко', dist: 5.0, hgt: 1.42, look: 0.95, fov: 62 },
-  { name: 'Сзади далеко', dist: 7.6, hgt: 2.05, look: 1.05, fov: 60 },
+  { name: 'Сзади близко', dist: 5.7, hgt: 2.05, look: 1.3, ahead: 15, fov: 62 },
+  { name: 'Сзади далеко', dist: 8.4, hgt: 2.85, look: 1.4, ahead: 18, fov: 60 },
   { name: 'Капот', inside: true, z: 0.35, y: 1.22, fov: 70 },
   { name: 'Бампер', inside: true, z: 2.45, y: 0.55, fov: 72 },
 ];
@@ -346,7 +348,7 @@ let cine = null; const wreckCam = { a: 0 };
 // замедление времени и кинокамера аварии
 let timeScale = 1, slowT = 0, lastSlow = -99, wreck = 0;
 function slowmo(d) { slowT = Math.max(slowT, d); lastSlow = t; }
-function cineBars() { return wreck > 0 ? 1 : (!playing && $('over').hidden) ? 0.7 : CAMS[save.cam]?.cine ? 0.85 : slowT > 0 ? 0.55 : 0; }
+function cineBars() { return wreck > 0 ? 1 : (!playing && $('over').hidden) ? 0 : CAMS[save.cam]?.cine ? 0.85 : slowT > 0 ? 0.55 : 0; }
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
 const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9 };
 function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; orbit.yaw = orbit.pitch = 0; if (playing) toast('Камера: ' + CAMS[save.cam].name + (CAMS[save.cam].free ? ' — крути пальцем' : '')); }
@@ -372,6 +374,7 @@ $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
   addEventListener('pointermove', e => { const d = showroom.drag; if (!d || d.id !== e.pointerId) return; showroom.yaw -= (e.clientX - d.x) * 0.008; showroom.pitch = Math.max(-0.1, Math.min(0.9, showroom.pitch + (e.clientY - d.y) * 0.004)); d.x = e.clientX; d.y = e.clientY; showroom.idle = 0; });
   addEventListener('pointerup', e => { if (showroom.drag && showroom.drag.id === e.pointerId) showroom.drag = null; });
 }
+let inGarage = false, garage = null;
 const showroom = { yaw: 0, pitch: 0.12, drag: null, idle: 9 };
 function updateCamera(dt) {
   const C = CAMS[save.cam], f = road.frame(P.s, fr), carH = f.h + P.psi;
@@ -409,7 +412,7 @@ function updateCamera(dt) {
     camH = snapCam ? target : camH + dh * (1 - Math.exp(-dt * 6));
     const h = camH + orbit.yaw + Math.PI, pitch = orbit.pitch;
     const dist = C.dist + sp * 1.4 + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
-    const la = C.free ? 0 : 8 * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
+    const la = C.free ? 0 : (C.ahead || 8) * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
     V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
     const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
     const k = snapCam ? 1 : 1 - Math.exp(-dt * 9);
@@ -453,7 +456,7 @@ function lighting(dt, t) {
   // море рядом с побережьем
   const nearSea = [0, 400, 900].some(d => biomeAt(P.s + d, ORDER).a === 'coast' || (biomeAt(P.s + d, ORDER).b === 'coast' && biomeAt(P.s + d, ORDER).t > 0));
   sea.visible = nearSea; sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
-  ring.position.set(px, f.y - 30, pz); const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8 }[L.key] || 1;
+  ring.position.set(px, f.y - 30, pz); const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
   if (t - envT > 3 || (skyChanged && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
@@ -545,28 +548,40 @@ function placePlayer(dt) {
 
 // ---------- тахометр и мини-карта ----------
 const tc = $('tacho').getContext('2d'), mc = $('map').getContext('2d');
+let needle = 0;
 function drawTacho() {
-  const g = tc, W = 440, c = W / 2, R = 196, a0 = Math.PI * 0.75, sw = Math.PI * 1.5, max = 8000, ang = r => a0 + sw * Math.min(1, r / max);
+  // спидометр в духе Forza: тёмный диск, шкала оборотов со стрелкой, красная зона, передача в центре, скорость снизу
+  const g = tc, W = 440, c = W / 2, R = 196, a0 = Math.PI * 0.75, sw = Math.PI * 1.5, max = 8000, ang = r => a0 + sw * Math.min(1, Math.max(0, r) / max);
+  const rpm = playing ? P.rpm : 900; needle += (rpm - needle) * 0.35;
   g.clearRect(0, 0, W, W);
-  // подложка
-  g.beginPath(); g.arc(c, c, R - 4, 0, Math.PI * 2); g.fillStyle = 'rgba(10,11,15,0.55)'; g.fill();
+  const bg = g.createRadialGradient(c, c, 40, c, c, 214); bg.addColorStop(0, 'rgba(8,10,15,0.82)'); bg.addColorStop(1, 'rgba(8,10,15,0.5)');
+  g.beginPath(); g.arc(c, c, 214, 0, Math.PI * 2); g.fillStyle = bg; g.fill(); g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 2; g.stroke();
   g.lineCap = 'butt';
-  g.beginPath(); g.arc(c, c, R - 22, a0, a0 + sw); g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 16; g.stroke();
-  g.beginPath(); g.arc(c, c, R - 22, ang(6800), a0 + sw); g.strokeStyle = `rgba(${TH.rgb},0.55)`; g.stroke();
-  // обороты
-  const rpm = playing ? P.rpm : 0;
-  g.beginPath(); g.arc(c, c, R - 22, a0, ang(rpm)); g.strokeStyle = rpm > 6800 ? TH.a : '#ffffff'; g.lineWidth = 16; g.stroke();
-  // деления и цифры
-  g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = 'italic 800 26px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (let k = 0; k <= 8; k++) {
-    const a = ang(k * 1000), cs = Math.cos(a), sn = Math.sin(a);
-    g.beginPath(); g.moveTo(c + cs * (R - 2), c + sn * (R - 2)); g.lineTo(c + cs * (R - 14), c + sn * (R - 14)); g.strokeStyle = k >= 7 ? TH.a : 'rgba(255,255,255,0.8)'; g.lineWidth = 4; g.stroke();
-    g.fillText(k, c + cs * (R - 52), c + sn * (R - 52));
-    if (k < 8) { const a2 = ang(k * 1000 + 500); g.beginPath(); g.moveTo(c + Math.cos(a2) * (R - 2), c + Math.sin(a2) * (R - 2)); g.lineTo(c + Math.cos(a2) * (R - 9), c + Math.sin(a2) * (R - 9)); g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 2; g.stroke(); }
+  // дорожка и заполнение оборотов
+  g.beginPath(); g.arc(c, c, R - 14, a0, a0 + sw); g.strokeStyle = 'rgba(255,255,255,0.07)'; g.lineWidth = 12; g.stroke();
+  g.save(); g.shadowColor = TH.a; g.shadowBlur = 16;
+  g.beginPath(); g.arc(c, c, R - 14, a0, ang(needle)); g.strokeStyle = needle > 6800 ? '#ff2a3a' : TH.a; g.lineWidth = 12; g.stroke(); g.restore();
+  // красная зона
+  g.beginPath(); g.arc(c, c, R + 4, ang(6800), a0 + sw); g.strokeStyle = '#ff2a3a'; g.lineWidth = 7; g.stroke();
+  // деления
+  for (let r = 0; r <= max; r += 250) {
+    const a = ang(r), cs = Math.cos(a), sn = Math.sin(a), maj = r % 1000 === 0, half = r % 500 === 0, red = r >= 6800, L = maj ? 24 : half ? 14 : 8;
+    g.beginPath(); g.moveTo(c + cs * (R - 2), c + sn * (R - 2)); g.lineTo(c + cs * (R - 2 - L), c + sn * (R - 2 - L));
+    g.strokeStyle = red ? '#ff4050' : maj ? '#ffffff' : 'rgba(255,255,255,0.5)'; g.lineWidth = maj ? 4.5 : 2; g.stroke();
+    if (maj) { g.fillStyle = red ? '#ff4050' : '#ffffff'; g.font = 'italic 800 32px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(r / 1000, c + cs * (R - 52), c + sn * (R - 52)); }
   }
-  // нитро — внутренняя дуга
-  g.beginPath(); g.arc(c, c, R - 76, Math.PI * 0.8, Math.PI * 0.8 + Math.PI * 1.4); g.strokeStyle = 'rgba(47,216,255,0.15)'; g.lineWidth = 6; g.stroke();
-  g.beginPath(); g.arc(c, c, R - 76, Math.PI * 0.8, Math.PI * 0.8 + Math.PI * 1.4 * P.nitro); g.strokeStyle = '#2fd8ff'; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.45)'; g.font = '700 13px Barlow, sans-serif'; g.textAlign = 'center'; g.fillText('×1000 об/мин', c, c - 82);
+  // нитро — дуга внизу
+  const n0 = Math.PI * 0.32, n1 = Math.PI * 0.68;
+  g.beginPath(); g.arc(c, c, R + 4, n1, n0, true); g.strokeStyle = 'rgba(52,215,255,0.18)'; g.lineWidth = 7; g.stroke();
+  g.beginPath(); g.arc(c, c, R + 4, n1, n1 - (n1 - n0) * P.nitro, true); g.strokeStyle = '#34d7ff'; g.stroke();
+  // стрелка
+  const na = ang(needle), nx = Math.cos(na), ny = Math.sin(na), px = -ny, py = nx;
+  g.save(); g.shadowColor = TH.a; g.shadowBlur = 14;
+  g.beginPath(); g.moveTo(c - nx * 26 + px * 7, c - ny * 26 + py * 7); g.lineTo(c + nx * (R - 8) + px * 1.5, c + ny * (R - 8) + py * 1.5); g.lineTo(c + nx * (R - 8) - px * 1.5, c + ny * (R - 8) - py * 1.5); g.lineTo(c - nx * 26 - px * 7, c - ny * 26 - py * 7); g.closePath();
+  g.fillStyle = needle > 6800 ? '#ff4050' : '#ffffff'; g.fill(); g.restore();
+  // центр со ступицей
+  g.beginPath(); g.arc(c, c, 50, 0, Math.PI * 2); g.fillStyle = '#0a0c11'; g.fill(); g.strokeStyle = TH.a; g.lineWidth = 4; g.stroke();
   $('speed').textContent = Math.round(P.v * 3.6);
 }
 function drawMap() {
@@ -613,13 +628,20 @@ function frame() {
     camera.position.set(cp.x + Math.sin(wreckCam.a) * 7.5, cp.y + 1.6, cp.z + Math.cos(wreckCam.a) * 7.5); camera.lookAt(cp.x, cp.y + 0.6, cp.z);
     camera.fov = 42; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
   } else if (!playing && $('over').hidden) {
-    // меню: машина сама едет по трассе, камера облетает
-    P.s += dt * 26; P.v = P.vx = 26; P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
-    showroom.idle += dt; if (!showroom.drag && showroom.idle > 3) showroom.yaw += dt * 0.15;
-    const f = road.frame(P.s, fr), a = showroom.yaw, x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, cp = Math.cos(showroom.pitch);
-    camera.position.set(x + Math.sin(a + f.h + 1.2) * 8.5 * cp, f.y + 0.9 + Math.sin(showroom.pitch) * 8.5, z + Math.cos(a + f.h + 1.2) * 8.5 * cp); { const dx = x - camera.position.x, dz = z - camera.position.z, l = Math.hypot(dx, dz) || 1, off = camera.aspect > 1.2 ? 2.3 : 0; camera.lookAt(x + dz / l * off, f.y + 0.8 + (camera.aspect > 1.2 ? 0 : 0.9), z - dx / l * off); }
-    camera.fov = 50; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
+    // меню: машина в гараже на поворотном подиуме; трасса тем временем подгружается у точки старта
+    inGarage = true;
+    P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
+    showroom.idle += dt; if (!showroom.drag && showroom.idle > 3) showroom.yaw += dt * 0.22;
+    garage.yaw = showroom.yaw; garage.place(car);
+    const a = 0.62, d = 7.6, cp = Math.cos(showroom.pitch), wide = camera.aspect > 1.2;
+    camera.position.set(Math.sin(a) * d * cp, 1.05 + Math.sin(showroom.pitch) * d, Math.cos(a) * d * cp);
+    { const off = wide ? 2.0 : 0, l = Math.hypot(camera.position.x, camera.position.z); camera.lookAt(-camera.position.z / l * off, wide ? 0.62 : 1.3, camera.position.x / l * off); }
+    camera.fov = 44; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
+    renderer.toneMappingExposure = 0.92; bloom.strength = 0.22; grade.uniforms.uSunI.value = 0; grade.uniforms.uTint.value.setRGB(1, 1, 1); grade.uniforms.uBlur.value = 0;
+    for (const o of HL.spots) o.intensity = 0; for (const o of [...HL.beams, ...HL.glows, ...HL.streaks, ...brakeGlow]) o.visible = false;
   } else audio.update(null, false);
+  if (!inGarage && HL.beams[0] && !HL.beams[0].visible) for (const o of [...HL.beams, ...HL.glows, ...HL.streaks, ...brakeGlow]) o.visible = true;
+  renderPass.scene = inGarage ? garage.scene : scene; inGarage = false;
   composer.render();
 }
 
@@ -654,12 +676,36 @@ function farMountains() {
 }
 
 // ---------- запуск ----------
+// ---------- заставка загрузки: настоящий прогресс по шагам + плавная полоса ----------
+const bootUI = (() => {
+  const TIPS = ['Обгоняй машины впритирку — растёт множитель очков', 'Встречка даёт больше очков, но и риск выше', 'Нитро — Shift или кнопка N₂O, заряжается само', 'Камера: кнопка сверху или клавиша C', 'Выбери локацию старта внизу главного меню', '13 локаций: от ночного города до заснеженного перевала'];
+  let target = 0, shown = 0, done = false, ti = 0, tipT = 0;
+  const bar = $('boot-bar'), pct = $('boot-p'), txt = $('boot-t'), tip = $('boot-tip');
+  tip.textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+  (function tick() {
+    if (done && shown > 0.995) return;
+    // ползём к цели и чуть дальше (пока идёт шаг), чтобы полоса не стояла
+    shown += (Math.min(1, target + (done ? 0 : 0.06)) - shown) * 0.06; if (done) shown += (1 - shown) * 0.2;
+    bar.style.width = (shown * 100).toFixed(1) + '%'; pct.textContent = Math.min(100, Math.floor(shown * 100)) + '%';
+    if ((tipT += 1) > 260) { tipT = 0; ti++; tip.textContent = TIPS[(TIPS.indexOf(tip.textContent) + 1) % TIPS.length]; tip.style.animation = 'none'; void tip.offsetWidth; tip.style.animation = ''; }
+    requestAnimationFrame(tick);
+  })();
+  return {
+    step(k, label) { target = Math.max(target, k); if (label) txt.textContent = label; },
+    finish() { target = 1; done = true; txt.textContent = 'Готово'; setTimeout(() => $('boot').classList.add('out'), 450); setTimeout(() => $('boot').remove(), 1300); },
+  };
+})();
+
 (async function boot() {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera;
   traffic = new Traffic(scene, road);
-  await Promise.all([loadModels([['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']]), loadPhoto(renderer.capabilities.getMaxAnisotropy())]);
-  car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; scene.add(car);
+  const LIST = [['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
+  let nDone = 0; const N = LIST.length + 1, tick = l => bootUI.step(0.08 + 0.62 * (++nDone / N), l);
+  bootUI.step(0.05, 'Загрузка машин и мира');
+  await Promise.all([...LIST.map(it => loadModels([it]).then(() => tick('Модели: ' + nDone + ' из ' + LIST.length))), loadPhoto(renderer.capabilities.getMaxAnisotropy()).then(() => tick('Текстуры загружены'))]);
+  bootUI.step(0.72, 'Сборка трассы');
+  car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; garage = makeGarage(renderer); garage.scene.add(car);
   skids = new Skids(scene); smoke = new Smoke(scene);
   // свечение стоп-сигналов (ореол вокруг фонарей)
   const tb = car.userData.tailBox;
@@ -680,6 +726,12 @@ function farMountains() {
   pickBiome(save.start); road.prime(P.s); updateEnv(0);
   $('load').textContent = isTouch ? 'Стрелки слева — руль · справа газ, тормоз, ручник и нитро · проведи пальцем по экрану — обзор вокруг машины' : 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · H — фары · мышью — обзор · P — пауза';
   showBest();
+  bootUI.step(0.85, 'Подготовка гаража');
+  await new Promise(r => setTimeout(r, 30));
+  try { renderer.compile(garage.scene, camera); } catch {}
   frame();
-  window.__sm = { skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
+  // ждём пару кадров, чтобы гараж уже был нарисован под заставкой
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  bootUI.finish();
+  window.__sm = { garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
 })();

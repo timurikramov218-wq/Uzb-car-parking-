@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildCar, buildNPC, pickNPC, MODELS, PAINTS, TRAFFIC_TYPES } from './cars.js';
 import { ROAD } from './textures.js';
-import { biomeAt } from './biomes.js';
+import { biomeAt, baseKey } from './biomes.js';
 
 // Поток машин в координатах трассы (s — вдоль, u — поперёк). Попутные едут медленнее игрока
 // и иногда перестраиваются; встречные едут навстречу по своим двум полосам.
@@ -14,7 +14,7 @@ export class Traffic {
   reset() { for (const c of this.cars) this.release(c); this.cars = []; }
   take(s = 0) {
     const useNPC = MODELS.has('npc');
-    const type = useNPC ? pickNPC(biomeAt(s, this.road.order).a === 'city') : TRAFFIC_TYPES[Math.floor(Math.random() * TRAFFIC_TYPES.length)];
+    const type = useNPC ? pickNPC(baseKey(biomeAt(s, this.road.order).a) === 'city') : TRAFFIC_TYPES[Math.floor(Math.random() * TRAFFIC_TYPES.length)];
     const i = this.pool.findIndex(m => m.userData.pkey === type);
     let m;
     if (i >= 0) m = this.pool.splice(i, 1)[0];
