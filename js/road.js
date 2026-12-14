@@ -1169,7 +1169,8 @@ export class Road {
   update(sPlayer) {
     this.extend(sPlayer + AHEAD + 300);
     const c0 = Math.floor((sPlayer - BEHIND) / CH), c1 = Math.floor((sPlayer + AHEAD) / CH);
-    for (const [ci, g] of this.chunks) if (ci < c0 || ci > c1) { this.scene.remove(g); g.traverse(o => { if (o.geometry && o.geometry !== this.catGeo && !this.shared.has(o.geometry) && !Object.values(this.proto).includes(o.geometry)) o.geometry.dispose(); }); this.chunks.delete(ci); }
+    for (const [ci, g] of this.chunks) if (ci < c0 || ci > c1) { this.scene.remove(g); g.traverse(o => { if (o.isInstancedMesh) o.dispose();   // буферы матриц экземпляров на GPU (иначе память копится и iPad теряет WebGL)
+      if (o.geometry && o.geometry !== this.catGeo && !this.shared.has(o.geometry) && !Object.values(this.proto).includes(o.geometry)) o.geometry.dispose(); }); this.chunks.delete(ci); }
     // уровень детализации деревьев: полные модели только в ближних кусках
     for (const [ci, g] of this.chunks) {
       const near = Math.abs(ci * CH + CH / 2 - sPlayer) < this.lodNear, u = g.userData;

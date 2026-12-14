@@ -5,7 +5,7 @@
 // s — вдоль дороги, u — поперёк (вправо +), psi — угол машины к дороге (влево +).
 
 export const SPEC = {
-  m: 1680, Iz: 2750, a: 1.25, b: 1.38, h: 0.47, R: 0.345,     // масса, момент инерции, от ЦМ до осей, высота ЦМ, радиус колеса
+  m: 1680, Iz: 2300, a: 1.25, b: 1.38, h: 0.47, R: 0.345,     // масса, момент инерции, от ЦМ до осей, высота ЦМ, радиус колеса
   CdA: 0.47, Crr: 0.013,                                    // аэродинамика (0.5·ρ·Cd·A) и качение
   gears: [3.36, 2.09, 1.47, 1.1, 0.87, 0.71, 0.57], fd: 3.67, eff: 0.9,
   idle: 950, red: 7200, up: 6700, down: 2700,
@@ -34,10 +34,10 @@ export function step(P, inp, env, dt) {
   P.brk += ((inp.down ? 1 : 0) - P.brk) * Math.min(1, dt * 12);
   const v0 = Math.hypot(P.vx, P.vy);
   // угол руля: на скорости меньше (как у настоящей рулевой с переменным передаточным)
-  const lock = 0.1 + 0.45 / (1 + v0 * v0 / 120);
+  const lock = 0.14 + 0.5 / (1 + v0 * v0 / 220);   // острее руль на скорости
   const beta = v0 > 3 ? Math.atan2(P.vy, Math.abs(P.vx)) : 0;
   const want = ((inp.left ? 1 : 0) - (inp.right ? 1 : 0)) * lock + beta * 0.55;    // + контрруление по углу заноса
-  const rate = 1.6 + 2.2 / (1 + v0 * 0.05);
+  const rate = 3.0 + 3.0 / (1 + v0 * 0.05);         // руль поворачивается быстрее
   P.steer += Math.max(-dt * rate, Math.min(dt * rate, want - P.steer));
   P.slideF = P.slideR = P.spin = P.lock = 0;
   for (let i = 0; i < n; i++) sub(P, inp, env, h);

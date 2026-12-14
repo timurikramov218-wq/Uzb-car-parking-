@@ -192,7 +192,7 @@ function pickBiome(key, preview = true) {
   if (!BIOMES[key]) key = ORDER[0];
   save.start = key; persist();
   for (const b of document.querySelectorAll('#biomes button')) b.classList.toggle('on', b.dataset.k === key);
-  if (preview && !playing) { traffic.reset(); P.s = startOf(key); P.u = 5.25; road.prime(P.s); lastBiome = ''; }
+  if (preview && !playing) { traffic.reset(); P.s = startOf(key); P.u = 5.25; lastBiome = ''; }   // куски подгрузятся по 2 за кадр, без зависания
 }
 { const box = $('biomes'); ORDER.forEach((k, i) => { const b = document.createElement('button'); b.dataset.k = k; b.innerHTML = `<i>${i + 1}</i>${BIOMES[k].name}`; b.onclick = () => pickBiome(k); box.append(b); }); }
 function startRun() {
@@ -303,7 +303,7 @@ $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   // в меню: крутить машину пальцем/мышью (как в автосалоне)
   const mn = $('menu');
-  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a, #biomes')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
   addEventListener('pointermove', e => { const d = showroom.drag; if (!d || d.id !== e.pointerId) return; showroom.yaw -= (e.clientX - d.x) * 0.008; showroom.pitch = Math.max(-0.1, Math.min(0.9, showroom.pitch + (e.clientY - d.y) * 0.004)); d.x = e.clientX; d.y = e.clientY; showroom.idle = 0; });
   addEventListener('pointerup', e => { if (showroom.drag && showroom.drag.id === e.pointerId) showroom.drag = null; });
 }
@@ -597,7 +597,7 @@ function farMountains() {
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
   ring = farMountains(); scene.add(ring);
   applyGfx();
-  pickBiome(save.start); if (!road.chunks.size) road.prime(P.s); updateEnv(0);
+  pickBiome(save.start); road.prime(P.s); updateEnv(0);
   $('load').textContent = 'Стрелки/WASD — руль и газ · Пробел — ручник · Shift — нитро · C — камера · мышью/пальцем — обзор · P — пауза';
   showBest();
   frame();

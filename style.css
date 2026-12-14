@@ -41,8 +41,9 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .t-info .t-desc { font-size: 12.5px; line-height: 1.5; }
 .t-go { margin-top: 8px; font: 800 13px var(--body); text-transform: uppercase; letter-spacing: 0.12em; display: inline-flex; align-items: center; }
 .m-biomes { display: grid; gap: 8px; }
-#biomes { display: flex; flex-wrap: wrap; gap: 8px; }
-#biomes button { height: 40px; padding: 0 14px 0 8px; border-radius: 20px; background: var(--panel); border: 2px solid transparent; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: inline-flex; align-items: center; gap: 8px; font: italic 800 16px var(--display); text-transform: uppercase; letter-spacing: 0.02em; transition: border-color .15s, background .15s; }
+#biomes { display: flex; gap: 8px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; padding-bottom: 2px; }
+#biomes::-webkit-scrollbar { display: none; }
+#biomes button { flex: none; white-space: nowrap; height: 40px; padding: 0 14px 0 8px; border-radius: 20px; background: var(--panel); border: 2px solid transparent; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: inline-flex; align-items: center; gap: 8px; font: italic 800 16px var(--display); text-transform: uppercase; letter-spacing: 0.02em; transition: border-color .15s, background .15s; }
 #biomes button i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,0.12); font: 800 12px var(--body); }
 #biomes button.on { border-color: var(--acc); background: rgba(255,45,135,0.22); }
 #biomes button.on i { background: var(--acc); }
