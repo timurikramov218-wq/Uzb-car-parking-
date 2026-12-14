@@ -37,9 +37,10 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // финальная «киношная» обработка: цвет по биому, виньетка, размытие скорости по краям, лёгкая аберрация и зерно
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uSat: { value: 1.08 }, uCon: { value: 1.06 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.35 }, uGrain: { value: 0.025 }, uAb: { value: 0.0015 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uSat: { value: 1.08 }, uCon: { value: 1.06 }, uTint: { value: new THREE.Color(1, 1, 1) }, uVig: { value: 0.35 }, uGrain: { value: 0.025 }, uAb: { value: 0.0015 }, uBars: { value: 0 }, uSun: { value: new THREE.Vector2(0.5, 0.5) }, uSunI: { value: 0 }, uAsp: { value: 1.6 }, uStreak: { value: 0.3 }, uSplit: { value: 0.55 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uBlur, uSat, uCon, uVig, uGrain, uAb; uniform vec3 uTint; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uBlur, uSat, uCon, uVig, uGrain, uAb, uBars, uSunI, uAsp, uStreak, uSplit; uniform vec2 uSun; uniform vec3 uTint; varying vec2 vUv;
+    float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec2 d = vUv - 0.5; float r = length(d * vec2(1.0, 0.75));
@@ -51,12 +52,39 @@ const grade = new ShaderPass({
         for (int i = 1; i < 7; i++) acc += texture2D(tDiffuse, 0.5 + d * (1.0 - k * float(i) / 6.0)).rgb;
         col = acc / 7.0;
       }
-      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      // анаморфные блики: яркие точки (фонари, фары, солнце) тянутся горизонтальной голубой полосой
+      if (uStreak > 0.01) {
+        vec3 st = vec3(0.0);
+        for (int i = 1; i <= 10; i++) { float o = float(i) * 0.011, w = 1.0 - float(i) / 11.0;
+          vec3 a = texture2D(tDiffuse, vUv + vec2(o, 0.0)).rgb, b = texture2D(tDiffuse, vUv - vec2(o, 0.0)).rgb;
+          st += (max(lum(a) - 0.82, 0.0) + max(lum(b) - 0.82, 0.0)) * w; }
+        col += vec3(0.35, 0.6, 1.0) * st * uStreak;
+      }
+      // блик солнца в объективе: свечение, ореол и «призраки» вдоль линии через центр кадра (гаснет, если солнце закрыто)
+      if (uSunI > 0.01) {
+        float vis = 0.0; for (int i = 0; i < 4; i++) { vec2 o = vec2(mod(float(i), 2.0) - 0.5, floor(float(i) / 2.0) - 0.5) * 0.012; vis += smoothstep(0.82, 0.97, lum(texture2D(tDiffuse, clamp(uSun + o, 0.001, 0.999)).rgb)); }
+        vis *= 0.25 * uSunI;
+        if (vis > 0.001) {
+          vec2 q = (vUv - uSun) * vec2(uAsp, 1.0); float ds = length(q);
+          vec3 fl = vec3(1.0, 0.85, 0.6) * (exp(-ds * 9.0) * 0.3 + exp(-ds * 3.0) * 0.04);
+          fl += vec3(0.5, 0.75, 1.0) * smoothstep(0.03, 0.0, abs(ds - 0.32)) * 0.05;
+          vec2 axis = vec2(0.5) - uSun;
+          for (int k = 0; k < 4; k++) { float fk = 0.45 + float(k) * 0.42; vec2 g = uSun + axis * fk * 2.0; float dg = length((vUv - g) * vec2(uAsp, 1.0)), rg = 0.025 + float(k) * 0.018;
+            fl += mix(vec3(0.4, 1.0, 0.6), vec3(1.0, 0.5, 0.3), float(k) / 3.0) * smoothstep(rg, rg * 0.6, dg) * 0.07; }
+          col += fl * vis;
+        }
+      }
+      float l = lum(col);
       col = mix(vec3(l), col, uSat);
       col = (col - 0.5) * uCon + 0.5;
+      // киношное тонирование: тени в бирюзу, светлое в тёплый; чуть приподнятый чёрный
+      col = mix(col, col * mix(vec3(0.9, 1.0, 1.08), vec3(1.07, 1.0, 0.9), smoothstep(0.15, 0.75, l)), uSplit);
+      col = col * 0.97 + vec3(0.012, 0.014, 0.018);
       col *= uTint;
       col *= 1.0 - uVig * smoothstep(0.32, 0.92, r * 1.25);
       col += (hash(vUv * 1024.0 + uTime) - 0.5) * uGrain;
+      // широкоэкранные полосы (меню, кинокамера, авария, замедление)
+      col *= smoothstep(0.5 - uBars * 0.12, 0.5 - uBars * 0.12 - 0.002, abs(vUv.y - 0.5));
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`,
 });
@@ -71,7 +99,7 @@ function applyGfx() {
   if (road) road.lodNear = ultra ? 230 : 150;
   resize();
 }
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); grade.uniforms.uAsp.value = w / h; }
 addEventListener('resize', resize);
 
 // ---------- небо, солнце, окружение для отражений ----------
@@ -196,7 +224,7 @@ function pickBiome(key, preview = true) {
 }
 { const box = $('biomes'); ORDER.forEach((k, i) => { const b = document.createElement('button'); b.dataset.k = k; b.innerHTML = `<i>${i + 1}</i>${BIOMES[k].name}`; b.onclick = () => pickBiome(k); box.append(b); }); }
 function startRun() {
-  audio.init();
+  audio.init(); wreck = 0; slowT = 0; timeScale = 1;
   traffic.reset();
   const s0 = startOf(save.start); traffic.s0 = s0;
   Object.assign(P, newState(), { s: s0, u: 5.25, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0 });
@@ -209,13 +237,13 @@ function startRun() {
   camPos.set(0, 0, 0); snapCam = true;
 }
 function endRun() {
-  playing = false;
+  playing = false; wreck = 2.4; slowmo(1.6); wreckCam.a = Math.random() * 6.28; $('hud').hidden = true; $('touch').hidden = true;   // кадр аварии без интерфейса
   const km = (P.s - run.s0) / 1000, isBest = run.score > save.best;
   save.best = Math.max(save.best, Math.round(run.score)); save.bestKm = Math.max(save.bestKm, km); persist();
   $('over-title').textContent = isBest ? 'Новый рекорд!' : 'Авария';
   $('over-score').textContent = fmt(run.score);
   $('over-stats').innerHTML = `<div><small>Дистанция</small><b>${km.toFixed(2)} км</b></div><div><small>Близкие обгоны</small><b>${run.near}</b></div><div><small>Макс. множитель</small><b>×${run.best}</b></div><div><small>Рекорд</small><b>${fmt(save.best)}</b></div>`;
-  setTimeout(() => { $('over').hidden = false; $('hud').hidden = true; $('touch').hidden = true; }, 1200);
+  setTimeout(() => { if (!playing) { $('over').hidden = false; $('hud').hidden = true; $('touch').hidden = true; } }, 2300);
   showBest();
 }
 function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
@@ -262,6 +290,7 @@ function scoring(dt) {
         if (!run.combo) run.chainPts = 0; run.combo++; run.comboT = 3.5; run.mult = Math.min(10, 1 + Math.floor(run.combo / 2)); run.best = Math.max(run.best, run.mult); run.near++;
         const pts = Math.round((gap < 0.45 ? 300 : 150) * (c.dir < 0 ? 2 : 1) * run.mult);
         run.score += pts; audio.whoosh();
+        if (gap < 0.45 && P.v > 24 && t - lastSlow > 9 && save.cam !== 5) slowmo(0.45);   // впритирку — короткое кино-замедление
         run.chainPts += pts; pop((gap < 0.45 ? 'В притирку' : 'Близко') + (c.dir < 0 ? ' · встречка' : ''), c.dir < 0 ? 'hot' : gap < 0.45 ? 'cool' : '', '+' + fmt(pts));
       }
     }
@@ -281,7 +310,11 @@ const CAMS = [
   { name: 'Дрон', dist: 13, hgt: 6.5, look: 0.4, fov: 55 },
   { name: 'Кино', cine: true },
 ];
-let cine = null;
+let cine = null; const wreckCam = { a: 0 };
+// замедление времени и кинокамера аварии
+let timeScale = 1, slowT = 0, lastSlow = -99, wreck = 0;
+function slowmo(d) { slowT = Math.max(slowT, d); lastSlow = t; }
+function cineBars() { return wreck > 0 ? 1 : (!playing && $('over').hidden) ? 0.7 : CAMS[save.cam]?.cine ? 0.85 : slowT > 0 ? 0.55 : 0; }
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
 const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9 };
 function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; if (playing) toast('Камера: ' + CAMS[save.cam].name); }
@@ -342,7 +375,7 @@ function updateCamera(dt) {
     let dh = Math.atan2(Math.sin(target - camH), Math.cos(target - camH));
     camH = snapCam ? target : camH + dh * (1 - Math.exp(-dt * 6));
     const h = camH + orbit.yaw + Math.PI, pitch = orbit.pitch;
-    const dist = C.dist + sp * 1.4 + Math.max(0, pitch) * 1.5, hgt = C.hgt + sp * 0.3;
+    const dist = C.dist + sp * 1.4 + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
     const la = 8 * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
     V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
     const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
@@ -390,6 +423,10 @@ function lighting(dt, t) {
   // отражения: окружение из неба раз в несколько секунд
   if (t - envT > 3 || (skyChanged && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
   { const G = GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms; u.uSat.value += (G[0] - u.uSat.value) * k; u.uCon.value += (G[1] - u.uCon.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
+    { const sp = V1.copy(camera.position).addScaledVector(sunDir, 3000).project(camera), front = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3 ? 1 : 0;
+      u.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.uSunI.value += (front * (1 - L.night) * (1 - (lighting.tun || 0)) * (sunDir.y > -0.02 ? 1 : 0) - u.uSunI.value) * Math.min(1, dt * 6); }
+    u.uStreak.value = 0.3 + L.night * 0.6 + (lighting.tun || 0) * 0.2;
+    u.uBars.value += (cineBars() - u.uBars.value) * (1 - Math.exp(-dt * 3));
     u.uBlur.value += ((playing ? Math.max(0, P.v / 80 - 0.45) * 1.6 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
   if (L.key !== lastBiome && playing) { lastBiome = L.key; banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
 }
@@ -517,7 +554,9 @@ const fr2 = {};
 const clock = new THREE.Clock(); let t = 0;
 function frame() {
   requestAnimationFrame(frame);
-  const dt = Math.min(clock.getDelta(), 0.05); t += dt;
+  const rdt = Math.min(clock.getDelta(), 0.05);
+  slowT = Math.max(0, slowT - rdt); timeScale += ((slowT > 0 ? 0.3 : 1) - timeScale) * Math.min(1, rdt * (slowT > 0 ? 14 : 3));
+  const dt = rdt * timeScale; t += rdt;
   if (!road) return;
   curL = lightingAt(P.s, ORDER);
   if (playing && !paused) {
@@ -532,6 +571,12 @@ function frame() {
     drawTacho(); drawMap();
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
     audio.update(P, !P.crashed);
+  } else if (wreck > 0 && !playing) {
+    // авария: замедленная съёмка, камера медленно облетает машину
+    wreck -= rdt; physics(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night); road.update(P.s); placePlayer(dt);
+    wreckCam.a += rdt * 0.35; const cp = car.position;
+    camera.position.set(cp.x + Math.sin(wreckCam.a) * 7.5, cp.y + 1.6, cp.z + Math.cos(wreckCam.a) * 7.5); camera.lookAt(cp.x, cp.y + 0.6, cp.z);
+    camera.fov = 42; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
   } else if (!playing && $('over').hidden) {
     // меню: машина сама едет по трассе, камера облетает
     P.s += dt * 26; P.v = P.vx = 26; P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
