@@ -8,7 +8,7 @@ import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
-import { buildCar, buildModelCar, buildBMW, buildPorsche, loadModels, MODELS, NPC_HEAD } from './cars.js';
+import { buildCar, buildModelCar, buildBMW, buildPorsche, buildMaybach, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -164,7 +164,7 @@ let ring, ringAmp = 1;
 // ---------- игрок ----------
 const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'Enter' && !playing && !$('menu').hidden) startRun(); });
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) startRun(); });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -342,6 +342,7 @@ function nextLights() { save.lights = (save.lights + 1) % LIGHTS.length; persist
 $('btn-lights').onclick = e => { e.stopPropagation(); nextLights(); };
 $('cam-t').textContent = CAMS[save.cam % CAMS.length].name; $('lights-t').textContent = LIGHTS[save.lights % LIGHTS.length];
 $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
+$('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stopPropagation(); toggleBounce(); };
 {
   const cv = $('game');
   cv.addEventListener('pointerdown', e => { orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
@@ -493,6 +494,22 @@ function updateHeadlights(dt, lit) {
 
 // ---------- машина игрока ----------
 const brakeGlow = [], WP = new THREE.Vector3(), WV = new THREE.Vector3();
+// ---------- «прыжок» Maybach (E-Active Body Control): кузов ритмично качается на активной подвеске ----------
+const bounce = { on: false, t: 0, amp: 0, y: 0, pitch: 0 };
+function toggleBounce() {
+  if (!CARS[save.car]?.bounce) return;
+  bounce.on = !bounce.on; if (bounce.on) bounce.t = 0;
+  for (const id of ['btn-bounce', 'btn-bounce2']) $(id).classList.toggle('on', bounce.on);
+}
+function updateBounce(dt) {
+  if (bounce.on && (bounce.t += dt) > 6.5) toggleBounce();   // серия из ~10 подпрыгиваний, потом сама останавливается
+  bounce.amp += ((bounce.on ? 1 : 0) - bounce.amp) * Math.min(1, dt * (bounce.on ? 4 : 2.5));
+  const w = Math.PI * 2 * 1.55 * bounce.t, a = bounce.amp;
+  // вверх-вниз с упругим «подбросом»; перёд и зад чуть в противофазе, как у настоящей подвески
+  bounce.y = a * (0.075 * Math.max(0, Math.sin(w)) ** 1.4 - 0.02 * Math.max(0, -Math.sin(w)));
+  bounce.pitch = a * 0.022 * Math.sin(w + Math.PI / 2);
+  const b = car?.userData.body; if (b) b.position.y = bounce.y;
+}
 function placePlayer(dt) {
   const f = road.frame(P.s, fr), h = f.h + P.psi + P.crashSpin;
   car.position.set(f.x + f.rx * P.u, f.y + 0.02, f.z + f.rz * P.u);
@@ -500,7 +517,7 @@ function placePlayer(dt) {
   // крен в повороте и клевок/приседание от ускорений (подвеска)
   const b = car.userData.body, kk = 1 - Math.exp(-dt * 7);
   b.rotation.z += (Math.max(-0.065, Math.min(0.065, P.ay * 0.006)) - b.rotation.z) * kk;
-  b.rotation.x += (Math.max(-0.045, Math.min(0.035, -P.ax * 0.004)) - b.rotation.x) * kk;
+  b.rotation.x += (Math.max(-0.045, Math.min(0.035, -P.ax * 0.004)) + bounce.pitch - b.rotation.x) * Math.max(kk, bounce.amp > 0.01 ? 0.5 : 0);
   const R = car.userData.R;
   for (const w of car.userData.wheels) {
     const k = w.front ? 1 : P.lock > 0.5 ? 0 : 1 + P.spin * 0.8;
@@ -611,7 +628,7 @@ function frame() {
     physics(dt); scoring(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night);
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
-    road.update(P.s); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
+    road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
     // интерфейс: в DOM пишем только изменившееся (каждая запись — пересчёт стилей, на iPad это заметно)
     setT('score', fmt(run.score)); setT('dist', ((P.s - run.s0) / 1000).toFixed(1));
     setT('mult', '×' + run.mult); setC('mult', 'hot', run.mult >= 5);
@@ -621,16 +638,16 @@ function frame() {
     audio.update(P, !P.crashed);
   } else if (wreck > 0 && !playing) {
     // авария: замедленная съёмка, камера медленно облетает машину
-    wreck -= rdt; physics(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night); road.update(P.s); placePlayer(dt);
+    wreck -= rdt; physics(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night); road.update(P.s); updateBounce(dt); placePlayer(dt);
     wreckCam.a += rdt * 0.35; const cp = car.position;
     camera.position.set(cp.x + Math.sin(wreckCam.a) * 7.5, cp.y + 1.6, cp.z + Math.cos(wreckCam.a) * 7.5); camera.lookAt(cp.x, cp.y + 0.6, cp.z);
     camera.fov = 42; camera.updateProjectionMatrix(); lighting(dt, t); audio.update(null, false);
   } else if (!playing && $('over').hidden) {
     // меню: машина в гараже на поворотном подиуме; трасса тем временем подгружается у точки старта
     inGarage = true;
-    P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); placePlayer(dt);
+    P.v = P.vx = P.vy = P.psi = P.ax = P.ay = P.r = P.slideR = P.slideF = P.spin = P.lock = P.brk = 0; P.u = 5.25; P.steer = 0; road.update(P.s); updateBounce(dt); placePlayer(dt);
     showroom.idle += dt; if (!showroom.drag && showroom.idle > 3) showroom.yaw += dt * 0.22;
-    garage.yaw = showroom.yaw; garage.place(car);
+    garage.yaw = showroom.yaw; garage.place(car); updateBounce(dt); car.userData.body.rotation.x = bounce.pitch;
     const a = 0.62, d = 7.4, cp = Math.cos(showroom.pitch), wide = camera.aspect > 1.2;
     camera.position.set(Math.sin(a) * d * cp, 1.05 + Math.sin(showroom.pitch) * d, Math.cos(a) * d * cp);
     camera.lookAt(0, wide ? -0.2 : 0.2, 0);
@@ -678,6 +695,7 @@ const CARS = {
   merc: { name: 'Mercedes-AMG GT', sub: 'V8 Biturbo · 585 л.с. · 0–100 за 3,8 с', url: 'models/merc.glb', build: () => buildModelCar('merc') },
   bmw: { name: 'BMW M3 Competition', sub: 'G80 · рядная 6 Twin-Turbo · 510 л.с.', url: 'models/bmw.glb', build: () => buildBMW('bmw') },
   porsche: { name: 'Porsche 911 GT3', sub: '992 · оппозитная 6 · 510 л.с. · 0–100 за 3,4 с', url: 'models/porsche.glb', build: () => buildPorsche('porsche') },
+  maybach: { name: 'Mercedes-Maybach GLS 600', sub: 'V8 Biturbo · 558 л.с. · E-Active Body Control', url: 'models/maybach.glb', build: () => buildMaybach('maybach'), bounce: true },
 };
 const PAINTS = ['orig', '#f2f2ee', '#0b0c0f', '#7c8590', '#b5101b', '#ff6a12', '#e8c21a', '#1f6b3a', '#1d4fbf', '#5b2a86'];
 const carCache = {};
@@ -709,6 +727,7 @@ function selectCar(id) {
   Object.assign(HL, { spots: c.userData.hl.spots, beams: c.userData.hl.beams, glows: c.userData.hl.glows, streaks: c.userData.hl.streaks }); brakeGlow.splice(0, brakeGlow.length, ...c.userData.hl.bg); headL = HL.spots;
   save.car = id; persist();
   $('car-name').textContent = CARS[id].name; $('car-sub').textContent = CARS[id].sub;
+  if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
   setPaint(save.paint?.[id] || 'orig', false);
 }
 function setPaint(p, store = true) {

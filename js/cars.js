@@ -417,7 +417,7 @@ export function buildBMW(id = 'bmw', len = 4.79) {
   bx = new THREE.Box3().setFromObject(g); const c = bx.getCenter(new THREE.Vector3());
   inner.position.set(-c.x, -bx.min.y, -c.z); g.updateMatrixWorld(true);
   bx = new THREE.Box3().setFromObject(g); const size = bx.getSize(new THREE.Vector3());
-  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), boxOf = list => { const b = new THREE.Box3(); for (const o of list) b.union(new THREE.Box3().setFromObject(o).applyMatrix4(inv)); return b; };
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), boxOf = list => { const b = new THREE.Box3(); for (const o of list) b.union(new THREE.Box3().setFromObject(o, true).applyMatrix4(inv)); return b; };
   const tailBox = boxOf(tails), headBox = boxOf(heads);
   const wheels = []; let R = 0.34;
   sc.traverse(o => { if (/^WHEEL_(LF|LR|RF|RR)/.test(o.name)) wheels.push(o); });
@@ -435,42 +435,38 @@ export function buildBMW(id = 'bmw', len = 4.79) {
   return g;
 }
 
-// ----- Porsche 911 GT3 (992): колёса и суппорты заранее собраны в группы WHEEL_xx / CAL_xx (tools: prep_porsche) -----
-export function buildPorsche(id = 'porsche', len = 4.57) {
+// ----- машины, у которых колёса и суппорты заранее собраны в группы WHEEL_xx / CAL_xx (tools: prep_*.mjs) -----
+// mat(o, name, K) — настраивает материал меша; K = { paint, brake, headM, tails, heads, lights }
+// габариты только по видимым мешам (скрытые служебные слои не должны сдвигать машину)
+function visBox(root) {
+  const b = new THREE.Box3(), t = new THREE.Box3();
+  root.traverseVisible(o => { if (o.isMesh) b.union(t.makeEmpty().expandByObject(o, true)); });   // точно по вершинам: у повёрнутых деталей AABB раздувается
+  return b;
+}
+function buildGroupedCar(id, len, paintHex, mat) {
   const src = MODELS.get(id); if (!src) return null;
   mats();
   const sc = src.clone(true);
-  const brake = new THREE.MeshStandardMaterial({ color: 0x5a0306, emissive: 0xff1006, emissiveIntensity: 2, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-  const headM = new THREE.MeshStandardMaterial({ color: 0xffffff });   // фары модели — в общей текстуре, свечение дают спрайты
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0xd9dde2, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 });
-  const tails = [], lights = [];
-  sc.traverse(o => {
-    if (!o.isMesh) return;
-    o.castShadow = true; o.receiveShadow = true;
-    const n = o.material.name || '';
-    if (/Paint_Material/.test(n)) { o.material = paint; return; }
-    if (n === 'RED_GLASS') { o.material = brake; tails.push(o); return; }
-    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
-    if (/Window/.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
-    else if (/LightA/.test(n)) { m.roughness = 0.1; m.metalness = 0.5; lights.push(o); }
-    else if (/Wheel1A/.test(n)) { m.envMapIntensity = 1.3; }
-    else if (/Carbon/.test(n)) { m.roughness = 0.25; }
-    else if (/Base_Material/.test(n)) { m.color.setRGB(0.015, 0.015, 0.017); }
-  });
+  const K = {
+    brake: new THREE.MeshStandardMaterial({ color: 0x5a0306, emissive: 0xff1006, emissiveIntensity: 2, roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    headM: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf4f8ff, emissiveIntensity: 0.8 }),
+    paint: new THREE.MeshPhysicalMaterial({ color: paintHex, metalness: 0.5, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 }),
+    tails: [], heads: [], lights: [],
+  };
+  sc.traverse(o => { if (!o.isMesh) return; o.castShadow = true; o.receiveShadow = true; mat(o, o.material.name || '', K); });
   const inner = new THREE.Group(); inner.add(sc);
   const body = new THREE.Group(); body.add(inner);
   const g = new THREE.Group(); g.add(body);
   g.updateMatrixWorld(true);
-  let bx = new THREE.Box3().setFromObject(g);
+  let bx = visBox(g);
   inner.scale.setScalar(len / (bx.max.z - bx.min.z)); g.updateMatrixWorld(true);
-  bx = new THREE.Box3().setFromObject(g); const c = bx.getCenter(new THREE.Vector3());
+  bx = visBox(g); const c = bx.getCenter(new THREE.Vector3());
   inner.position.set(-c.x, -bx.min.y, -c.z); g.updateMatrixWorld(true);
-  bx = new THREE.Box3().setFromObject(g); const size = bx.getSize(new THREE.Vector3());
-  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), boxOf = list => { const b = new THREE.Box3(); for (const o of list) b.union(new THREE.Box3().setFromObject(o).applyMatrix4(inv)); return b; };
-  const tailBox = boxOf(tails);
-  // фары — передняя часть общей сетки фонарей
-  const headBox = new THREE.Box3(), v = new THREE.Vector3();
-  for (const o of lights) { const pa = o.geometry.attributes.position, mw = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+  bx = visBox(g); const size = bx.getSize(new THREE.Vector3());
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), boxOf = list => { const b = new THREE.Box3(); for (const o of list) b.union(new THREE.Box3().setFromObject(o, true).applyMatrix4(inv)); return b; };
+  const tailBox = boxOf(K.tails), headBox = boxOf(K.heads), v = new THREE.Vector3();
+  // фары внутри общей сетки фонарей (Porsche) — берём её переднюю часть
+  for (const o of K.lights) { const pa = o.geometry.attributes.position, mw = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     for (let i = 0; i < pa.count; i += 3) { v.fromBufferAttribute(pa, i).applyMatrix4(mw); if (v.z > size.z * 0.3) headBox.expandByPoint(v); } }
   const out = []; let R = 0.34;
   for (const k of ['FL', 'FR', 'RL', 'RR']) {
@@ -482,8 +478,40 @@ export function buildPorsche(id = 'porsche', len = 4.57) {
     out.push({ m: steer, spin, front: steer.position.z > 0, side: Math.sign(steer.position.x) });
   }
   const blurMat = wheelBlur(out, R, g);
-  g.userData = { paints: [paint], len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
+  g.userData = { paints: [K.paint], len: size.z, wid: size.x * 0.96, wheels: out, brake: K.brake, head: K.headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
   return g;
+}
+
+// Porsche 911 GT3 (992)
+export function buildPorsche(id = 'porsche', len = 4.57) {
+  return buildGroupedCar(id, len, 0xd9dde2, (o, n, K) => {
+    if (/Paint_Material/.test(n)) { o.material = K.paint; return; }
+    if (n === 'RED_GLASS') { o.material = K.brake; K.tails.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
+    if (/Window/.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/LightA/.test(n)) { m.roughness = 0.1; m.metalness = 0.5; K.lights.push(o); }
+    else if (/Wheel1A/.test(n)) { m.envMapIntensity = 1.3; }
+    else if (/Carbon/.test(n)) { m.roughness = 0.25; }
+    else if (/Base_Material/.test(n)) { m.color.setRGB(0.015, 0.015, 0.017); }
+  });
+}
+
+// Mercedes-Maybach GLS 600: много хрома, тёмный лак
+export function buildMaybach(id = 'maybach', len = 5.21) {
+  return buildGroupedCar(id, len, 0x111216, (o, n, K) => {
+    if (!n && o.geometry.attributes.position.count <= 4) { o.visible = false; return; }   // запечённая плоскость-тень из исходника
+    if (/^gls_paint\.021/.test(n)) { o.material = K.paint; return; }
+    if (/^gls_run|^gls_stop/.test(n)) { o.material = K.brake; K.tails.push(o); return; }
+    if (/^lsiggls|^gls_fara/.test(n)) { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
+    if (/^gls_kaki|^wheel_42a|^gls_ras\.|^gls_lettering/.test(n)) { m.metalness = 1; m.roughness = Math.max(0.08, Math.min(m.roughness, 0.18)); m.color.setRGB(0.86, 0.86, 0.88); m.envMapIntensity = 1.5; }
+    else if (/^gls_glass|vehglass/.test(n)) { m.color.setRGB(0.03, 0.03, 0.035); m.metalness = 0; m.roughness = 0.03; m.transparent = true; m.opacity = 0.45; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/^etk800_glass/.test(n)) { m.color.setRGB(0.35, 0.02, 0.02); m.metalness = 0.1; m.roughness = 0.05; m.opacity = 0.6; m.depthWrite = false; }
+    else if (/^Scene_-_Root/.test(n)) { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
+    else if (/^amdb11_brake/.test(n)) { m.metalness = 0.85; m.roughness = 0.38; }
+    else if (m.roughness > 0.9) m.roughness = 0.6;
+    if (m.transparent && m.opacity < 0.05) o.visible = false;   // служебные пустые слои
+  });
 }
 
 // ----- машины потока из GLB (набор «Traffic Rider NPC Vehicles») -----
