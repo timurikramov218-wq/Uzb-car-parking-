@@ -306,14 +306,14 @@ export function buildModelCar(id, len = 4.55) {
   // (материал «material» — это красные суппорты, их не трогаем)
   const brake = new THREE.MeshStandardMaterial({ color: 0x5a0306, emissive: 0xff1208, emissiveIntensity: 2, roughness: 0.3, side: THREE.DoubleSide });
   const headM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4e0, emissiveIntensity: 0.6 });
-  const tails = [];
+  const tails = [], paints = [];
   sc.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true;
     const n = o.material.name || '';
     if (n === 'bulb_red') { o.material = brake; tails.push(o); }
     else if (n === 'bulb') o.material = headM;
-    else { o.material = o.material.clone(); o.material.envMapIntensity = n === 'body' ? 1.35 : 1.1; }
+    else { o.material = o.material.clone(); o.material.envMapIntensity = n === 'body' ? 1.35 : 1.1; if (n === 'body') paints.push(o.material); }
   });
   const inner = new THREE.Group(); inner.add(sc);
   const body = new THREE.Group(); body.add(inner);
@@ -374,7 +374,64 @@ export function buildModelCar(id, len = 4.55) {
     const pos = o.geometry.attributes.position, v = new THREE.Vector3(), inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
     for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); if (v.z > size.z * 0.25) headBox.expandByPoint(v); }
   });
-  g.userData = { len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
+  g.userData = { paints, len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
+  return g;
+}
+
+// ----- BMW M3 G80 (Drifter Models, CC BY 4.0): у модели из Sketchfab почти все материалы матовые (roughness≈0.96) —
+// чиним по именам узлов: лак с прозрачным слоем, хром, стекло, шины, диски; фары и стоп-сигналы — свои материалы.
+export function buildBMW(id = 'bmw', len = 4.79) {
+  const src = MODELS.get(id); if (!src) return null;
+  mats();
+  const sc = src.clone(true);
+  const brake = new THREE.MeshStandardMaterial({ color: 0x4a0204, emissive: 0xff1006, emissiveIntensity: 2, roughness: 0.15, metalness: 0.1, side: THREE.DoubleSide });
+  const headM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf4f8ff, emissiveIntensity: 0.8, side: THREE.DoubleSide });
+  const paint = new THREE.MeshPhysicalMaterial({ color: 0x1d4fbf, metalness: 0.55, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 });
+  const tails = [], heads = [];
+  const path = o => { let p = o, s = ''; while (p) { s += '/' + (p.name || ''); p = p.parent; } return s; };
+  sc.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true;
+    const n = o.material.name || '', P = path(o);
+    if (n === 'mat_237_41' || (n === 'mat_237_77' && /wing_a/.test(P))) { o.material = paint; return; }
+    if (n === 'mat_237_75') { o.material = brake; tails.push(o); return; }
+    if (/LED_[LR]_white/.test(P)) { o.material = headM; heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
+    if (m.roughness > 0.9) m.roughness = 0.62;
+    if (/Tyre/i.test(P)) { m.roughness = 0.9; m.metalness = 0; m.envMapIntensity = 0.5; }
+    else if (/BRAKEDISC/i.test(P)) { m.metalness = 0.85; m.roughness = 0.38; }
+    else if (/g80_rim|EXT_RIM_BRAKE_/i.test(P)) { m.metalness = 0.75; m.roughness = 0.26; }
+    else if (/chrome|nipel/i.test(P)) { m.metalness = 1; m.roughness = 0.14; }
+    else if (/pureblack|shiny|PianoBlack|gloss|carbon/i.test(P)) { m.roughness = 0.2; m.metalness = 0.1; }
+    else if (/glass|Window|glassin|wind_|glas_/i.test(P)) { m.roughness = 0.03; m.metalness = 0; if (m.transparent) m.opacity = Math.max(m.opacity, 0.3); m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/Light_Geo|headlight|light_|fonari/i.test(P)) { m.roughness = 0.12; m.metalness = 0.6; }
+    else if (/vixlop/i.test(P)) { m.metalness = 0.9; m.roughness = 0.3; }
+    if (m.transparent && m.opacity < 0.05 && !/glass|Window/i.test(P)) o.visible = false;   // пустые служебные полупрозрачные слои
+  });
+  const inner = new THREE.Group(); inner.add(sc);
+  const body = new THREE.Group(); body.add(inner);
+  const g = new THREE.Group(); g.add(body);
+  g.updateMatrixWorld(true);
+  let bx = new THREE.Box3().setFromObject(g);
+  inner.scale.setScalar(len / (bx.max.z - bx.min.z)); g.updateMatrixWorld(true);
+  bx = new THREE.Box3().setFromObject(g); const c = bx.getCenter(new THREE.Vector3());
+  inner.position.set(-c.x, -bx.min.y, -c.z); g.updateMatrixWorld(true);
+  bx = new THREE.Box3().setFromObject(g); const size = bx.getSize(new THREE.Vector3());
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), boxOf = list => { const b = new THREE.Box3(); for (const o of list) b.union(new THREE.Box3().setFromObject(o).applyMatrix4(inv)); return b; };
+  const tailBox = boxOf(tails), headBox = boxOf(heads);
+  const wheels = []; let R = 0.34;
+  sc.traverse(o => { if (/^WHEEL_(LF|LR|RF|RR)/.test(o.name)) wheels.push(o); });
+  const out = [];
+  for (const w of wheels) {
+    let tyre = null; w.traverse(o => { if (!tyre && /Tyre/i.test(o.name)) tyre = o; });
+    const wb = new THREE.Box3().setFromObject(tyre || w), wc = wb.getCenter(new THREE.Vector3()); R = (wb.max.y - wb.min.y) / 2;
+    const steer = new THREE.Group(); steer.position.copy(g.worldToLocal(wc.clone())); g.add(steer);
+    const spin = new THREE.Group(); steer.add(spin); g.updateMatrixWorld(true);
+    spin.attach(w);
+    out.push({ m: steer, spin, front: steer.position.z > 0, side: Math.sign(steer.position.x) });
+  }
+  const blurMat = wheelBlur(out, R, g);
+  g.userData = { paints: [paint], len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
   return g;
 }
 

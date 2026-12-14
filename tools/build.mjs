@@ -5,13 +5,13 @@ import fs from 'fs';
 import path from 'path';
 const out = process.argv[2] || 'dist/shashki-mania.html';
 // крупные модели не встраиваются (лимит размера страницы) — грузятся рядом лежащим файлом models/<имя>.glb
-const EXTERNAL = ['buildings.glb', 'props.glb', 'npc2.glb'];
+const EXTERNAL = ['buildings.glb', 'props.glb', 'npc2.glb', 'bmw.glb'];
 const res = await build({ entryPoints: ['js/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*'], minify: true, target: 'es2020' });
 const js = res.outputFiles[0].text;
 let html = fs.readFileSync('index.html', 'utf8');
 const css = fs.readFileSync('style.css', 'utf8');
 if (fs.existsSync('splash.jpg')) html = html.replace('src="splash.jpg"', 'src="data:image/jpeg;base64,' + fs.readFileSync('splash.jpg').toString('base64') + '"');
-html = html.replace('<link rel="stylesheet" href="style.css">', `<style>${css}</style>`);
+html = html.replace('<link rel="stylesheet" href="style.css">', () => `<style>${css}</style>`);
 html = html.replace('{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }',
   '{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }');
 const models = fs.existsSync('models') ? fs.readdirSync('models').filter(f => f.endsWith('.glb') && !EXTERNAL.includes(f)) : [];
@@ -21,7 +21,7 @@ const tdata = Object.fromEntries(texs.map(f => [path.basename(f, '.webp'), fs.re
 // внешние модели — рядом со страницей как base64-текст (такой тип файла раздаётся везде)
 const ext = {};
 for (const f of EXTERNAL) if (fs.existsSync(path.join('models', f))) { const n = path.basename(f, '.glb'); fs.mkdirSync(path.join(path.dirname(out), 'models'), { recursive: true }); fs.writeFileSync(path.join(path.dirname(out), 'models', n + '.txt'), fs.readFileSync(path.join('models', f)).toString('base64')); ext[n] = 'models/' + n + '.txt'; }
-html = html.replace('<script type="module" src="js/main.js"></script>', `<script>window.__EXT=${JSON.stringify(ext)};window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};</script>\n<script type="module">${js}</script>`);
+html = html.replace('<script type="module" src="js/main.js"></script>', () => `<script>window.__EXT=${JSON.stringify(ext)};window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};</script>\n<script type="module">${js}</script>`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
 console.log(out, (fs.statSync(out).size / 1024 / 1024).toFixed(2) + ' MB', 'models:', models.length, 'textures:', texs.length);

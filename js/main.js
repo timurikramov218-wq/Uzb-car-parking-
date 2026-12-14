@@ -8,7 +8,7 @@ import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
-import { buildCar, buildModelCar, loadModels, NPC_HEAD } from './cars.js';
+import { buildCar, buildModelCar, buildBMW, loadModels, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -370,7 +370,7 @@ $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   // в меню: крутить машину пальцем/мышью (как в автосалоне)
   const mn = $('menu');
-  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a, #biomes, #themes')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  mn.addEventListener('pointerdown', e => { if (e.target.closest('button, a, #biomes, #themes, #paints')) return; showroom.drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
   addEventListener('pointermove', e => { const d = showroom.drag; if (!d || d.id !== e.pointerId) return; showroom.yaw -= (e.clientX - d.x) * 0.008; showroom.pitch = Math.max(-0.1, Math.min(0.9, showroom.pitch + (e.clientY - d.y) * 0.004)); d.x = e.clientX; d.y = e.clientY; showroom.idle = 0; });
   addEventListener('pointerup', e => { if (showroom.drag && showroom.drag.id === e.pointerId) showroom.drag = null; });
 }
@@ -675,6 +675,55 @@ function farMountains() {
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; return mesh;
 }
 
+// ---------- машины игрока: сборка один раз, переключение в гараже, цвет кузова ----------
+const CARS = {
+  merc: { name: 'Mercedes-AMG GT', sub: 'V8 Biturbo · 585 л.с. · 0–100 за 3,8 с', build: () => buildModelCar('merc') },
+  bmw: { name: 'BMW M3 Competition', sub: 'G80 · рядная 6 Twin-Turbo · 510 л.с.', build: () => buildBMW('bmw') },
+};
+const PAINTS = ['orig', '#f2f2ee', '#0b0c0f', '#7c8590', '#b5101b', '#ff6a12', '#e8c21a', '#1f6b3a', '#1d4fbf', '#5b2a86'];
+const carCache = {};
+function prepCar(id) {
+  const c = CARS[id].build() || buildCar('coupe', '#d7ff3a'); c.rotation.order = 'YXZ';
+  c.userData.orig = (c.userData.paints || []).map(m => m.color.clone());
+  const prev = car, keep = { spots: HL.spots, beams: HL.beams, glows: HL.glows, streaks: HL.streaks, bg: [...brakeGlow] }; car = c;
+  HL.spots = []; HL.beams = []; HL.glows = []; HL.streaks = []; brakeGlow.length = 0;
+  // свечение стоп-сигналов (ореол вокруг фонарей)
+  const tb = c.userData.tailBox;
+  if (tb) for (const x of [tb.min.x + 0.16, tb.max.x - 0.16]) {
+    const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xff2014, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+    g.position.set(x, (tb.min.y + tb.max.y) / 2, tb.min.z - 0.05); g.scale.set(0.9, 0.5, 1); c.userData.body.add(g); brakeGlow.push(g);
+  }
+  // фары: два прожектора, днём выключены (число источников постоянное — шейдеры не пересобираются)
+  buildHeadlights();
+  // мягкая тень-пятно под машиной
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(c.userData.wid * 1.5, c.userData.len * 1.25).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.NormalBlending }));
+  sh.material.alphaMap = TEX.glow; sh.position.y = 0.03; sh.renderOrder = 1; c.add(sh);
+  c.userData.hl = { spots: HL.spots, beams: HL.beams, glows: HL.glows, streaks: HL.streaks, bg: [...brakeGlow] };
+  car = prev; Object.assign(HL, { spots: keep.spots, beams: keep.beams, glows: keep.glows, streaks: keep.streaks }); brakeGlow.splice(0, brakeGlow.length, ...keep.bg); return c;
+}
+function selectCar(id) {
+  if (!CARS[id]) id = 'merc';
+  const c = carCache[id] || (carCache[id] = prepCar(id));
+  const parent = car?.parent || garage.scene;
+  if (car && car !== c) parent.remove(car);
+  car = c; parent.add(car);
+  Object.assign(HL, { spots: c.userData.hl.spots, beams: c.userData.hl.beams, glows: c.userData.hl.glows, streaks: c.userData.hl.streaks }); brakeGlow.splice(0, brakeGlow.length, ...c.userData.hl.bg); headL = HL.spots;
+  save.car = id; persist();
+  $('car-name').textContent = CARS[id].name; $('car-sub').textContent = CARS[id].sub;
+  setPaint(save.paint?.[id] || 'orig', false);
+}
+function setPaint(p, store = true) {
+  const u = car.userData; (u.paints || []).forEach((m, i) => m.color.copy(p === 'orig' ? u.orig[i] : new THREE.Color(p)));
+  if (store) { save.paint = { ...(save.paint || {}), [save.car]: p }; persist(); }
+  for (const b of document.querySelectorAll('#paints button')) b.classList.toggle('on', b.dataset.p === p);
+}
+{
+  const box = $('paints');
+  for (const p of PAINTS) { const b = document.createElement('button'); b.dataset.p = p; b.setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); if (p === 'orig') b.textContent = 'З'; else b.style.background = p; b.onclick = () => setPaint(p); box.append(b); }
+  const keys = Object.keys(CARS), step = d => { if (!garage) return; selectCar(keys[(keys.indexOf(save.car) + d + keys.length) % keys.length]); showroom.idle = 0; };
+  $('car-prev').onclick = () => step(-1); $('car-next').onclick = () => step(1);
+}
+
 // ---------- запуск ----------
 // ---------- заставка загрузки: настоящий прогресс по шагам + плавная полоса ----------
 const bootUI = (() => {
@@ -700,24 +749,14 @@ const bootUI = (() => {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera;
   traffic = new Traffic(scene, road);
-  const LIST = [['merc', 'models/merc.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
+  const LIST = [['merc', 'models/merc.glb'], ['bmw', 'models/bmw.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
   let nDone = 0; const N = LIST.length + 1, tick = l => bootUI.step(0.08 + 0.62 * (++nDone / N), l);
   bootUI.step(0.05, 'Загрузка машин и мира');
   await Promise.all([...LIST.map(it => loadModels([it]).then(() => tick('Модели: ' + nDone + ' из ' + LIST.length))), loadPhoto(renderer.capabilities.getMaxAnisotropy()).then(() => tick('Текстуры загружены'))]);
   bootUI.step(0.72, 'Сборка трассы');
-  car = buildModelCar('merc') || buildCar('coupe', '#d7ff3a'); car.rotation.order = 'YXZ'; garage = makeGarage(renderer); garage.scene.add(car);
+  garage = makeGarage(renderer);
   skids = new Skids(scene); smoke = new Smoke(scene);
-  // свечение стоп-сигналов (ореол вокруг фонарей)
-  const tb = car.userData.tailBox;
-  if (tb) for (const x of [tb.min.x + 0.16, tb.max.x - 0.16]) {
-    const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xff2014, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
-    g.position.set(x, (tb.min.y + tb.max.y) / 2, tb.min.z - 0.05); g.scale.set(0.9, 0.5, 1); car.userData.body.add(g); brakeGlow.push(g);
-  }
-  // фары: два прожектора, днём выключены (число источников постоянное — шейдеры не пересобираются)
-  buildHeadlights();
-  // мягкая тень-пятно под машиной
-  const sh = new THREE.Mesh(new THREE.PlaneGeometry(car.userData.wid * 1.5, car.userData.len * 1.25).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.NormalBlending }));
-  sh.material.alphaMap = TEX.glow; sh.position.y = 0.03; sh.renderOrder = 1; car.add(sh);
+  selectCar(CARS[save.car] ? save.car : 'merc');
   const seaMat = new THREE.MeshStandardMaterial({ color: 0x1c4a66, roughness: 0.06, metalness: 0.1, normalMap: TEX.noiseN.clone(), normalScale: new THREE.Vector2(0.35, 0.35) });
   seaMat.normalMap.repeat.set(220, 220); seaMat.normalMap.wrapS = seaMat.normalMap.wrapT = THREE.RepeatWrapping; seaMat.normalMap.needsUpdate = true;
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
@@ -733,5 +772,5 @@ const bootUI = (() => {
   // ждём пару кадров, чтобы гараж уже был нарисован под заставкой
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   bootUI.finish();
-  window.__sm = { garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
+  window.__sm = { sunDir, prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
 })();

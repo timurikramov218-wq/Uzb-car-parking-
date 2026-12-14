@@ -98,7 +98,7 @@ export function makeGarage(renderer) {
   const sun = new THREE.DirectionalLight(0xfff3e2, 1.6); sun.position.set(14, 10, 8); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 40 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
   scene.add(sun);
-  const key = new THREE.SpotLight(0xffffff, 45, 24, 0.8, 1.0, 2); key.position.set(-3.5, H - 0.3, -2.5); key.target.position.set(0, 0, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0003;
+  const key = new THREE.SpotLight(0xffffff, 45, 24, 0.8, 1.0, 2); key.position.set(-3.5, H - 0.3, -2.5); key.target.position.set(0, 0, 0); 
   scene.add(key, key.target);
   const rim = new THREE.SpotLight(0xd8e6ff, 50, 24, 0.6, 0.8, 2); rim.position.set(-6, 4.5, -6); rim.target.position.set(0, 0.6, 0); scene.add(rim, rim.target);
 

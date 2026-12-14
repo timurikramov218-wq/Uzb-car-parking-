@@ -83,6 +83,14 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .plate::after { content: ""; position: absolute; left: 16px; right: 0; bottom: 0; height: 4px; background: var(--grad); }
 .plate b { display: block; font: italic 900 30px/1 var(--display); text-transform: uppercase; }
 .plate span { font: 700 11px var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.car-sw { display: flex; align-items: stretch; gap: 6px; }
+.arr { width: 52px; display: grid; place-items: center; background: rgba(8,10,14,0.82); color: #fff; transition: background .15s; }
+.arr:hover, .arr:active { background: var(--acc); }
+.arr svg { width: 26px; height: 26px; stroke-width: 2.6; }
+.paints { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: rgba(8,10,14,0.7); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.paints > span { font: 800 10px var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.paints button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.3); font: 800 11px var(--body); color: #fff; text-align: center; background: repeating-linear-gradient(45deg, #444 0 4px, #2a2a2a 4px 8px); transition: transform .15s; }
+.paints button.on { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 0 3px rgba(255,255,255,0.15); }
 .m-hint { display: flex; align-items: center; gap: 8px; font: 700 11px var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255,255,255,0.6); }
 .m-hint svg { width: 18px; height: 18px; }
 /* выбор локации — карточки */
