@@ -34,9 +34,13 @@ export function step(P, inp, env, dt) {
   P.brk += ((inp.down ? 1 : 0) - P.brk) * Math.min(1, dt * 12);
   const v0 = Math.hypot(P.vx, P.vy);
   // угол руля: на скорости меньше (как у настоящей рулевой с переменным передаточным)
-  const lock = 0.17 + 0.55 / (1 + v0 * v0 / 260);   // острее руль на скорости
+  const lock = 0.21 + 0.6 / (1 + v0 * v0 / 320);    // больше угол руля — машина поворотливее
+  // плавный руль: нажатие «доворачивает» руль за ~0.3 с по S-кривой, отпускание — быстрее возвращает
+  const tgt = (inp.left ? 1 : 0) - (inp.right ? 1 : 0), back = Math.abs(tgt) < Math.abs(P.sIn || 0) || tgt * (P.sIn || 0) < 0;
+  P.sIn = (P.sIn || 0) + Math.max(-dt * (back ? 6 : 3.4), Math.min(dt * (back ? 6 : 3.4), tgt - (P.sIn || 0)));
+  const ai = Math.abs(P.sIn), soft = Math.sign(P.sIn) * ai * ai * (3 - 2 * ai);
   const beta = v0 > 3 ? Math.atan2(P.vy, Math.abs(P.vx)) : 0;
-  const want = ((inp.left ? 1 : 0) - (inp.right ? 1 : 0)) * lock + beta * 0.55;    // + контрруление по углу заноса
+  const want = soft * lock + beta * 0.55;    // + контрруление по углу заноса
   const rate = 4.2 + 3.5 / (1 + v0 * 0.05);         // руль поворачивается быстрее
   P.steer += Math.max(-dt * rate, Math.min(dt * rate, want - P.steer));
   P.slideF = P.slideR = P.spin = P.lock = 0;
@@ -92,7 +96,7 @@ function sub(P, inp, env, h) {
   const capF = Math.sqrt(Math.max(0, (mu * Fzf) ** 2 - Fxf ** 2)), capRl = Math.sqrt(Math.max(0, (mu * Fzr * (inp.hand ? 0.55 : 1)) ** 2 - Fxr ** 2));
   const low = Math.min(1, v / 3);
   // задние шины шире и цепче, передние мягче по уводу — лёгкая недостаточная поворачиваемость, как у настоящей машины
-  const gripR = inp.hand ? 1.12 : 1.4, Fyf = -capF * 1.15 * pac(af, 12.5) * low, Fyr = -capRl * gripR * pac(ar, 15) * low;   // зад «приклеен» — без заноса (кроме ручника)
+  const gripR = inp.hand ? 1.12 : 1.7, Fyf = -capF * 1.5 * pac(af, 12.5) * low, Fyr = -capRl * gripR * pac(ar, 15) * low;   // зад «приклеен» — без заноса (кроме ручника)
   P.slideF += Math.max(0, Math.abs(af) - 0.11); P.slideR += Math.max(0, Math.abs(ar) - 0.1);
   // сопротивление и уклон (сила тяжести вдоль дороги в осях машины)
   const drag = S.CdA * v, roll = S.Crr * m * G;
@@ -105,7 +109,7 @@ function sub(P, inp, env, h) {
   P.esp = Math.max(0, (P.esp ?? 1) + (inp.hand ? -h * 6 : h * 0.8)); const esp = Math.min(1, P.esp);
   const eb = braking && !inp.hand ? 1.8 : 1;          // при торможении стабилизация сильнее — машину не разворачивает
   if (v > 4 && esp > 0) {
-    const rMax = mu * G / v * 1.15, ex = Math.abs(r) - rMax;
+    const rMax = mu * G / v * 1.55, ex = Math.abs(r) - rMax;
     if (ex > 0) MZ -= Math.sign(r) * ex * S.Iz * 9 * esp * eb;
     const bt = Math.atan2(vy, Math.max(1, Math.abs(vx)));
     if (Math.abs(bt) > 0.04) MZ += (bt - Math.sign(bt) * 0.04) * S.Iz * 6 * esp * eb;     // угол заноса больше 7° — подруливаем назад
