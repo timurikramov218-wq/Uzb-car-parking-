@@ -769,5 +769,5 @@ const bootUI = (() => {
   // ждём пару кадров, чтобы гараж уже был нарисован под заставкой
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   bootUI.finish();
-  window.__sm = { sunDir, prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
+  window.__sm = { sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
 })();
