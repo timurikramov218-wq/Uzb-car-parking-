@@ -294,7 +294,7 @@ export async function loadModels(list) {
   const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
   await MeshoptDecoder.ready;
   const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
-  await Promise.all(list.map(async ([id, url]) => { try { const b64 = window.__MODELS?.[id]; MODELS.set(id, (b64 ? await L.parseAsync(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer, '') : await L.loadAsync(url)).scene); } catch (e) { console.warn('model', id, e); } }));
+  await Promise.all(list.map(async ([id, url]) => { try { let b64 = window.__MODELS?.[id]; if (!b64 && window.__EXT?.[id]) b64 = (await (await fetch(window.__EXT[id])).text()).trim(); MODELS.set(id, (b64 ? await L.parseAsync(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer, '') : await L.loadAsync(url)).scene); } catch (e) { console.warn('model', id, e); } }));
 }
 
 // ----- главная машина из GLB: масштаб под реальную длину, колёса на отдельных осях, кузов отдельно (крен) -----
