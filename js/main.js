@@ -779,8 +779,9 @@ function selectCar(id) {
   save.car = id; persist();
   $('car-name').textContent = CARS[id].name; $('car-sub').textContent = CARS[id].sub;
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
-  setPaint(save.paint?.[id] || 'orig', false);
+  setPaint(save.paint?.[id] || '#f2f2ee', false);   // по умолчанию все машины белые
 }
+if (save.paintV !== 2) { save.paint = {}; save.paintV = 2; persist(); }   // один раз сбрасываем старые цвета — стартуем с белых
 function setPaint(p, store = true) {
   const u = car.userData; (u.paints || []).forEach((m, i) => m.color.copy(p === 'orig' ? u.orig[i] : new THREE.Color(p)));
   if (store) { save.paint = { ...(save.paint || {}), [save.car]: p }; persist(); }
