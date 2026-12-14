@@ -8,7 +8,7 @@ import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
-import { buildCar, buildModelCar, buildBMW, buildPorsche, loadModels, NPC_HEAD } from './cars.js';
+import { buildCar, buildModelCar, buildBMW, buildPorsche, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -672,9 +672,9 @@ function farMountains() {
 
 // ---------- машины игрока: сборка один раз, переключение в гараже, цвет кузова ----------
 const CARS = {
-  merc: { name: 'Mercedes-AMG GT', sub: 'V8 Biturbo · 585 л.с. · 0–100 за 3,8 с', build: () => buildModelCar('merc') },
-  bmw: { name: 'BMW M3 Competition', sub: 'G80 · рядная 6 Twin-Turbo · 510 л.с.', build: () => buildBMW('bmw') },
-  porsche: { name: 'Porsche 911 GT3', sub: '992 · оппозитная 6 · 510 л.с. · 0–100 за 3,4 с', build: () => buildPorsche('porsche') },
+  merc: { name: 'Mercedes-AMG GT', sub: 'V8 Biturbo · 585 л.с. · 0–100 за 3,8 с', url: 'models/merc.glb', build: () => buildModelCar('merc') },
+  bmw: { name: 'BMW M3 Competition', sub: 'G80 · рядная 6 Twin-Turbo · 510 л.с.', url: 'models/bmw.glb', build: () => buildBMW('bmw') },
+  porsche: { name: 'Porsche 911 GT3', sub: '992 · оппозитная 6 · 510 л.с. · 0–100 за 3,4 с', url: 'models/porsche.glb', build: () => buildPorsche('porsche') },
 };
 const PAINTS = ['orig', '#f2f2ee', '#0b0c0f', '#7c8590', '#b5101b', '#ff6a12', '#e8c21a', '#1f6b3a', '#1d4fbf', '#5b2a86'];
 const carCache = {};
@@ -716,7 +716,12 @@ function setPaint(p, store = true) {
 {
   const box = $('paints');
   for (const p of PAINTS) { const b = document.createElement('button'); b.dataset.p = p; b.setAttribute('aria-label', p === 'orig' ? 'Заводской цвет' : 'Цвет ' + p); b.style.background = p === 'orig' ? 'conic-gradient(#fff 0 25%, #000 0 50%, #fff 0 75%, #000 0)' : p; b.onclick = () => setPaint(p); box.append(b); }
-  const keys = Object.keys(CARS), step = d => { if (!garage) return; selectCar(keys[(keys.indexOf(save.car) + d + keys.length) % keys.length]); showroom.idle = 0; };
+  // машины, кроме выбранной, грузятся только при переключении — меньше памяти на iPad
+  let want = null;
+  const keys = Object.keys(CARS), step = d => { if (!garage) return; const id = keys[(keys.indexOf(want || save.car) + d + keys.length) % keys.length]; want = id; showroom.idle = 0;
+    if (MODELS.has(id)) { want = null; $('btn-run').disabled = false; selectCar(id); return; }
+    $('car-name').textContent = CARS[id].name; $('car-sub').textContent = 'Загрузка…'; $('btn-run').disabled = true;
+    loadModels([[id, CARS[id].url]]).then(() => { if (want !== id) return; want = null; $('btn-run').disabled = false; selectCar(MODELS.has(id) ? id : save.car); }); };
   $('car-prev').onclick = () => step(-1); $('car-next').onclick = () => step(1);
 }
 
@@ -742,14 +747,14 @@ const bootUI = (() => {
   makeTextures(renderer.capabilities.getMaxAnisotropy());
   road = new Road(scene, ORDER); road.renderer = renderer; road.camera = camera;
   traffic = new Traffic(scene, road);
-  const LIST = [['merc', 'models/merc.glb'], ['bmw', 'models/bmw.glb'], ['porsche', 'models/porsche.glb'], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
+  const sel = CARS[save.car] ? save.car : 'merc', LIST = [[sel, CARS[sel].url], ['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
   let nDone = 0; const N = LIST.length + 1, tick = l => bootUI.step(0.08 + 0.62 * (++nDone / N), l);
   bootUI.step(0.05, 'Загрузка машин и мира');
   await Promise.all([...LIST.map(it => loadModels([it]).then(() => tick('Модели: ' + nDone + ' из ' + LIST.length))), loadPhoto(renderer.capabilities.getMaxAnisotropy()).then(() => tick('Текстуры загружены'))]);
   bootUI.step(0.72, 'Сборка трассы');
   garage = makeGarage(renderer);
   skids = new Skids(scene); smoke = new Smoke(scene);
-  selectCar(CARS[save.car] ? save.car : 'merc');
+  selectCar(MODELS.has(sel) ? sel : 'merc');
   const seaMat = new THREE.MeshStandardMaterial({ color: 0x1c4a66, roughness: 0.06, metalness: 0.1, normalMap: TEX.noiseN.clone(), normalScale: new THREE.Vector2(0.35, 0.35) });
   seaMat.normalMap.repeat.set(220, 220); seaMat.normalMap.wrapS = seaMat.normalMap.wrapT = THREE.RepeatWrapping; seaMat.normalMap.needsUpdate = true;
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
