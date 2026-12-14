@@ -53,10 +53,18 @@ export class Traffic {
       if (c.dir > 0 && c.change < 0) {
         c.change = 5 + Math.random() * 12;
         const j = ROAD.ours.indexOf(c.ut), nj = j + (Math.random() < 0.5 ? -1 : 1);
-        if (nj >= 0 && nj < ROAD.ours.length && this.laneFree(1, ROAD.ours[nj], c.s, 26)) { c.ut = ROAD.ours[nj]; c.blink = 2.2 * Math.sign(c.ut - c.u); }
+        // сначала поворотник, перестроение — через секунду с небольшим, если полоса всё ещё свободна
+        if (!c.blink && nj >= 0 && nj < ROAD.ours.length && this.laneFree(1, ROAD.ours[nj], c.s, 26)) { c.next = ROAD.ours[nj]; c.blink = Math.sign(c.next - c.u); c.sig = 1.1 + Math.random() * 0.6; c.bt = Math.random(); }
       }
-      if (!hit) c.u += Math.max(-1.2 * dt, Math.min(1.2 * dt, c.ut - c.u));
-      if (Math.abs(c.ut - c.u) < 0.05) c.blink = 0;
+      if (c.next !== undefined && (c.sig -= dt) <= 0) {
+        if (this.laneFree(1, c.next, c.s, 18)) c.ut = c.next; else c.blink = 0;   // передумал — выключил поворотник
+        c.next = undefined;
+      }
+      // боковое движение по S-образной траектории: плавно разгоняемся вбок и заранее выравниваемся
+      const e = c.ut - c.u, vuD = Math.sign(e) * Math.min(1.7, Math.sqrt(2 * 0.8 * Math.abs(e)));
+      c.vu = c.vu || 0;
+      if (!hit) { c.vu += Math.max(-0.9 * dt, Math.min(0.9 * dt, vuD - c.vu)); c.u += c.vu * dt; } else c.vu *= Math.exp(-dt * 3);
+      if (c.blink && c.next === undefined && Math.abs(e) < 0.12 && Math.abs(c.vu) < 0.15) c.blink = 0;
       const braking = vt < c.v - 0.3;
       c.v += hit ? Math.max(-2.5 * dt, Math.min(dt, vt * 0.6 - c.v)) : Math.max(-8 * dt, Math.min(2 * dt, vt - c.v));
       if (c.yawK) { c.yawK *= Math.exp(-dt * (hit ? 0.8 : 2.5)); if (Math.abs(c.yawK) < 0.002) c.yawK = 0; }
@@ -64,8 +72,21 @@ export class Traffic {
       // поза
       const f = this.road.frame(c.s, this.f), m = c.mesh;
       m.position.set(f.x + f.rx * c.u, f.y + 0.02, f.z + f.rz * c.u);
-      m.rotation.set(-Math.atan(f.grade) * c.dir, f.h + (c.dir < 0 ? Math.PI : 0) + (c.ut - c.u) * 0.04 * c.dir + (c.yawK || 0), 0);
-      for (const w of m.userData.wheels) w.spin.rotation.x += Math.min(0.32, c.v * dt / m.userData.R);
+      // нос смотрит туда, куда машина реально едет (вдоль дороги + боковая скорость)
+      const yawR = f.h + (c.dir < 0 ? Math.PI : 0), yawL = -c.dir * Math.atan2(c.vu, Math.max(c.v, 2));
+      m.rotation.set(-Math.atan(f.grade) * c.dir, yawR + yawL + (c.yawK || 0), 0);
+      // руль: на изгибах дороги — по велосипедной модели, при перестроении — заметно (реальные 2–3° на скорости не видно)
+      let dr = c.yawR0 === undefined ? 0 : yawR - c.yawR0; dr -= Math.round(dr / (2 * Math.PI)) * 2 * Math.PI;
+      const dl = c.yawL0 === undefined ? 0 : yawL - c.yawL0, idt = 1 / Math.max(dt, 1e-3); c.yawR0 = yawR; c.yawL0 = yawL;
+      const st = Math.max(-0.45, Math.min(0.45, 2 * Math.atan(m.userData.base * dr * idt / Math.max(c.v, 3)) + 4.5 * dl * idt));
+      c.steer = (c.steer || 0) + (st - (c.steer || 0)) * Math.min(1, dt * 8);
+      for (const w of m.userData.wheels) { w.spin.rotation.x += Math.min(0.32, c.v * dt / m.userData.R); if (w.steer) w.steer.rotation.y = c.steer; }
+      // поворотник: ~1.5 Гц, мягкие фронты как у лампы
+      const sg = m.userData.sig;
+      if (sg) {
+        const side = -c.blink * c.dir > 0 ? 1 : 0, ph = c.blink ? ((c.bt = (c.bt || 0) + dt * 1.5) % 1) : 1, on = ph < 0.5 ? Math.min(1, ph * 14) : Math.max(0, 1 - (ph - 0.5) * 10);
+        sg[side].opacity = on * (1.6 + night * 0.4); sg[1 - side].opacity = 0;
+      }
       const br = m.userData.brake; if (br.isSpriteMaterial) br.opacity = braking ? 1 : 0.12 + night * 0.55; else br.emissiveIntensity = braking ? 6 : 1 + night * 1.4;
     }
   }

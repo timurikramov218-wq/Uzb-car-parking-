@@ -596,6 +596,54 @@ export function pickNPC(city = false) {
   for (const k of ks) if ((r -= w(k)) <= 0) return k;
   return ks[0];
 }
+// Передняя ось NPC в моделях — одним мешем на оба колеса. Режем треугольники по сторонам (x<0 / x>0) и
+// сажаем каждое колесо в свой узел поворота (rotation.y) с узлом вращения внутри (rotation.x), как у настоящей машины.
+const npcSteerGeo = new Map();
+function npcSteerWheels(key, w, g) {
+  let sides = npcSteerGeo.get(key);
+  if (!sides) {
+    const acc = [[], []];   // [сторона][{geo, mat}]
+    w.updateMatrixWorld(true);
+    w.traverse(o => {
+      if (!o.isMesh) return;
+      // атрибуты в моделях квантованы (int16) и могут быть перемежены — переводим во float32, иначе после матрицы мусор
+      const src = o.geometry, flat = new THREE.BufferGeometry(), get = ['getX', 'getY', 'getZ', 'getW'];
+      for (const name of ['position', 'normal', 'uv']) {
+        const a = src.attributes[name]; if (!a) continue;
+        const arr = new Float32Array(a.count * a.itemSize);
+        for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) arr[i * a.itemSize + k] = a[get[k]](i);
+        flat.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+      }
+      if (src.index) flat.setIndex(src.index.clone());
+      const geo = (flat.index ? flat.toNonIndexed() : flat).applyMatrix4(o.matrixWorld);   // g — корень с единичной матрицей
+      const pos = geo.attributes.position, n = pos.count / 3, keep = [[], []];
+      for (let t = 0; t < n; t++) keep[(pos.getX(3 * t) + pos.getX(3 * t + 1) + pos.getX(3 * t + 2)) > 0 ? 1 : 0].push(t);
+      for (const k of [0, 1]) {
+        if (!keep[k].length) continue;
+        const part = new THREE.BufferGeometry();
+        for (const name in geo.attributes) {
+          const a = geo.attributes[name], arr = new a.array.constructor(keep[k].length * 3 * a.itemSize);
+          keep[k].forEach((t, i) => arr.set(a.array.subarray(3 * t * a.itemSize, (3 * t + 3) * a.itemSize), i * 3 * a.itemSize));
+          part.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize, a.normalized));
+        }
+        acc[k].push({ geo: part, mat: o.material });
+      }
+    });
+    sides = acc.filter(a => a.length).map(parts => {
+      const b = new THREE.Box3(); for (const p of parts) { p.geo.computeBoundingBox(); b.union(p.geo.boundingBox); }
+      const c = b.getCenter(new THREE.Vector3());
+      for (const p of parts) { p.geo.translate(-c.x, -c.y, -c.z); p.geo.computeBoundingSphere(); }
+      return { c, parts };
+    });
+    npcSteerGeo.set(key, sides);
+  }
+  w.removeFromParent();
+  return sides.map(({ c, parts }) => {
+    const steer = new THREE.Group(), spin = new THREE.Group(); steer.position.copy(c); steer.add(spin); g.add(steer);
+    for (const p of parts) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = true; spin.add(m); }
+    return { m: steer, spin, steer, front: true };
+  });
+}
 export function buildNPC(key) {
   const root = MODELS.get(NPC2(key) ? 'npc2' : 'npc'); if (!root) return null;
   const src = root.getObjectByName('AI_' + key + '_High'); if (!src) return null;
@@ -627,8 +675,9 @@ export function buildNPC(key) {
   for (const w of wn) {
     const wb = new THREE.Box3().setFromObject(w); if (wb.isEmpty()) continue;
     const wc = wb.getCenter(new THREE.Vector3()); R = (wb.max.y - wb.min.y) / 2;
+    if (/^on|_on/.test(w.name)) { wheels.push(...npcSteerWheels(key, w, g)); continue; }   // передняя ось — делим на два колеса, чтобы каждое поворачивало
     const pivot = new THREE.Group(); pivot.position.copy(wc); g.add(pivot); g.updateMatrixWorld(true); pivot.attach(w);
-    wheels.push({ m: pivot, spin: pivot, front: /^on|_on/.test(w.name) });
+    wheels.push({ m: pivot, spin: pivot, front: false });
   }
   // фонари: ореолы стоп-сигналов и фар (текстура кузова сама не светится)
   // фары: круглое яркое ядро + мягкий ореол (текстура glow) и слабый конус луча; без текстуры спрайт был квадратом
@@ -649,10 +698,18 @@ export function buildNPC(key) {
     const hl = new THREE.Sprite(NPC_HEAD.halo); hl.position.set(hx, hy, hz + 0.05); hl.scale.set(1.5, 0.75, 1); body.add(hl);
     const bm = new THREE.Mesh(NPC_HEAD.beamGeo, NPC_HEAD.beam); bm.position.set(hx, hy, hz + 0.1); bm.rotation.x = 0.06; bm.renderOrder = 2; bm.frustumCulled = false; body.add(bm);
   }
+  // поворотники: оранжевые огни по углам кузова, свои материалы у каждой машины — мигают независимо
+  const sig = [-1, 1].map(sx => {
+    const mt = new THREE.SpriteMaterial({ map: TEX.glow, color: 0xff8a14, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    const fr = new THREE.Sprite(mt); fr.position.set(sx * (W / 2 - 0.16), hy - 0.04, size.z / 2 + 0.02); fr.scale.set(0.4, 0.3, 1); body.add(fr);
+    const rr = new THREE.Sprite(mt); rr.position.set(sx * (W / 2 - 0.1), ty - 0.1, -size.z / 2 - 0.1); rr.scale.set(0.5, 0.36, 1); body.add(rr);
+    const sd = new THREE.Sprite(mt); sd.position.set(sx * (W / 2 + 0.01), Math.min(hy, 0.85), size.z * 0.3); sd.scale.set(0.2, 0.15, 1); body.add(sd);   // повторитель на крыле
+    return mt;
+  });
   // пятно света фар на асфальте (ночью)
   if (!NPC_HEAD.pool) { NPC_HEAD.pool = new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xffe6c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }); NPC_HEAD.poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); }
   const pool = new THREE.Mesh(NPC_HEAD.poolGeo, NPC_HEAD.pool); pool.scale.set(W * 1.9, 1, 13); pool.position.set(0, 0.06, size.z / 2 + 6); pool.renderOrder = 1; g.add(pool);
-  g.userData = { len: size.z, wid: size.x * 0.94, wheels, brake, body, R, type: cls, key };
+  g.userData = { len: size.z, wid: size.x * 0.94, wheels, brake, sig, body, R, type: cls, key, base: Math.max(1.8, size.z * 0.6) };
   return g;
 }
 
