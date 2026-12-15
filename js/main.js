@@ -339,6 +339,72 @@ const EXH = {
   e63: { x: [0.56, -0.56], y: 0.26 }, brabus: { x: [0.68, 0.58, -0.58, -0.68], y: 0.23 }, bentayga: { x: [0.72, -0.7], y: 0.39 },
   gle: { x: [0.77, 0.58, -0.58, -0.77], y: 0.45 }, batur: { x: [0.68, -0.66], y: 0.37 },
 };
+// госномера Узбекистана (520×112 мм): высота центра площадки спереди/сзади (м) и сам номер
+const PLATE = {
+  porsche: { f: 0.42, r: 0.48, n: ['01', 'G', '911', 'GT'] }, bmw: { f: 0.44, r: 0.79, n: ['01', 'M', '333', 'MM'] },
+  m6: { f: 0.455, r: 0.5, n: ['01', 'M', '666', 'BM'] }, m5: { f: 0.45, r: 0.79, n: ['01', 'M', '555', 'MM'] },
+  m5cs: { f: 0.37, r: 0.77, n: ['01', 'C', '555', 'CS'] }, maybach: { f: 0.52, r: 0.78, n: ['01', 'V', '600', 'IP'] },
+  g63: { f: 0.47, r: 0.52, n: ['01', 'G', '063', 'GG'] }, smaybach: { f: 0.4, r: 0.845, n: ['01', 'S', '680', 'MB'] },
+  e63: { f: 0.38, r: 0.72, n: ['01', 'E', '063', 'BB'] }, brabus: { f: 0.33, r: 0.52, n: ['01', 'B', '800', 'BR'] },
+  bentayga: { f: 0.51, r: 0.91, n: ['01', 'B', '777', 'BB'] }, x7: { f: 0.46, r: 0.76, n: ['01', 'X', '777', 'XX'] },
+  gle: { f: 0.645, r: 0.645, n: ['01', 'A', '063', 'MG'] }, batur: { f: 0.33, r: 0.58, n: ['01', 'B', '001', 'AT'] },
+};
+function plateTex(n) {
+  const W = 1040, H = 224, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const draw = () => {
+    const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+    g.clearRect(0, 0, W, H); g.fillStyle = '#16181b'; rr(0, 0, W, H, 26); g.fill();
+    g.fillStyle = '#f4f5f2'; rr(9, 9, W - 18, H - 18, 20); g.fill();
+    g.strokeStyle = '#16181b'; g.lineWidth = 7; rr(20, 20, W - 40, H - 40, 14); g.stroke();
+    g.beginPath(); g.moveTo(196, 22); g.lineTo(196, H - 22); g.stroke();   // разделитель кода региона
+    const txt = (s, x, sz, sx = 0.86) => { g.save(); g.translate(x, H / 2 + sz * 0.36); g.scale(sx, 1); g.font = `700 ${sz}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`; g.textAlign = 'center'; g.fillStyle = '#16181b'; g.fillText(s, 0, 0); g.restore(); };
+    txt(n[0], 108, 170, 0.92);
+    txt(n[1], 268, 170); txt(n[2], 466, 170); txt(n[3], 712, 170);
+    // флаг и UZ
+    const fx = 862, fy = 44, fw = 132, fh = 76, b = fh / 3;
+    g.fillStyle = '#1eb3e6'; g.fillRect(fx, fy, fw, b); g.fillStyle = '#ffffff'; g.fillRect(fx, fy + b, fw, b); g.fillStyle = '#1eb53a'; g.fillRect(fx, fy + 2 * b, fw, b);
+    g.fillStyle = '#ce1126'; g.fillRect(fx, fy + b - 2, fw, 4); g.fillRect(fx, fy + 2 * b - 2, fw, 4);
+    g.strokeStyle = '#9aa'; g.lineWidth = 2; g.strokeRect(fx, fy, fw, fh);
+    g.save(); g.font = '700 62px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#1b4fa0'; g.fillText('UZ', fx + fw / 2, 186); g.restore();
+    tex.needsUpdate = true;
+  };
+  draw(); document.fonts?.ready.then(draw);
+  return tex;
+}
+function addPlates(c, id) {
+  const P = PLATE[id], body = c.userData.body; if (!P || !body) return;
+  c.updateMatrixWorld(true);
+  const all = []; body.traverse(o => { if (o.isMesh && o.visible) all.push(o); });
+  const ray = new THREE.Raycaster(), inv = new THREE.Matrix4().copy(c.matrixWorld).invert(), v = new THREE.Vector3(), mw = new THREE.Matrix4();
+  const tex = plateTex(P.n);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.12, roughness: 0.6, metalness: 0, envMapIntensity: 0.4, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
+  const geo = new THREE.PlaneGeometry(0.52, 0.112);
+  for (const [side, y] of [[1, P.f], [-1, P.r]]) {
+    // только сетки, задевающие площадку номера — иначе лучи и перебор вершин слишком дорогие
+    const reg = new THREE.Box3(new THREE.Vector3(-0.3, y - 0.08, side > 0 ? 0 : -99), new THREE.Vector3(0.3, y + 0.08, side > 0 ? 99 : 0));
+    const cand = all.filter(o => { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); return o.geometry.boundingBox.clone().applyMatrix4(mw.multiplyMatrices(inv, o.matrixWorld)).intersectsBox(reg); });
+    const solid = cand.filter(o => !(o.material.transparent && o.material.opacity < 0.9));
+    const dir = -side, hit = (x, yy) => { ray.set(new THREE.Vector3(x, yy, -dir * 10).applyMatrix4(c.matrixWorld), new THREE.Vector3(0, 0, dir).transformDirection(c.matrixWorld)); const h = ray.intersectObjects(solid, false)[0]; return h ? h.point.applyMatrix4(inv) : null; };
+    const c0 = hit(0, y); if (!c0) continue;
+    const top = hit(0, y + 0.05), bot = hit(0, y - 0.05);
+    let dz = top && bot ? top.z - bot.z : 0; dz = Math.max(-0.06, Math.min(0.06, dz));   // наклон до ~30°
+    const nrm = side > 0 ? new THREE.Vector3(0, -dz, 0.1) : new THREE.Vector3(0, dz, -0.1); nrm.normalize();
+    // всё, что выступает над площадкой (рамки, планки, надписи), — номер ставим перед ним
+    let off = 0;
+    for (const o of cand) {
+      const pa = o.geometry.attributes.position; mw.multiplyMatrices(inv, o.matrixWorld);
+      for (let k = 0; k < pa.count; k++) {
+        v.fromBufferAttribute(pa, k).applyMatrix4(mw);
+        if (Math.abs(v.x) > 0.27 || Math.abs(v.y - y) > 0.06) continue;
+        const d = (v.x - c0.x) * nrm.x + (v.y - c0.y) * nrm.y + (v.z - c0.z) * nrm.z;
+        if (d > off && d < 0.12) off = d;
+      }
+    }
+    const m = new THREE.Mesh(geo, mat); m.position.copy(c0).addScaledVector(nrm, off + 0.006);
+    m.lookAt(m.position.clone().add(nrm)); m.castShadow = false; m.receiveShadow = true; body.add(m);
+  }
+}
 const fire = {
   tex: null, mats: null, light: null, t: 0, burst: 0, popT: 0, pThr: 0, pGear: 0, k: 0,
   init() {
@@ -998,6 +1064,7 @@ function prepCar(id) {
   c.userData.orig = (c.userData.paints || []).map(m => m.color.clone());
   if (!c.userData.hgt) c.userData.hgt = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;
   c.userData.cams = carCams(c);
+  addPlates(c, id);
   const prev = car, keep = { spots: HL.spots, beams: HL.beams, glows: HL.glows, streaks: HL.streaks, bg: [...brakeGlow] }; car = c;
   HL.spots = []; HL.beams = []; HL.glows = []; HL.streaks = []; brakeGlow.length = 0;
   // свечение стоп-сигналов (ореол вокруг фонарей)
