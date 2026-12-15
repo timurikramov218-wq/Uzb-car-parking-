@@ -190,6 +190,7 @@ const ENG = {
   g63: { turbo: 0.8, pops: 0.9, sport: 0.8 }, batur: { turbo: 0.7, pops: 0.4, sport: 0.8 }, bentayga: { turbo: 0.6, pops: 0.3, sport: 0.6 },
   maybach: { turbo: 0.3, pops: 0, sport: 0.2 }, smaybach: { turbo: 0.3, pops: 0, sport: 0.2 },
 };
+const ENGINE_SND = false;   // звук мотора (записи + синтез) — выключен по просьбе, код оставлен
 const audio = {
   muted: !!save.mute,
   // iPad/iPhone: звук игры — как у видео (играет и в беззвучном режиме), будим его прямо в касании
@@ -265,6 +266,10 @@ const audio = {
   update(P, on, dt = 1 / 60) {
     if (!this.ctx) return; const t = this.ctx.currentTime;
     if (!P) { this.eg.gain.setTargetAtTime(0, t, 0.1); this.wg.gain.setTargetAtTime(0, t, 0.2); this.sg?.gain.setTargetAtTime(0, t, 0.1); this.twg.gain.setTargetAtTime(0, t, 0.1); this.squeal(0); return; }
+    if (!ENGINE_SND) {   // звук мотора временно выключен: остаются ветер, шины, удары, обгоны
+      this.eg.gain.setTargetAtTime(0, t, 0.05); this.sg.gain.setTargetAtTime(0, t, 0.05); this.twg.gain.setTargetAtTime(0, t, 0.05);
+      this.wg.gain.setTargetAtTime(on ? Math.min(0.25, P.v * P.v / 25000) : 0, t, 0.2); return;
+    }
     if (this.car !== save.car) this.setCar(save.car);
     const E = ENG[save.car] || ENG.e63; dt = Math.min(0.1, dt);
     // «звуковые» обороты: мотор раскручивается и сбрасывает с инерцией; при резком газе — подхват, при переключении — провал и снова набор
