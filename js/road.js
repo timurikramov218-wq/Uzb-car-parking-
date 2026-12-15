@@ -32,7 +32,7 @@ const LAT = 48;          // дальше этого от дороги дерев
 // вокруг неё кусками по 120 м собираются дорога, рельеф, отбойники, фонари, тоннели, мосты и декор биома.
 const STEP = 2, CH = 120, AHEAD = 1700, BEHIND = 320;
 export const SEA_Y = -1.5;
-const BASE_Y = { city: 0, nightway: 10, desert: 14, canyon: 40, steppe: 30, mountains: 120, pass: 140, autumn: 70, forest: 36, rain: 45, snow: 150, cityday: 20, coast: 5 };
+const BASE_Y = { city: 0, nightway: 10, desert: 14, canyon: 40, steppe: 30, mountains: 120, pass: 140, autumn: 70, forest: 36, rain: 45, snow: 150, cityday: 20, coast: 5, tropics: 5, ocean: 9 };
 
 // детерминированный шум
 function h2(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -64,7 +64,8 @@ export class Road {
     const crnd = () => ((S.seed = (S.seed * 16807) % 2147483647) / 2147483647), crr = (a, b) => a + crnd() * (b - a);
     while (!P.length || P[P.length - 1].s < until) {
       const s = P.length * STEP, bi = biomeAt(s, this.order), { a, b: nb, t } = bi, B = BIOMES[a];
-      const inTun = s < S.tunnelEnd, inBr = s < S.bridgeEnd;
+      // океан: почти весь биом — мост над водой (въезд и съезд по берегу)
+      const inTun = s < S.tunnelEnd, inBr = s < S.bridgeEnd || (B.ocean && bi.f > 160 && bi.L - bi.f > 130);
       if (s >= S.next) {
         S.kt = crnd() < 0.25 ? 0 : (crnd() * 2 - 1) * B.curve;
         S.next = s + crr(160, 480);
@@ -75,7 +76,7 @@ export class Road {
         if (B.wind) { S.kt = (crnd() < 0.5 ? -1 : 1) * B.curve * crr(0.45, 1); S.next = s + crr(130, 280); }   // город: плавные изгибы без длинных прямых
         if (S.ev) S.kt *= S.ev.kind === 'br' ? 0 : 0.4;
         if (B.tunnels && t === 0 && crnd() < 0.45) { S.tunnelEnd = s + crr(280, 620); S.kt *= 0.3; }
-        if (B.sea && t === 0 && crnd() < 0.35) { S.bridgeEnd = s + crr(300, 520); S.kt *= 0.2; }
+        if (B.sea && !B.ocean && t === 0 && crnd() < 0.35) { S.bridgeEnd = s + crr(300, 520); S.kt *= 0.2; }
       }
       // город: подземный тоннель (спуск под землю) и мост над рекой (подъём на эстакаду)
       let off = 0, riv = 0, ea = 0, eb = 0;
@@ -225,6 +226,7 @@ export class Road {
     return ha + (up(this.sideH(bi.b, s, d, side, f), bi.f - (bi.L - BLEND)) - ha) * bi.t;
   }
   sideH(key, s, d, side, pt) {
+    if (BIOMES[key]?.ocean && pt.br) return SEA_Y - 8 - pt.y;   // открытый океан до горизонта
     key = baseKey(key);
     const n = fbm(s * 0.006 + side * 13, d * 0.012, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
     switch (key) {
@@ -1058,7 +1060,15 @@ export class Road {
         }
         case 'pass': if (side * (p.f.cliff ?? 1) < 0 && d < 14) break; if (TK) { if (p.f.y + p.h > 280) tree(pick(['pineA', 'pineC']), true, p, ry, rr(0.7, 1.1), d); else if (rnd() < 0.65) tree(pick(['pineA', 'pineB', 'pineC']), false, p, ry, rr(0.75, 1.15), d); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(1, 3.5)); break; } if (p.f.y + p.h > 280) put(P.pineSnow, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.4)); else if (rnd() < 0.65) put(P.pine, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.5)); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(1, 3.5)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1); break;
         case 'snow': if (TK) { tree(pick(['pineA', 'pineB', 'pineC']), true, p, ry, rr(0.7, 1.15), d); break; } put(P.pineSnow, M.leaf, p.x, p.y, p.z, ry, rr(0.9, 1.7)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1.1); break;
-        case 'coast': if (TK && d < LAT && rnd() < 0.3) { tree('bush', false, p, ry, rr(0.8, 1.6), d); break; } if (TK && side > 0 && d > 26 && rnd() < 0.18) { this.house(put, p, side); break; } if (side > 0 || p.h > 0.3) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, rr(0.9, 1.2)); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, rr(0.9, 1.2)); } break;
+        case 'coast': if (BK.tropic) {   // тропики: густые пальмы с обеих сторон, кусты и раскидистые деревья — джунгли
+            if (side < 0 && p.h < 0.3 && rnd() < 0.6) break;
+            const r = rnd(), sc = rr(0.85, 1.35);
+            if (r < 0.55 || !TK) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc); }
+            else if (r < 0.8) { if (d < LAT) tree('bush', false, p, ry, rr(1, 2.2), d); }
+            else if (d > 14) tree(pick(['oakA', 'oakB', 'ash']), false, p, ry, rr(0.9, 1.3), d);
+            break;
+          }
+          if (TK && d < LAT && rnd() < 0.3) { tree('bush', false, p, ry, rr(0.8, 1.6), d); break; } if (TK && side > 0 && d > 26 && rnd() < 0.18) { this.house(put, p, side); break; } if (side > 0 || p.h > 0.3) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, rr(0.9, 1.2)); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, rr(0.9, 1.2)); } break;
       }
     }
     group.userData.near = []; group.userData.far = [];

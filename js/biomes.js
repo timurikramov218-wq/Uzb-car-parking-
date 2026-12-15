@@ -69,8 +69,18 @@ export const BIOMES = {
     fog: [0xbfcad6, 260, 2300], sky: { turbidity: 3, rayleigh: 1.1 }, exposure: 0.82, bloom: 0.22,
     ground: [0x2b2d33, 0x23252b, 0x1d1f24], wet: 0.8, curve: 0.006, grade: 0.015, traffic: 1.3, lamps: 28, rails: true, wind: true, works: true,
   },
+  tropics: {
+    name: 'Тропики', like: 'coast', tropic: true, dens: 120, tint: 0xd2efb0, clouds: [0.45, 0.25], night: false, sun: [55, 200], sunColor: 0xfff4dc, sunI: 3.5, hemi: [0xcfeaff, 0x3f6a38, 0.85],
+    fog: [0xbfe2ea, 280, 2800], sky: { turbidity: 3, rayleigh: 1.1 }, exposure: 0.82, bloom: 0.22,
+    ground: [0x3f8a2e, 0x5fa33a, 0xe8dcb0], wet: 0.75, curve: 0.003, grade: 0.012, traffic: 0.9, lamps: 0, rails: true, sea: true, seaColor: 0x1f8f9a,
+  },
+  ocean: {
+    name: 'Мост через океан', like: 'coast', ocean: true, dens: 6, clouds: [0.35, 0.5], night: false, sun: [26, 235], sunColor: 0xfff0d8, sunI: 3.2, hemi: [0xcfe2ff, 0x2f4a66, 0.8],
+    fog: [0x9dbdd8, 400, 4200], sky: { turbidity: 2.2, rayleigh: 1.3 }, exposure: 0.82, bloom: 0.22,
+    ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.6, curve: 0.0016, grade: 0.008, traffic: 1.0, lamps: 36, rails: true, sea: true, seaColor: 0x0b3a62, len: 3200,
+  },
 };
-export const ORDER = ['city', 'nightway', 'desert', 'canyon', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'cityday', 'coast'];
+export const ORDER = ['city', 'nightway', 'desert', 'canyon', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'cityday', 'coast', 'tropics', 'ocean'];
 export const baseKey = k => BIOMES[k]?.like || k;
 export const BIOME_LEN = 2400, BLEND = 320;          // обычная длина биома и зона перехода, м
 export const blen = k => (BIOMES[k]?.len || BIOME_LEN);
