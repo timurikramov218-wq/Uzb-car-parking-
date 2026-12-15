@@ -213,6 +213,14 @@ export class Road {
 
   // ---------- рельеф по сторонам ----------
   // высота над/под уровнем дороги на расстоянии d от края полотна; side +1 справа, -1 слева
+  // высота склона с учётом перехода биомов. Подъём новых гор нарастает постепенно: чем дальше от дороги, тем позже
+  // (иначе дальние рёбра гор торчат из соседней локации тонкими «лентами» в небо)
+  landH(s, d, side, f, bi = biomeAt(s, this.order)) {
+    const up = (h, x) => h > 0 ? h * sstep(0, 1, (x + 80) / (80 + d * 1.1)) : h;
+    const ha = up(this.sideH(bi.a, s, d, side, f), bi.f + BLEND);
+    if (!bi.t) return ha;
+    return ha + (up(this.sideH(bi.b, s, d, side, f), bi.f - (bi.L - BLEND)) - ha) * bi.t;
+  }
   sideH(key, s, d, side, pt) {
     key = baseKey(key);
     const n = fbm(s * 0.006 + side * 13, d * 0.012, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
@@ -365,14 +373,14 @@ export class Road {
       const Ds = [0, 1.2, 3, 6, 10, 15, 22, 31, 43, 58, 78, 104, 140, 190, 260, 360, 520, 760];
       const pos = [], cols = [], uv = [], idx = [], c = new THREE.Color(); let row = 0;
       for (let s = s0; s <= s1 + 0.01; s += 4) {
-        const f = F(s), R = this.ribMax(s);
+        const f = F(s), R = this.ribMax(s), bi = biomeAt(s, this.order);   // переход биомов — по каждому ряду, иначе куски в переходе на разной высоте и между ними щели
         for (const side of [-1, 1]) {
           const list = side < 0 ? [...Ds].reverse() : Ds;
           for (const d0 of list) {
             // за пределом поперечник не продлевается вбок, а уходит стеной вверх/вниз — края склона без просветов
             // за пределом поперечник продолжается, но круто уходит под землю соседа (а не обрывается в воздухе)
             const si = side < 0 ? 0 : 1, rm = R[si], d = d0, edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d;
-            const H = dd => { const ha = this.sideH(ka, s, dd, side, f), hb = bt ? this.sideH(kb, s, dd, side, f) : ha; return this.edgeH(ha + (hb - ha) * bt, Math.min(dd, rm), R, si, f); };
+            const H = dd => this.edgeH(this.landH(s, dd, side, f, bi), Math.min(dd, rm), R, si, f);
             const h = d0 > rm ? H(rm) - (d0 - rm) * 2.5 : H(d0);
             pos.push(f.x + f.rx * u, f.y + h, f.z + f.rz * u); uv.push(u / 9, s / 9);
             const nn = fbm(s * 0.03 + side, d * 0.03, 2); const w = this.groundMix(key, h, d, nn, side, f); cols.push(d0 > rm ? 1 : w[0], w[1], w[2]);   // отвес — скала
@@ -971,7 +979,7 @@ export class Road {
     const inst = new Map(), put = (geo, mat, x, y, z, ry, sx, sy = sx, sz = sx, col = null, rz = 0) => { const k = geo.uuid + mat.uuid + tag; if (!inst.has(k)) inst.set(k, { geo, mat, list: [], tag, cols: col ? [] : null }); const e = inst.get(k); if (e.cols) e.cols.push(col || new THREE.Color(1, 1, 1)); e.list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz))); };
     const P = this.proto, M = this.M;
     // точка на склоне сбоку дороги
-    const spot = (s, side, d) => { const R = this.ribMax(s), si = side < 0 ? 0 : 1; if (d > R[si] - 3) return null; const f = F(s); const edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d; const h = this.edgeH(this.sideH(key, s, d, side, f), d, R, si, f); return { x: f.x + f.rx * u, y: f.y + h, z: f.z + f.rz * u, f, h }; };
+    const spot = (s, side, d) => { const R = this.ribMax(s), si = side < 0 ? 0 : 1; if (d > R[si] - 3) return null; const f = F(s); const edge = side > 0 ? ROAD.right : ROAD.left, u = edge + side * d; const h = this.edgeH(this.landH(s, d, side, f), d, R, si, f); return { x: f.x + f.rx * u, y: f.y + h, z: f.z + f.rz * u, f, h }; };
     const tun = F(s0).tun || F(s1).tun, TK = this.treeKit();
     // дерево: вблизи — полная модель (видна в ближних кусках), вдали — импостор
     const tree = (name, snow, p, ry, sc, d) => {
