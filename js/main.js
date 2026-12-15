@@ -938,6 +938,7 @@ function scoring(dt) {
 const CAMS = [
   { name: 'Сзади близко', dist: 5.7, hgt: 2.05, look: 1.3, ahead: 15, fov: 62 },
   { name: 'Сзади далеко', dist: 8.4, hgt: 2.85, look: 1.4, ahead: 18, fov: 60 },
+  { name: 'Кино', dist: 4.3, hgt: 1.25, look: 0.8, ahead: 11, fov: 64, film: true },   // низко и близко, приглушённый цвет, сильное размытие скорости
   { name: 'Сверху', dist: 8.8, hgt: 4.9, look: 0.2, ahead: 26, fov: 58 },
   { name: 'Капот', inside: true, key: 'hood', z: 0.35, y: 1.22, fov: 70 },
   { name: 'Бампер', inside: true, key: 'bumper', z: 2.45, y: 0.55, fov: 72 },
@@ -1022,7 +1023,7 @@ function updateCamera(dt) {
     let dh = Math.atan2(Math.sin(target - camH), Math.cos(target - camH));
     camH = snapCam ? target : camH + dh * (1 - Math.exp(-dt * 6));
     const h = camH + orbit.yaw + Math.PI, pitch = orbit.pitch;
-    const dist = C.dist * orbit.zoom + sp * 1.4 + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
+    const dist = C.dist * (C.film ? Math.max(0.9, car.userData.len / 4.7) : 1) * orbit.zoom + sp * (C.film ? 0.6 : 1.4) + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
     const la = C.free ? 0 : (C.ahead || 8) * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
     V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
     const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt * (0.55 + 0.45 * orbit.zoom) + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
@@ -1074,12 +1075,15 @@ function lighting(dt, t) {
   // отражения: окружение из неба раз в несколько секунд
   const tunK = Math.round((lighting.tun || 0) * 4); if (t - envT > 3 || (skyChanged && t - envT > 0.5) || (tunK !== lighting.tunK && t - envT > 0.25)) { envT = t; lighting.tunK = tunK; updateEnv(L.night); }
   carEnv(car && car.parent === scene);
-  { const G = GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms; u.uSat.value += (G[0] - u.uSat.value) * k; u.uCon.value += (G[1] - u.uCon.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
+  { const G = GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms, film = playing && CAMS[save.cam].film;
+    // «Кино»: цвета спокойнее, как на видео с камеры; темнее углы, чуть заметнее зерно
+    u.uSat.value += (G[0] * (film ? 0.8 : 1) - u.uSat.value) * k; u.uCon.value += (G[1] * (film ? 0.95 : 1) - u.uCon.value) * k;
+    u.uVig.value += ((film ? 0.5 : 0.35) - u.uVig.value) * k; u.uGrain.value += ((film ? 0.032 : 0.02) - u.uGrain.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
     { const sp = V1.copy(camera.position).addScaledVector(sunDir, 3000).project(camera), front = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3 ? 1 : 0;
       u.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.uSunI.value += (front * Math.max(0, 1 - 0.55 * biomeW(P.s, 'coast') - L.rain) * (1 - L.night) * (1 - (lighting.tun || 0)) * (sunDir.y > -0.02 ? 1 : 0) - u.uSunI.value) * Math.min(1, dt * 6); }
     u.uStreak.value = 0.3 + L.night * 0.6 + (lighting.tun || 0) * 0.2;
     u.uBars.value += (cineBars() - u.uBars.value) * (1 - Math.exp(-dt * 3));
-    u.uBlur.value += ((playing ? Math.max(0, P.v / 80 - 0.45) * 1.6 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
+    u.uBlur.value += ((playing ? (film ? Math.min(1.8, Math.max(0, P.v / 36 - 0.35) * 1.25) : Math.max(0, P.v / 80 - 0.45) * 1.6) + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
   if (L.key !== lastBiome && playing) { lastBiome = L.key; banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
 }
 
