@@ -222,7 +222,7 @@ const audio = {
       // записанный мотор: зернистое воспроизведение двух записей (без нагрузки / под нагрузкой) → фильтр → громкость
       this.gLo = c.createGain(); this.gHi = c.createGain(); this.gLo.gain.value = this.gHi.gain.value = 0;
       this.sLP = c.createBiquadFilter(); this.sLP.type = 'lowpass'; this.sLP.frequency.value = 3000; this.sLP.Q.value = 0.9; this.sg = c.createGain(); this.sg.gain.value = 0;
-      this.gLo.connect(this.sLP); this.gHi.connect(this.sLP); this.sLP.connect(this.sg); this.sg.connect(M);
+      this.gLo.connect(this.sLP); this.gHi.connect(this.sLP); this.bass = c.createBiquadFilter(); this.bass.type = 'lowshelf'; this.bass.frequency.value = 160; this.bass.gain.value = 7; this.sLP.connect(this.bass); this.bass.connect(this.sg); this.sg.connect(M);
       // окно зерна (Ханн): соседние зёрна с перекрытием 50% в сумме дают ровную громкость
       this.win = new Float32Array(64).map((_, i) => Math.sin(Math.PI * i / 63) ** 2);
       // турбина: свист (тон по наддуву) и «пшик» перепускного клапана
@@ -281,17 +281,17 @@ const audio = {
     this.o1.frequency.setTargetAtTime(f0, t, 0.03); this.o2.frequency.setTargetAtTime(f0 / 2, t, 0.03);
     this.lp.frequency.setTargetAtTime(380 + ld * 1500 + rpm * 0.12, t, 0.05);
     const syn = on ? 0.05 + ld * 0.1 : 0;
-    this.eg.gain.setTargetAtTime(this.rec ? syn * 0.18 : syn, t, 0.05);   // синтез — пока запись не загрузилась (потом — лёгкий «низ»)
+    this.eg.gain.setTargetAtTime(this.rec ? syn * 0.3 : syn, t, 0.05);   // синтез — пока запись не загрузилась (потом — лёгкий «низ»)
     // отсечка на красной зоне: мотор «бьётся» об ограничитель
     const lim = P.rpm > 7120 && thr > 0.5 ? (Math.sin(t * 2 * Math.PI * 11) > 0 ? 0.45 : 1) : 1;
     if (this.rec && this.lay) {
       const r = Math.max(0, Math.min(1, (rpm - 950) / 6250));
       // на газу — запись «под нагрузкой», на сбросе — спокойная; плюс выше обороты — больше «верха»
-      const x = Math.max(0, Math.min(1, ld * 0.8 + r * 0.45 - 0.1));
-      this.lay[0].rate = Math.min(2.7, Math.max(0.6, rpm / 2500)); this.lay[1].rate = Math.min(1.9, Math.max(0.62, rpm / 4300));   // тон пропорционален оборотам: слышно, как мотор набирает и сбрасывает
+      const x = Math.max(0, Math.min(1, ld * 0.65 + r * 0.6 - 0.15));
+      this.lay[0].rate = 0.78 + r * 0.72; this.lay[1].rate = 0.8 + r * 0.62;   // тон растёт с оборотами, но без «писка»: верх даёт запись под нагрузкой, а не ускорение
       this.grains();
       this.gLo.gain.setTargetAtTime(Math.cos(x * Math.PI / 2), t, 0.05); this.gHi.gain.setTargetAtTime(Math.sin(x * Math.PI / 2) * 1.1, t, 0.05);
-      this.sLP.frequency.setTargetAtTime(900 + ld * 5600 + r * 2600, t, 0.05);
+      this.sLP.frequency.setTargetAtTime(650 + ld * 2600 + r * 1700, t, 0.05);
       const g = on ? (0.28 + ld * 0.5 + r * 0.22) * (this.cut > 0 ? 0.35 : 1) * lim : 0;
       this.sg.gain.setTargetAtTime(g, t, this.cut > 0 ? 0.012 : 0.04);
     }
@@ -299,9 +299,9 @@ const audio = {
     if (E.turbo) {
       const bt = on ? ld * Math.max(0, (rpm - 2000) / 4500) : 0, prevB = this.boost;
       this.boost += (bt - this.boost) * Math.min(1, dt * (bt > this.boost ? 1.8 : 7));
-      if (prevB > 0.45 && ld < 0.25 && this.bov <= 0) { this.burst(3200, 1600, 0.6, 0.45, 0.35 * E.turbo); this.bov = 1.2; }
+      if (prevB > 0.45 && ld < 0.25 && this.bov <= 0) { this.burst(2400, 1100, 0.6, 0.4, 0.22 * E.turbo); this.bov = 1.2; }
       this.bov = (this.bov || 0) - dt;
-      this.tw.frequency.setTargetAtTime(1800 + this.boost * 4200, t, 0.05); this.twg.gain.setTargetAtTime(this.boost * this.boost * 0.012 * E.turbo, t, 0.05);
+      this.tw.frequency.setTargetAtTime(1400 + this.boost * 2200, t, 0.05); this.twg.gain.setTargetAtTime(this.boost * this.boost * 0.004 * E.turbo, t, 0.05);
     }
     // сброс газа на высоких оборотах — хлопки и бульканье в выпуске
     if (thr < 0.08 && this.ld > 0.02) this.offT = 0; this.offT += dt;
