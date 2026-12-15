@@ -430,7 +430,7 @@ function addPlates(c, id) {
   const all = []; body.traverse(o => { if (o.isMesh && o.visible) all.push(o); });
   const ray = new THREE.Raycaster(), inv = new THREE.Matrix4().copy(c.matrixWorld).invert(), v = new THREE.Vector3(), mw = new THREE.Matrix4();
   const tex = plateTex(P.n);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.1, roughness: 0.5, metalness: 0, envMapIntensity: 0.5, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05, roughness: 0.5, metalness: 0, envMapIntensity: 0.4, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
   const geo = new THREE.PlaneGeometry(0.52, 0.11);
   for (const [side, y] of [[1, P.f], [-1, P.r]]) {
     // только сетки, задевающие площадку номера — иначе лучи и перебор вершин слишком дорогие
