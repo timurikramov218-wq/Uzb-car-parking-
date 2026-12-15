@@ -8,6 +8,11 @@ const out = process.argv[2] || 'dist/shashki-mania.html';
 const EXTERNAL = ['npc.glb', 'trees.glb', 'nature.glb', 'buildings.glb', 'props.glb', 'npc2.glb', 'bmw.glb', 'porsche.glb', 'maybach.glb', 'g63.glb', 'smaybach.glb', 'e63.glb', 'brabus.glb', 'bentayga.glb', 'batur.glb', 'gle.glb', 'm6.glb'];   // все модели — отдельными файлами, HTML открывается быстро
 const res = await build({ entryPoints: ['js/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*'], minify: true, target: 'es2020' });
 const js = res.outputFiles[0].text;
+// для сайта: тот же бандл в js/app.js с версией в адресе — Safari не берёт старый код из кэша после обновления
+{ const v = (await import('crypto')).createHash('md5').update(js).digest('hex').slice(0, 8);
+  fs.writeFileSync('js/app.js', js);
+  const ih = fs.readFileSync('index.html', 'utf8').replace(/<script type="module" src="js\/(main|app)\.js[^"]*"><\/script>/, `<script type="module" src="js/app.js?v=${v}"></script>`);
+  fs.writeFileSync('index.html', ih); }
 let html = fs.readFileSync('index.html', 'utf8');
 const css = fs.readFileSync('style.css', 'utf8');
 if (fs.existsSync('splash.jpg')) html = html.replace('src="splash.jpg"', 'src="data:image/jpeg;base64,' + fs.readFileSync('splash.jpg').toString('base64') + '"');
@@ -22,7 +27,7 @@ const sdata = fs.existsSync('sounds') ? Object.fromEntries(fs.readdirSync('sound
 // внешние модели — рядом со страницей как base64-текст (такой тип файла раздаётся везде)
 const ext = {};
 for (const f of EXTERNAL) if (fs.existsSync(path.join('models', f))) { const n = path.basename(f, '.glb'); fs.mkdirSync(path.join(path.dirname(out), 'models'), { recursive: true }); fs.writeFileSync(path.join(path.dirname(out), 'models', n + '.txt'), fs.readFileSync(path.join('models', f)).toString('base64')); ext[n] = 'models/' + n + '.txt'; }
-html = html.replace('<script type="module" src="js/main.js"></script>', () => `<script>window.__EXT=${JSON.stringify(ext)};window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};window.__SND=${JSON.stringify(sdata)};</script>\n<script type="module">${js}</script>`);
+html = html.replace(/<script type="module" src="js\/app\.js[^"]*"><\/script>/, () => `<script>window.__EXT=${JSON.stringify(ext)};window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};window.__SND=${JSON.stringify(sdata)};</script>\n<script type="module">${js}</script>`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
 console.log(out, (fs.statSync(out).size / 1024 / 1024).toFixed(2) + ' MB', 'models:', models.length, 'textures:', texs.length);
