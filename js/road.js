@@ -783,7 +783,33 @@ export class Road {
       m.customProgramCacheKey = () => leaf ? 'palm-leaf' : 'palm';
       out.push([g, m]);
     });
-    return (this.palms = out.length ? out : null);
+    this.palms = out.length ? out : null;
+    if (this.palms) this.palmImp = this.bakePalm(out);
+    return this.palms;
+  }
+  // дальняя пальма: снимок настоящей модели сбоку (без света, только цвет) на три скрещённые плоскости
+  bakePalm(parts) {
+    const r = this.renderer; if (!r) return null;
+    const box = new THREE.Box3(); for (const [g] of parts) { g.computeBoundingBox(); box.union(g.boundingBox); }
+    const sc = new THREE.Scene(), cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+    const W = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 1.02, H = (box.max.y - box.min.y) * 1.02, cy = (box.min.y + box.max.y) / 2;
+    for (const [g, m] of parts) sc.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: m.map, color: m.color, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: !!m.vertexColors, fog: false })));
+    const RW = 256, RH = Math.min(1024, Math.pow(2, Math.round(Math.log2(RW * H / W))));
+    const rt = new THREE.WebGLRenderTarget(RW, RH, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    const cam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 0.1, 200); cam.position.set(cx, cy, cz + 80); cam.lookAt(cx, cy, cz);
+    const old = r.getRenderTarget(), oc = r.getClearColor(new THREE.Color()), oa = r.getClearAlpha();
+    r.setRenderTarget(rt); r.setClearColor(0x3d4a24, 0); r.clear(); r.render(sc, cam);
+    r.setRenderTarget(old); r.setClearColor(oc, oa);
+    for (const o of sc.children) o.material.dispose();
+    // по две плоскости на каждый угол (лицом в обе стороны), нормали вверх — освещение ровное со всех сторон
+    const qs = [];
+    for (const a of [0, Math.PI / 3, Math.PI * 2 / 3]) for (const flip of [0, Math.PI]) {
+      const g = new THREE.PlaneGeometry(W, H).toNonIndexed(); if (flip) { g.rotateY(flip); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); }
+      g.translate(0, cy, 0).rotateY(a); const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); qs.push(g);
+    }
+    const g = mergeGeometries(qs); g.translate(cx, 0, cz); g.computeBoundingSphere(); this.shared.add(g);
+    const m = new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.5, roughness: 0.9, envMapIntensity: 0.35 });
+    return [g, m];
   }
 
   // фотосканы Poly Haven (скалы, утёсы, валуны, дерево колчанное): высокая и низкая детализация
@@ -1077,9 +1103,11 @@ export class Road {
     const palm = (p, ry, sc, d) => {
       if (!PK) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc); return; }
       const k = sc * 1.25;
-      if (d > LAT) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc); return; }
+      const PI = this.palmImp;
+      const far = () => PI ? put(PI[0], PI[1], p.x, p.y - 0.1, p.z, ry, k) : (put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc), put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc));
+      if (d > LAT) { tag = 'imp'; far(); tag = ''; return; }
       tag = 'near'; for (const [g, m] of PK) put(g, m, p.x, p.y - 0.1, p.z, ry, k);
-      tag = 'far'; put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc); tag = '';
+      tag = 'far'; far(); tag = '';
     };
     if (key === 'city') this.cityBlocks(group, s0, s1, F, add, (b, x, y, z, ry, sc) => {
       if (!b.lo) { for (const [g, m] of b.hi) put(g, m, x, y, z, ry, sc); return; }
@@ -1150,9 +1178,8 @@ export class Road {
         case 'coast': if (BK.tropic) {   // тропики: густые пальмы с обеих сторон, кусты и раскидистые деревья — джунгли
             if (side < 0 && p.h < 0.3 && rnd() < 0.6) break;
             const r = rnd(), sc = rr(0.85, 1.35);
-            if (r < 0.55 || !TK) palm(p, ry, sc, d);
-            else if (r < 0.8) { if (d < LAT) tree('bush', false, p, ry, rr(1, 2.2), d); }
-            else if (d > 14) tree(pick(['oakA', 'oakB', 'ash']), false, p, ry, rr(0.9, 1.3), d);
+            if (r < 0.75 || !TK) palm(p, ry, sc, d);
+            else if (d < LAT) tree('bush', false, p, ry, rr(1, 2.2), d);
             break;
           }
           if (TK && d < LAT && rnd() < 0.3) { tree('bush', false, p, ry, rr(0.8, 1.6), d); break; } if (TK && side > 0 && d > 26 && rnd() < 0.18) { this.house(put, p, side); break; } if (side > 0 || p.h > 0.3) palm(p, ry, rr(0.9, 1.2), d); break;
@@ -1163,7 +1190,7 @@ export class Road {
       const s = rr(s0, s1), side = BK.ocean && rnd() < 0.5 ? 1 : -1, d = rr(BK.tropic ? 120 : 270, 620), p = spot(s, side, d);
       if (!p || p.f.tun || p.y < SEA_Y + 1.3) continue;
       const ry = rnd() * 6.28;
-      if (TK && rnd() < 0.3 && p.y > SEA_Y + 4) tree(pick(['oakA', 'oakB', 'ash']), false, p, ry, rr(1, 1.5), d); else palm(p, ry, rr(1, 1.5), d);
+      palm(p, ry, rr(1, 1.5), d);
     }
     group.userData.near = []; group.userData.far = [];
     for (const { geo, mat, list, tag: tg, cols } of inst.values()) {
