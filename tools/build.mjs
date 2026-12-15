@@ -18,10 +18,11 @@ const models = fs.existsSync('models') ? fs.readdirSync('models').filter(f => f.
 const data = Object.fromEntries(models.map(f => [path.basename(f, '.glb'), fs.readFileSync(path.join('models', f)).toString('base64')]));
 const texs = fs.existsSync('textures') ? fs.readdirSync('textures').filter(f => f.endsWith('.webp')) : [];
 const tdata = Object.fromEntries(texs.map(f => [path.basename(f, '.webp'), fs.readFileSync(path.join('textures', f)).toString('base64')]));
+const sdata = fs.existsSync('sounds') ? Object.fromEntries(fs.readdirSync('sounds').filter(f => f.endsWith('.wav')).map(f => [path.basename(f, '.wav'), fs.readFileSync(path.join('sounds', f)).toString('base64')])) : {};
 // внешние модели — рядом со страницей как base64-текст (такой тип файла раздаётся везде)
 const ext = {};
 for (const f of EXTERNAL) if (fs.existsSync(path.join('models', f))) { const n = path.basename(f, '.glb'); fs.mkdirSync(path.join(path.dirname(out), 'models'), { recursive: true }); fs.writeFileSync(path.join(path.dirname(out), 'models', n + '.txt'), fs.readFileSync(path.join('models', f)).toString('base64')); ext[n] = 'models/' + n + '.txt'; }
-html = html.replace('<script type="module" src="js/main.js"></script>', () => `<script>window.__EXT=${JSON.stringify(ext)};window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};</script>\n<script type="module">${js}</script>`);
+html = html.replace('<script type="module" src="js/main.js"></script>', () => `<script>window.__EXT=${JSON.stringify(ext)};window.__MODELS=${JSON.stringify(data)};window.__TEX=${JSON.stringify(tdata)};window.__SND=${JSON.stringify(sdata)};</script>\n<script type="module">${js}</script>`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, html);
 console.log(out, (fs.statSync(out).size / 1024 / 1024).toFixed(2) + ' MB', 'models:', models.length, 'textures:', texs.length);

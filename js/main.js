@@ -191,16 +191,43 @@ const audio = {
       const buf = c.createBuffer(1, c.sampleRate, c.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       const n = c.createBufferSource(); n.buffer = buf; n.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 600; bp.Q.value = 0.6;
       this.wg = c.createGain(); this.wg.gain.value = 0; n.connect(bp); bp.connect(this.wg); this.wg.connect(M); n.start();
+      // записанный мотор: две петли (низкие обороты / под нагрузкой) → общий фильтр → громкость
+      this.gLo = c.createGain(); this.gHi = c.createGain(); this.gLo.gain.value = this.gHi.gain.value = 0;
+      this.sLP = c.createBiquadFilter(); this.sLP.type = 'lowpass'; this.sLP.frequency.value = 3000; this.sg = c.createGain(); this.sg.gain.value = 0;
+      this.gLo.connect(this.sLP); this.gHi.connect(this.sLP); this.sLP.connect(this.sg); this.sg.connect(M);
     } catch { this.ctx = null; }
+  },
+  // звук мотора конкретной машины (sounds/<id>_lo.wav и _hi.wav; в сборке — вшиты в window.__SND)
+  setCar(id) {
+    if (!this.ctx || this.car === id) return; this.car = id; const tok = this.tok = {}, c = this.ctx;
+    const get = async n => { const b64 = window.__SND?.[n]; if (b64) return Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)).buffer; const r = await fetch('sounds/' + n + '.wav'); if (!r.ok) throw 0; return r.arrayBuffer(); };
+    const dec = ab => new Promise((res, rej) => c.decodeAudioData(ab, res, rej));
+    Promise.all(['lo', 'hi'].map(k => get(id + '_' + k).then(dec))).then(([lo, hi]) => {
+      if (this.tok !== tok) return;
+      for (const s of this.src || []) { try { s.stop(); } catch {} }
+      this.src = [[lo, this.gLo], [hi, this.gHi]].map(([b, g]) => { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.connect(g); s.start(0, Math.random() * b.duration); return s; });
+      this.rec = true;
+    }).catch(() => { if (this.tok === tok) { this.rec = false; this.src = []; } });
   },
   update(P, on) {
     if (!this.ctx) return; const t = this.ctx.currentTime;
-    if (!P) { this.eg.gain.setTargetAtTime(0, t, 0.1); this.wg.gain.setTargetAtTime(0, t, 0.2); this.squeal(0); return; }
+    if (!P) { this.eg.gain.setTargetAtTime(0, t, 0.1); this.wg.gain.setTargetAtTime(0, t, 0.2); this.sg?.gain.setTargetAtTime(0, t, 0.1); this.squeal(0); return; }
     // V8: основная гармоника — половина частоты вспышек; на газу ярче и громче
     const rpm = P.rpm, f0 = rpm / 60 * 2;
+    if (this.car !== save.car) this.setCar(save.car);
     this.o1.frequency.setTargetAtTime(f0, t, 0.03); this.o2.frequency.setTargetAtTime(f0 / 2, t, 0.03);
     this.lp.frequency.setTargetAtTime(380 + P.thr * 1500 + rpm * 0.12, t, 0.05);
-    this.eg.gain.setTargetAtTime(on ? 0.05 + P.thr * 0.1 + (P.shiftT > 0 ? -0.04 : 0) : 0, t, 0.05);
+    const syn = on ? 0.05 + P.thr * 0.1 + (P.shiftT > 0 ? -0.04 : 0) : 0;
+    this.eg.gain.setTargetAtTime(this.rec ? syn * 0.15 : syn, t, 0.05);   // синтез — только пока запись не загрузилась (потом — лёгкий «низ»)
+    if (this.rec) {
+      // тон петель растёт с оборотами; низкая петля уступает нагруженной по оборотам и газу
+      const r = Math.max(0, Math.min(1, (rpm - 950) / 6250)), x = Math.max(0, Math.min(1, (rpm - 1800) / 3200 + P.thr * 0.3 - 0.12));
+      this.src[0].playbackRate.setTargetAtTime(0.92 + r * 1.35, t, 0.04);
+      this.src[1].playbackRate.setTargetAtTime(0.72 + r * 1.05, t, 0.04);
+      this.gLo.gain.setTargetAtTime(Math.cos(x * Math.PI / 2), t, 0.06); this.gHi.gain.setTargetAtTime(Math.sin(x * Math.PI / 2), t, 0.06);
+      this.sLP.frequency.setTargetAtTime(1600 + P.thr * 5200 + r * 2500, t, 0.06);
+      this.sg.gain.setTargetAtTime(on ? (0.32 + P.thr * 0.42 + r * 0.2) * (P.shiftT > 0 ? 0.55 : 1) : 0, t, 0.05);
+    }
     this.wg.gain.setTargetAtTime(on ? Math.min(0.25, P.v * P.v / 25000) : 0, t, 0.2);
   },
   squeal(k) {
@@ -911,5 +938,5 @@ const bootUI = (() => {
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   bootUI.finish();
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
-  window.__sm = { sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car };
+  window.__sm = { sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio };
 })();
