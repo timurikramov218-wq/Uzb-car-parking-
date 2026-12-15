@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
@@ -327,6 +328,63 @@ const audio = {
   },
   hit(k = 1) { if (!this.ctx) return; const c = this.ctx, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(140, c.currentTime); o.frequency.exponentialRampToValueAtTime(35, c.currentTime + 0.4); g.gain.setValueAtTime(0.5 * k, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.5); o.connect(g); g.connect(this.m); o.start(); o.stop(c.currentTime + 0.5); },
   whoosh() { if (!this.ctx) return; const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 0.35, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / d.length); const s = c.createBufferSource(); s.buffer = b; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400; const g = c.createGain(); g.gain.value = 0.35; s.connect(f); f.connect(g); g.connect(this.m); s.start(); },
+};
+
+// ---------- огонь из выхлопа: хлопки на сбросе газа и при переключении, ровное пламя под нитро ----------
+// патрубки (м, в координатах машины: x — влево, y — вверх); измерены по моделям; side — боковой выхлоп (G 63)
+const EXH = {
+  porsche: { x: [0.06, -0.06], y: 0.27 }, bmw: { x: [0.39, 0.29, -0.29, -0.39], y: 0.275 }, m6: { x: [0.63, 0.53, -0.53, -0.63], y: 0.34 },
+  maybach: { x: [0.6, -0.58], y: 0.37 }, g63: { x: [0.98, -0.98], y: 0.3, z: -0.95, side: true }, smaybach: { x: [0.61, -0.61], y: 0.37 },
+  e63: { x: [0.56, -0.56], y: 0.26 }, brabus: { x: [0.68, 0.58, -0.58, -0.68], y: 0.23 }, bentayga: { x: [0.72, -0.7], y: 0.39 },
+  gle: { x: [0.77, 0.58, -0.58, -0.77], y: 0.45 }, batur: { x: [0.68, -0.66], y: 0.37 },
+};
+const fire = {
+  tex: null, mats: null, light: null, t: 0, burst: 0, popT: 0, pThr: 0, pGear: 0, k: 0,
+  init() {
+    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 256; const g = cv.getContext('2d');
+    // пламя вдоль текстуры: у среза — сине-белое ядро, дальше оранжевое, к концу — тает
+    const lg = g.createLinearGradient(0, 0, 0, 256);
+    lg.addColorStop(0, 'rgba(170,200,255,1)'); lg.addColorStop(0.1, 'rgba(255,245,220,1)'); lg.addColorStop(0.3, 'rgba(255,170,60,0.95)'); lg.addColorStop(0.65, 'rgba(255,80,10,0.55)'); lg.addColorStop(1, 'rgba(120,20,0,0)');
+    g.fillStyle = lg; g.fillRect(0, 0, 64, 256);
+    const id = g.getImageData(0, 0, 64, 256);   // поперёк — мягкий край, к концу язык сужается
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 64; x++) { const w = 1 - y / 256 * 0.75, d = Math.abs(x - 31.5) / 32 / w, a = Math.max(0, 1 - d * d) ** 1.5; id.data[(y * 64 + x) * 4 + 3] *= a; }
+    g.putImageData(id, 0, 0);
+    this.tex = new THREE.CanvasTexture(cv); this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.mat = new THREE.MeshBasicMaterial({ map: this.tex, color: new THREE.Color(2.2, 2.2, 2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
+    const pl = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0);   // плоскость от среза назад (−z после поворота)
+    pl.rotateX(Math.PI / 2);
+    this.geo = mergeGeometries([pl, pl.clone().rotateZ(Math.PI / 2)]);
+    this.light = new THREE.PointLight(0xff7a2a, 0, 6, 2); scene.add(this.light);
+  },
+  rig(c) {   // языки пламени на патрубках этой машины (один раз на модель)
+    if (c.userData.fire) return c.userData.fire;
+    const E = EXH[save.car] || { x: [0.5, -0.5], y: 0.3 }, L = c.userData.len, list = [];
+    for (const x of E.x) {
+      const m = new THREE.Mesh(this.geo, this.mat); m.frustumCulled = false; m.renderOrder = 5; m.visible = false;
+      if (E.side) { m.position.set(x, E.y, E.z); m.rotation.y = x > 0 ? -Math.PI / 2 : Math.PI / 2; }   // вбок из-под порога
+      else m.position.set(x, E.y, -L / 2 + 0.06);
+      (c.userData.body || c).add(m); list.push(m);
+    }
+    return (c.userData.fire = list);
+  },
+  update(dt, P, on) {
+    if (!this.tex) this.init();
+    const list = car ? this.rig(car) : [];
+    const thr = on ? P.thr : 0, nitro = on && input.nitro && P.nitroOK && P.thr > 0.5;
+    if (on && this.pThr > 0.6 && thr < 0.15 && P.rpm > 3800) { this.burst = 0.7 + Math.random() * 0.5; this.popT = 0; }   // сбросил газ на высоких — серия хлопков
+    if (on && P.gear > this.pGear && this.pGear && thr > 0.7 && P.rpm > 4500) this.k = Math.max(this.k, 0.9);              // переключение на полном газу — «выстрел»
+    this.pThr = thr; this.pGear = P.gear;
+    if (this.burst > 0) { this.burst -= dt; this.popT -= dt; if (this.popT <= 0) { this.popT = 0.05 + Math.random() * 0.17; if (Math.random() < 0.7) this.k = Math.max(this.k, 0.45 + Math.random() * 0.6); } }
+    if (nitro) this.k = Math.max(this.k, 0.55 + Math.random() * 0.25);
+    this.k = Math.max(0, this.k - dt * 9);
+    const k = on ? this.k : 0;
+    for (const m of list) {
+      m.visible = k > 0.03;
+      if (m.visible) { const len = (0.35 + k * 1.05) * (0.8 + Math.random() * 0.4), w = (0.13 + k * 0.13) * (0.85 + Math.random() * 0.3); m.scale.set(w, w, len); m.rotation.z = Math.random() * 3; }
+    }
+    // отблеск на асфальте и бампере
+    if (list.length && k > 0.03) { const m = list[0]; m.getWorldPosition(this.light.position); this.light.intensity = k * 6; } else this.light.intensity = 0;
+  },
 };
 
 // ---------- цвет интерфейса: чёрно-белый ----------
@@ -840,7 +898,7 @@ function frame() {
     setC('chain', 'on', run.combo > 0); setT('chain-pts', fmt(run.chainPts)); setW('chain-t', Math.round(Math.max(0, run.comboT / 3.5 * 100)) + '%');
     drawTacho(); if ((mapF = (mapF + 1) % 2) === 0) drawMap();   // мини-карта — через кадр
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
-    audio.update(P, !P.crashed, rdt);
+    audio.update(P, !P.crashed, rdt); fire.update(dt, P, !P.crashed);
   } else if (wreck > 0 && !playing) {
     // авария: замедленная съёмка, камера медленно облетает машину
     wreck -= rdt; physics(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night); contacts(dt); road.update(P.s); updateBounce(dt); placePlayer(dt);
@@ -1032,5 +1090,5 @@ const bootUI = (() => {
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   bootUI.finish();
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
-  window.__sm = { sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio };
+  window.__sm = { sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio, fire };
 })();
