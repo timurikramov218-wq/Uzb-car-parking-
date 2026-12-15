@@ -526,6 +526,17 @@ function startOf(key) {
   return s;
 }
 const randBiome = () => { const l = ORDER.filter(k => k !== save.start); return l[Math.floor(Math.random() * l.length)]; };
+// выбор локации в меню: «Случайная» или конкретный биом — заезд начинается с него, дальше трасса идёт по кругу
+const LOCS = ['random', ...ORDER];
+const menuBiome = () => (save.loc && save.loc !== 'random' && BIOMES[save.loc]) ? save.loc : randBiome();
+function setLoc(k) {
+  if (!LOCS.includes(k)) k = 'random';
+  save.loc = k; persist(); $('loc-name').textContent = k === 'random' ? 'Случайная' : BIOMES[k].name;
+  if (worldReady) pickBiome(menuBiome());
+}
+$('loc-prev').onclick = () => setLoc(LOCS[(LOCS.indexOf(save.loc || 'random') + LOCS.length - 1) % LOCS.length]);
+$('loc-next').onclick = () => setLoc(LOCS[(LOCS.indexOf(save.loc || 'random') + 1) % LOCS.length]);
+$('loc-name').textContent = (save.loc && save.loc !== 'random' && BIOMES[save.loc]) ? BIOMES[save.loc].name : 'Случайная';
 function pickBiome(key, preview = true) {
   if (!BIOMES[key]) key = ORDER[0];
   save.start = key; persist();
@@ -556,7 +567,7 @@ function endRun() {
   showBest();
 }
 function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
-function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(randBiome()); showBest(); }
+function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(menuBiome()); showBest(); }
 function showBest() { $('best').innerHTML = save.best ? `Рекорд<b>${fmt(save.best)}</b>` : ''; }
 for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });
 // кнопка звука: перечёркнута, если звук выключен или браузер его ещё не разрешил (тогда касание её включает)
@@ -1203,7 +1214,7 @@ const bootUI = (() => {
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
   ring = farMountains(); scene.add(ring);
   applyGfx();
-  pickBiome(randBiome()); updateEnv(0);
+  pickBiome(menuBiome()); updateEnv(0);
   showBest();
   bootUI.step(0.85, 'Подготовка гаража');
   await new Promise(r => setTimeout(r, 30));

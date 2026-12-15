@@ -54,6 +54,13 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .paints { display: flex; align-items: center; gap: 14px; }
 .paints button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); font: 600 9px var(--body); color: #fff; text-align: center; background: #222; transition: transform .2s, box-shadow .2s; }
 .paints button.on { transform: scale(1.15); box-shadow: 0 0 0 2px #000, 0 0 0 3px #fff; }
+.bsel { display: flex; align-items: center; gap: 12px; padding: 5px; border-radius: 30px; background: rgba(8,9,12,0.55); border: 1px solid rgba(255,255,255,0.14); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.lt { display: grid; min-width: 200px; text-align: center; line-height: 1.25; }
+.lt small { font: 500 10px var(--body); letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
+.lt b { font: 600 15px var(--body); letter-spacing: 0.1em; text-transform: uppercase; color: #fff; }
+.la { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(255,255,255,0.22); color: #fff; transition: background .2s, border-color .2s; }
+.la:hover, .la:active { background: rgba(255,255,255,0.1); border-color: #fff; }
+.la svg { width: 15px; height: 15px; stroke-width: 1.8; }
 .bb { height: 40px; padding: 0 22px; border: 1px solid rgba(255,255,255,0.35); color: #fff; font: 600 11px var(--body); letter-spacing: 0.24em; text-transform: uppercase; text-align: center; transition: background .2s, color .2s; }
 .bb:hover, .bb.on { background: #fff; color: #000; }
 #btn-bounce2.on { border-color: #fff; }

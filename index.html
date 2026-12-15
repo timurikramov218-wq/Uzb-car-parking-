@@ -70,6 +70,7 @@
   <div class="m-car">
     <div class="car-sw"><button class="arr" id="car-prev" aria-label="Предыдущая машина"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><div class="plate"><b id="car-name">Mercedes-AMG GT</b><span id="car-sub"></span></div><button class="arr" id="car-next" aria-label="Следующая машина"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
     <div class="paints" id="paints"></div>
+    <div class="bsel"><button class="la" id="loc-prev" aria-label="Предыдущая локация"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><div class="lt"><small>Локация</small><b id="loc-name">Случайная</b></div><button class="la" id="loc-next" aria-label="Следующая локация"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
     <button class="bb" id="btn-bounce" hidden>Прыжок · E-Active</button>
     <button class="go" id="btn-run">Старт</button>
   </div>
@@ -98,6 +99,6 @@
 
 <script>/* если Safari показал старую страницу из кэша — сверяем версию с сервером и открываем свежую */
 (function(){try{fetch('index.html?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/js\/app\.js\?v=(\w+)/),c=document.querySelector('script[src*="js/app.js"]');if(m&&c&&c.src.indexOf(m[1])<0&&!sessionStorage.getItem('upd'+m[1])){sessionStorage.setItem('upd'+m[1],'1');location.replace(location.pathname+'?v='+m[1]);}}).catch(function(){})}catch(e){}})();</script>
-<script type="module" src="js/app.js?v=9d8c7bb2"></script>
+<script type="module" src="js/app.js?v=cb2aea91"></script>
 </body>
 </html>
