@@ -13,6 +13,7 @@ import { PLATE_FONT } from './plateFont.js';
 import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildGLE, buildM6, buildM5, buildM5CS, buildX7, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { mp } from './mp.js';
+import { Ships } from './ships.js';
 import { launch, flyStep, flyPose } from './flight.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -189,7 +190,7 @@ const snow = (() => { const n = 5000, p = new Float32Array(n * 3); for (let i = 
   const m = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.12, transparent: true, opacity: 0, depthWrite: false })); m.frustumCulled = false; scene.add(m); return m; })();
 
 // море (видно на побережье)
-let sea;
+let sea, ships;
 // дальние горы по кругу: высота меняется по биому
 let ring, ringAmp = 1;
 
@@ -1069,6 +1070,7 @@ function lighting(dt, t) {
   // море рядом с побережьем
   const isSea = k => !!BIOMES[k]?.sea, nearSea = [0, 400, 900].some(d => { const q = biomeAt(P.s + d, ORDER); return isSea(q.a) || (isSea(q.b) && q.t > 0); });
   { const q = biomeAt(P.s, ORDER), ca = BIOMES[q.a].seaColor || 0x1c4a66, cb = BIOMES[q.b].seaColor || 0x1c4a66; sea.material.color.setHex(ca).lerp(SEA_TMP.setHex(cb), q.t); }
+  ships.update(dt, P.s, t);
   sea.visible = nearSea; sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
   ring.position.set(px, f.y - 30, pz); const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
@@ -1465,6 +1467,7 @@ const bootUI = (() => {
   const seaMat = new THREE.MeshStandardMaterial({ color: 0x1c4a66, roughness: 0.06, metalness: 0.1, normalMap: TEX.noiseN.clone(), normalScale: new THREE.Vector2(0.35, 0.35) });
   seaMat.normalMap.repeat.set(220, 220); seaMat.normalMap.wrapS = seaMat.normalMap.wrapT = THREE.RepeatWrapping; seaMat.normalMap.needsUpdate = true;
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
+  ships = new Ships(scene, road);
   ring = farMountains(); scene.add(ring);
   applyGfx();
   pickBiome(BIOMES[save.start] ? save.start : randBiome()); updateEnv(0);
@@ -1479,5 +1482,5 @@ const bootUI = (() => {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sm = { mp, remote, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio, fire };
+  window.__sm = { mp, remote, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio, fire };
 })();

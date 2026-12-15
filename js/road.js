@@ -226,7 +226,9 @@ export class Road {
     return ha + (up(this.sideH(bi.b, s, d, side, f), bi.f - (bi.L - BLEND)) - ha) * bi.t;
   }
   sideH(key, s, d, side, pt) {
-    if (BIOMES[key]?.ocean && pt.br) return SEA_Y - 8 - pt.y;   // открытый океан до горизонта
+    const BK = BIOMES[key];
+    if (BK?.ocean && pt.br) return Math.max(SEA_Y - 8 - pt.y, this.isle(s, d, side, 260) - pt.y);   // открытый океан, вдали — острова
+    if (BK?.tropic && side < 0 && !pt.br) return Math.max(SEA_Y - 4 - pt.y, -0.4 - sstep(6, 40, d) * (pt.y - SEA_Y + 3), this.isle(s, d, side, 110) - pt.y);   // лагуна с островами
     key = baseKey(key);
     const n = fbm(s * 0.006 + side * 13, d * 0.012, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
     switch (key) {
@@ -250,6 +252,13 @@ export class Road {
     }
     return 0;
   }
+  // абсолютная высота острова в море (ниже воды — острова нет): пятна шума, пологий пляж и холм с пальмами
+  isle(s, d, side, d0) {
+    const m = fbm(s * 0.0028 + side * 31 + 5, d * 0.0042, 3), k = sstep(0.56, 0.7, m) * sstep(d0, d0 + 70, d);
+    if (k <= 0) return SEA_Y - 30;
+    const n = fbm(s * 0.011 + 3, d * 0.013 + side, 3);
+    return SEA_Y - 3 + k * 5 + sstep(0.35, 1, k) * (4 + n * 26);
+  }
   // веса слоёв фототекстур в цвете вершины: r — доп. скала, g — третий слой (снег/пляж/камни), b — второй слой
   groundMix(key, h, d, n, side, f) {
     key = baseKey(key);
@@ -262,7 +271,7 @@ export class Road {
       case 'pass': return [sstep(4, 20, Math.abs(h)) * 0.6, sstep(260, 320, h + f.y), Math.min(1, sstep(0.4, 0.65, n) + sstep(15, 50, Math.abs(h)))];
       case 'forest': return [0, sstep(0.6, 0.75, m) * 0.5, Math.min(1, sstep(18, 45, d) * 0.6 + sstep(0.55, 0.7, n) * 0.5)];
       case 'snow': return [0, sstep(0.62, 0.8, n) * 0.55, m];
-      case 'coast': return [0, h < 1.5 || (side < 0 && h < 3) ? 1 : 0, sstep(0.4, 0.6, n)];
+      case 'coast': return [0, d > 100 ? (f.y + h < SEA_Y + 2.4 ? 1 : 0) : h < 1.5 || (side < 0 && h < 3) ? 1 : 0, sstep(0.4, 0.6, n)];
     }
     return [0, 0, 0];
   }
@@ -375,7 +384,7 @@ export class Road {
     }
     // рельеф
     {
-      const Ds = [0, 1.2, 3, 6, 10, 15, 22, 31, 43, 58, 78, 104, 140, 190, 260, 360, 520, 760];
+      const Ds = [0, 1.2, 3, 6, 10, 15, 22, 31, 43, 58, 78, 104, 140, 170, 200, 240, 280, 330, 390, 460, 560, 760];
       const pos = [], cols = [], uv = [], idx = [], c = new THREE.Color(); let row = 0;
       for (let s = s0; s <= s1 + 0.01; s += 4) {
         const f = F(s), R = this.ribMax(s), bi = biomeAt(s, this.order);   // переход биомов — по каждому ряду, иначе куски в переходе на разной высоте и между ними щели
@@ -1148,6 +1157,13 @@ export class Road {
           }
           if (TK && d < LAT && rnd() < 0.3) { tree('bush', false, p, ry, rr(0.8, 1.6), d); break; } if (TK && side > 0 && d > 26 && rnd() < 0.18) { this.house(put, p, side); break; } if (side > 0 || p.h > 0.3) palm(p, ry, rr(0.9, 1.2), d); break;
       }
+    }
+    // острова в море: пальмы и деревья на суше вдали от дороги
+    if (BK.tropic || BK.ocean) for (let i = 0; i < (BK.tropic ? 90 : 60); i++) {
+      const s = rr(s0, s1), side = BK.ocean && rnd() < 0.5 ? 1 : -1, d = rr(BK.tropic ? 120 : 270, 620), p = spot(s, side, d);
+      if (!p || p.f.tun || p.y < SEA_Y + 1.3) continue;
+      const ry = rnd() * 6.28;
+      if (TK && rnd() < 0.3 && p.y > SEA_Y + 4) tree(pick(['oakA', 'oakB', 'ash']), false, p, ry, rr(1, 1.5), d); else palm(p, ry, rr(1, 1.5), d);
     }
     group.userData.near = []; group.userData.far = [];
     for (const { geo, mat, list, tag: tg, cols } of inst.values()) {
