@@ -530,6 +530,20 @@ export function buildGLE(id = 'gle', len = 4.94) {
   });
 }
 
+// BMW M6 Coupé (F13, Mona x Supercars)
+export function buildM6(id = 'm6', len = 4.9) {
+  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+    if (n === 'Meshesuntitledbootok0021Mtl') { o.material = K.paint; return; }
+    if (n === 'Meshesuntitledbootok0051Mtl') { o.material = K.brake; K.tails.push(o); return; }
+    if (n === 'Meshesuntitledday0011Mtl') { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
+    if (n === 'Meshesuntitledglasslfok1Mtl') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'Meshesuntitledlight0881Mtl') { m.roughness = 0.1; K.lights.push(o); }
+    else if (n === 'Meshescoloured0151Mtl') { m.color.setRGB(0.04, 0.16, 0.75); m.metalness = 0.3; m.roughness = 0.35; }   // синие суппорты M
+    else if (n === 'Mesheswheel1Mtl') { m.envMapIntensity = 1.3; }
+  });
+}
+
 // Mercedes-AMG E 63 Brabus 800 (материалы без осмысленных имён — по свойствам из исходника)
 export function buildE63(id = 'e63', len = 5.0) {
   return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
