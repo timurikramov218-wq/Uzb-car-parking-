@@ -132,6 +132,7 @@ export class Road {
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor *= mix(1.0, 0.42, uWet); roughnessFactor = mix(roughnessFactor, 0.04, puddle);`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(0.32 + puddle * 0.5));   // солнце на асфальте у горизонта давало слепящее пятно
           { float E = streetLight(vLampSU.x, vLampSU.y, vLampSU.z); vec3 lc = vec3(1.0, 0.78, 0.5) * E;
             reflectedLight.directDiffuse += diffuseColor.rgb * lc * 1.6;
             reflectedLight.directSpecular += lc * pow(1.0 - roughnessFactor, 2.0) * 0.9; }`);
@@ -147,7 +148,7 @@ export class Road {
     M.lampOn = new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: 0 });
     M.tunLight = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3dc, emissiveIntensity: 4 });
     M.pool = new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xffcf8a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
-    M.tunPool = new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xfff0d0, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    M.tunPool = new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xfff0d0, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
     M.facade = new THREE.MeshStandardMaterial({ map: TEX.facade, emissiveMap: TEX.facadeLit, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.35, metalness: 0.45 });
     M.roof = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.8 });
     M.neon = new THREE.MeshBasicMaterial({ map: TEX.neon, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });

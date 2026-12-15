@@ -67,10 +67,10 @@ const grade = new ShaderPass({
       // блик солнца в объективе: свечение, ореол и «призраки» вдоль линии через центр кадра (гаснет, если солнце закрыто)
       if (uSunI > 0.01) {
         float vis = 0.0; for (int i = 0; i < 4; i++) { vec2 o = vec2(mod(float(i), 2.0) - 0.5, floor(float(i) / 2.0) - 0.5) * 0.012; vis += smoothstep(0.82, 0.97, lum(texture2D(tDiffuse, clamp(uSun + o, 0.001, 0.999)).rgb)); }
-        vis *= 0.25 * uSunI;
+        vis *= 0.12 * uSunI;   // блик вдвое мягче — низкое солнце не слепит
         if (vis > 0.001) {
           vec2 q = (vUv - uSun) * vec2(uAsp, 1.0); float ds = length(q);
-          vec3 fl = vec3(1.0, 0.85, 0.6) * (exp(-ds * 9.0) * 0.3 + exp(-ds * 3.0) * 0.04);
+          vec3 fl = vec3(1.0, 0.85, 0.6) * (exp(-ds * 10.0) * 0.26 + exp(-ds * 3.5) * 0.025);
           fl += vec3(0.5, 0.75, 1.0) * smoothstep(0.03, 0.0, abs(ds - 0.32)) * 0.05;
           vec2 axis = vec2(0.5) - uSun;
           for (int k = 0; k < 4; k++) { float fk = 0.45 + float(k) * 0.42; vec2 g = uSun + axis * fk * 2.0; float dg = length((vUv - g) * vec2(uAsp, 1.0)), rg = 0.025 + float(k) * 0.018;
@@ -139,11 +139,38 @@ const cityEnv = (() => {
   g.visible = false; envScene.add(g);
   return { set(k) { g.visible = k > 0.02; mats.forEach((m, i) => m.color.copy(base[i]).multiplyScalar(k)); } };
 })();
+// свет для машины ночью и в тоннеле: фонари и сама дорога освещают только асфальт (шейдер), а кузов видит лишь отражения —
+// поэтому для машины отдельная карта окружения: ряды ламп над дорогой, свечение улиц по бокам, тёплый отсвет асфальта
+const carRig = (() => {
+  const g = new THREE.Group(), strip = new THREE.MeshBasicMaterial({ color: 0xffffff }), side = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }), floor = new THREE.MeshBasicMaterial({ color: 0xffffff }), tube = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide });
+  for (const x of [-9, -3, 3, 9]) for (const z of [-30, -12, 6, 24]) { const m = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 9), strip); m.position.set(x, 9, z); g.add(m); }
+  for (const sx of [-1, 1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(80, 14), side); m.rotation.y = Math.PI / 2; m.position.set(sx * 30, 5, 0); g.add(m); }
+  g.add(new THREE.Mesh(new THREE.CircleGeometry(60, 24).rotateX(-Math.PI / 2).translate(0, -1.5, 0), floor));
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 140, 24, 1, true).rotateX(Math.PI / 2), tube); g.add(t);
+  g.visible = false; envScene.add(g);
+  const warm = new THREE.Color(1.0, 0.72, 0.42), cool = new THREE.Color(1.0, 0.97, 0.9), c = new THREE.Color();
+  return { set(night, tun, h = 0) {
+    const k = Math.max(night, tun); g.rotation.y = h; g.visible = k > 0.02; c.copy(warm).lerp(cool, tun / Math.max(0.001, night + tun));
+    strip.color.copy(c).multiplyScalar(7 * k); side.color.copy(c).multiplyScalar(0.22 * k); floor.color.copy(c).multiplyScalar(0.16 * k);
+    t.visible = tun > 0.5; tube.color.setRGB(0.32, 0.31, 0.29).multiplyScalar(tun);
+    return k; } };
+})();
+let carEnvRT = null, carEnvTex = null;
 function updateEnv(night) {
-  cityEnv.set(night * (1 - (lighting.tun || 0)));
+  const tun = lighting.tun || 0;
+  cityEnv.set(night * (1 - tun));
   if (envRT) envRT.dispose();
   envRT = pmrem.fromScene(envScene, 0.02);
   scene.environment = envRT.texture;
+  // карта для машины (только ночью/в тоннеле; днём — та же, что у мира)
+  const k = carRig.set(night, tun, road ? road.frame(P.s, {}).h : 0);
+  if (k > 0.02) { const sk = skySys.envMesh.visible; if (tun > 0.5) skySys.envMesh.visible = false; if (carEnvRT) carEnvRT.dispose(); carEnvRT = pmrem.fromScene(envScene, 0.02); skySys.envMesh.visible = sk; carRig.set(0, 0); carEnvTex = carEnvRT.texture; }
+  else carEnvTex = envRT.texture;
+}
+// кузов берёт свою карту окружения на трассе и общую — в гараже
+function carEnv(on) {
+  const tex = on ? carEnvTex : null; if (!car || car.userData.envTex === tex) return; car.userData.envTex = tex;
+  car.traverse(o => { if (!o.isMesh) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) m.envMap = tex; });
 }
 // дождь: отрезки-капли падают в шейдере (без пересчёта на CPU), облако капель едет за камерой
 const rain = (() => { const n = 2600, p = new Float32Array(n * 6), e = new Float32Array(n * 2);
@@ -167,7 +194,7 @@ let ring, ringAmp = 1;
 // ---------- игрок ----------
 const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) startRun(); });
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if ((e.code === 'Escape' || e.code === 'KeyP') && !picking) togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy) { if (e.code === 'Enter') startRun(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -526,25 +553,64 @@ function startOf(key) {
   return s;
 }
 const randBiome = () => { const l = ORDER.filter(k => k !== save.start); return l[Math.floor(Math.random() * l.length)]; };
-// выбор локации в меню: «Случайная» или конкретный биом — заезд начинается с него, дальше трасса идёт по кругу
-const LOCS = ['random', ...ORDER];
-const menuBiome = () => (save.loc && save.loc !== 'random' && BIOMES[save.loc]) ? save.loc : randBiome();
-function setLoc(k) {
-  if (!LOCS.includes(k)) k = 'random';
-  save.loc = k; persist(); $('loc-name').textContent = k === 'random' ? 'Случайная' : BIOMES[k].name;
-  if (worldReady) pickBiome(menuBiome());
-}
-$('loc-prev').onclick = () => setLoc(LOCS[(LOCS.indexOf(save.loc || 'random') + LOCS.length - 1) % LOCS.length]);
-$('loc-next').onclick = () => setLoc(LOCS[(LOCS.indexOf(save.loc || 'random') + 1) % LOCS.length]);
-$('loc-name').textContent = (save.loc && save.loc !== 'random' && BIOMES[save.loc]) ? BIOMES[save.loc].name : 'Случайная';
 function pickBiome(key, preview = true) {
   if (!BIOMES[key]) key = ORDER[0];
   save.start = key; persist();
   if (preview && !playing) { traffic.reset(); P.s = startOf(key); P.u = 5.25; lastBiome = ''; }   // куски подгрузятся по 2 за кадр, без зависания
 }
+// ---------- экран выбора локации: машина сама едет по выбранному биому, камера снимает с обочины ----------
+let picking = false, pickBusy = false;
+const pick = { tu: 5.25, a: 0 };
+function pickShow(key) {
+  const i = ORDER.indexOf(key);
+  $('pick-name').textContent = BIOMES[key].name; $('pick-n').textContent = 'Локация ' + (i + 1) + ' из ' + ORDER.length;
+  [...$('pick-dots').children].forEach((d, k) => d.classList.toggle('on', k === i));
+}
+function pickGo(key) {
+  save.start = key; persist(); traffic.reset();
+  Object.assign(P, newState(), { s: startOf(key), u: 5.25, vx: 24, v: 24, gear: 4, yaw: 0, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0 });
+  pick.tu = P.u; pick.a = 0; road.prime(P.s); snapCam = true; pickShow(key);
+}
+function openPicker() {
+  if (!garage || !worldReady || document.getElementById('boot')) return;
+  audio.init(); picking = true; wreck = 0; slowT = 0; timeScale = 1;
+  $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('pick').hidden = false;
+  scene.add(car); pickGo(BIOMES[save.start] ? save.start : ORDER[0]);
+}
+function pickStep(d) {
+  if (pickBusy) return; pickBusy = true; const key = ORDER[(ORDER.indexOf(save.start) + d + ORDER.length) % ORDER.length];
+  pickShow(key); $('fade').classList.add('on');
+  setTimeout(() => { pickGo(key); setTimeout(() => { $('fade').classList.remove('on'); pickBusy = false; }, 120); }, 320);
+}
+// камера выбора: медленный облёт машины — спереди-сбоку к борту и назад; машина всегда крупно в кадре
+function pickCam(dt) {
+  pick.a += dt;
+  const f = road.frame(P.s, fr), h = f.h + P.psi, x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = f.y;
+  const ang = 0.75 + Math.sin(pick.a * 0.11) * 1.05, side = P.u > 3.5 ? -1 : 1;   // со стороны соседней полосы, не за отбойником
+  const L = car.userData.len || 4.8, d = L * 1.45 + 1.8, hh = 1.05 + Math.sin(pick.a * 0.07 + 1) * 0.35;
+  const ca = h + ang * side;
+  camera.position.set(x + Math.sin(ca) * d, y + hh, z + Math.cos(ca) * d);
+  camLook.set(x + Math.sin(h) * 0.4, y + 0.55, z + Math.cos(h) * 0.4); camera.lookAt(camLook);
+  camera.fov = 40; camera.updateProjectionMatrix(); snapCam = false; shake = 0;
+}
+function closePicker() { picking = false; $('pick').hidden = true; $('menu').hidden = false; garage.scene.add(car); showroom.idle = 0; }
+function pickDrive(dt) {
+  // держим полосу и скорость; медленную машину впереди объезжаем по свободной полосе
+  let lead = null; for (const c of traffic.cars) if (c.dir === 1 && Math.abs(c.u - P.u) < 2.2) { const ds = c.s - P.s; if (ds > 0 && ds < 45 && (!lead || ds < lead.s - P.s)) lead = c; }
+  if (lead && lead.v < P.v + 1 && Math.abs(pick.tu - P.u) < 0.2) { const alt = ROAD.ours.filter(u => Math.abs(u - P.u) > 1 && traffic.laneFree(1, u, P.s + 5, 28)).sort((a, b) => Math.abs(a - P.u) - Math.abs(b - P.u))[0]; if (alt !== undefined) pick.tu = alt; }
+  const vT = lead && Math.abs(pick.tu - P.u) < 0.2 && lead.s - P.s < 30 ? Math.min(24, lead.v) : 24;
+  P.v += (vT - P.v) * Math.min(1, dt * 1.5); P.vx = P.v;
+  const du = Math.max(-1.6, Math.min(1.6, (pick.tu - P.u) * 1.4)); P.u += du * dt; P.psi = -Math.atan2(du, Math.max(5, P.v)); P.vy = 0;
+  P.s += P.v * dt; P.thr = 0.4; P.steer = 0; P.ay = 0; P.ax = 0;
+}
+for (let k = 0; k < ORDER.length; k++) $('pick-dots').append(document.createElement('i'));
+$('pick-prev').onclick = () => pickStep(-1); $('pick-next').onclick = () => pickStep(1);
+$('pick-back').onclick = closePicker; $('pick-go').onclick = () => startRun();
+{ let sx = null; $('pick').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; sx = e.clientX; });
+  $('pick').addEventListener('pointerup', e => { if (sx === null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) pickStep(d < 0 ? 1 : -1); }); }   // свайп — следующая локация
 function startRun() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
-  audio.init(); wreck = 0; slowT = 0; timeScale = 1;
+  audio.init(); wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
   traffic.reset();
   const s0 = startOf(save.start); traffic.s0 = s0;
   Object.assign(P, newState(), { s: s0, u: 5.25, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0 });
@@ -567,7 +633,7 @@ function endRun() {
   showBest();
 }
 function togglePause() { if (!playing) return; paused = !paused; $('pause').hidden = !paused; }
-function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(menuBiome()); showBest(); }
+function toMenu() { playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(BIOMES[save.start] ? save.start : randBiome()); showBest(); }
 function showBest() { $('best').innerHTML = save.best ? `Рекорд<b>${fmt(save.best)}</b>` : ''; }
 for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });
 // кнопка звука: перечёркнута, если звук выключен или браузер его ещё не разрешил (тогда касание её включает)
@@ -575,7 +641,7 @@ function updSnd() { const b = $('btn-snd'); if (!b) return; const off = audio.mu
 $('btn-snd').onclick = e => { e.stopPropagation(); audio.init(); const c = audio.ctx; if (c && c.state !== 'running') { audio.unlock(); if (audio.muted) audio.setMute(false); } else audio.setMute(!audio.muted); setTimeout(updSnd, 300); updSnd(); };
 setInterval(updSnd, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx) audio.unlock(); });
-$('btn-run').onclick = startRun; $('btn-again').onclick = startRun; $('btn-restart').onclick = startRun;
+$('btn-run').onclick = openPicker; $('btn-again').onclick = startRun; $('btn-restart').onclick = startRun;
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
 
@@ -808,6 +874,7 @@ function updateCamera(dt) {
 // ---------- свет по биому ----------
 const sunDir = new THREE.Vector3();
 const biomeW = (s, k) => { const b = biomeAt(s, ORDER); return (b.a === k ? 1 - b.t : 0) + (b.b === k ? b.t : 0); };
+const TUN_FOG = new THREE.Color(0x8a8072), TUN_SKY = new THREE.Color(0xfff1dc), TUN_GND = new THREE.Color(0x6a6258);
 function lighting(dt, t) {
   const L = lightingAt(P.s, ORDER), f = road.frame(P.s, fr);
   const el = THREE.MathUtils.degToRad(L.sunEl), az = THREE.MathUtils.degToRad(L.sunAz);
@@ -819,9 +886,9 @@ function lighting(dt, t) {
   sun.color.setHex(L.sunColor); sun.intensity = L.sunI * lit * dark;
   const px = f.x + f.rx * P.u, pz = f.z + f.rz * P.u;
   sun.position.set(px + sunDir.x * 200, f.y + Math.max(30, sunDir.y * 200), pz + sunDir.z * 200); sun.target.position.set(px, f.y, pz);
-  hemi.color.setHex(L.hemiSky); hemi.groundColor.setHex(L.hemiGround); hemi.intensity = L.hemiI * (L.night ? 1 : dark);
-  scene.fog.color.setHex(L.fogColor); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
-  renderer.toneMappingExposure = L.exposure; bloom.strength = L.bloom - lighting.tun * 0.25;
+  hemi.color.setHex(L.hemiSky).lerp(TUN_SKY, lighting.tun); hemi.groundColor.setHex(L.hemiGround).lerp(TUN_GND, lighting.tun); hemi.intensity = THREE.MathUtils.lerp(L.hemiI, 1.6, lighting.tun);   // в тоннеле светят лампы
+  scene.fog.color.setHex(L.fogColor).lerp(TUN_FOG, lighting.tun * 0.8); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
+  renderer.toneMappingExposure = L.exposure; bloom.strength = Math.max(L.bloom, 0.35 * lighting.tun);
   // ночь: окна, фонари, звёзды, фары
   const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.bridgeLit) road.M.bridgeLit.emissiveIntensity = L.night * 0.22; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.2; NIGHT.value = L.night;
   M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
@@ -836,7 +903,8 @@ function lighting(dt, t) {
   ring.position.set(px, f.y - 30, pz); const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
-  if (t - envT > 3 || (skyChanged && t - envT > 0.5)) { envT = t; updateEnv(L.night); }
+  const tunK = Math.round((lighting.tun || 0) * 4); if (t - envT > 3 || (skyChanged && t - envT > 0.5) || (tunK !== lighting.tunK && t - envT > 0.25)) { envT = t; lighting.tunK = tunK; updateEnv(L.night); }
+  carEnv(car && car.parent === scene);
   { const G = GRADE[L.key] || GRADE.desert, k = 1 - Math.exp(-dt * 1.5), u = grade.uniforms; u.uSat.value += (G[0] - u.uSat.value) * k; u.uCon.value += (G[1] - u.uCon.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
     { const sp = V1.copy(camera.position).addScaledVector(sunDir, 3000).project(camera), front = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3 ? 1 : 0;
       u.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.uSunI.value += (front * Math.max(0, 1 - 0.55 * biomeW(P.s, 'coast') - L.rain) * (1 - L.night) * (1 - (lighting.tun || 0)) * (sunDir.y > -0.02 ? 1 : 0) - u.uSunI.value) * Math.min(1, dt * 6); }
@@ -1029,6 +1097,10 @@ function frame() {
     drawTacho(); if ((mapF = (mapF + 1) % 2) === 0) drawMap();   // мини-карта — через кадр
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
     audio.update(P, !P.crashed, rdt); fire.update(dt, P, !P.crashed);
+  } else if (picking) {
+    pickDrive(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night);
+    if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
+    road.update(P.s); updateBounce(dt); placePlayer(dt); pickCam(dt); lighting(dt, t); audio.update(null, false);
   } else if (wreck > 0 && !playing) {
     // авария: замедленная съёмка, камера медленно облетает машину
     wreck -= rdt; physics(dt); traffic.update(dt, P, BIOMES[curL.key].traffic, curL.night); contacts(dt); road.update(P.s); updateBounce(dt); placePlayer(dt);
@@ -1214,7 +1286,7 @@ const bootUI = (() => {
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
   ring = farMountains(); scene.add(ring);
   applyGfx();
-  pickBiome(menuBiome()); updateEnv(0);
+  pickBiome(BIOMES[save.start] ? save.start : randBiome()); updateEnv(0);
   showBest();
   bootUI.step(0.85, 'Подготовка гаража');
   await new Promise(r => setTimeout(r, 30));

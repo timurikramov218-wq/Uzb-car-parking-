@@ -54,13 +54,6 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .paints { display: flex; align-items: center; gap: 14px; }
 .paints button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); font: 600 9px var(--body); color: #fff; text-align: center; background: #222; transition: transform .2s, box-shadow .2s; }
 .paints button.on { transform: scale(1.15); box-shadow: 0 0 0 2px #000, 0 0 0 3px #fff; }
-.bsel { display: flex; align-items: center; gap: 12px; padding: 5px; border-radius: 30px; background: rgba(8,9,12,0.55); border: 1px solid rgba(255,255,255,0.14); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-.lt { display: grid; min-width: 200px; text-align: center; line-height: 1.25; }
-.lt small { font: 500 10px var(--body); letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted); }
-.lt b { font: 600 15px var(--body); letter-spacing: 0.1em; text-transform: uppercase; color: #fff; }
-.la { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(255,255,255,0.22); color: #fff; transition: background .2s, border-color .2s; }
-.la:hover, .la:active { background: rgba(255,255,255,0.1); border-color: #fff; }
-.la svg { width: 15px; height: 15px; stroke-width: 1.8; }
 .bb { height: 40px; padding: 0 22px; border: 1px solid rgba(255,255,255,0.35); color: #fff; font: 600 11px var(--body); letter-spacing: 0.24em; text-transform: uppercase; text-align: center; transition: background .2s, color .2s; }
 .bb:hover, .bb.on { background: #fff; color: #000; }
 #btn-bounce2.on { border-color: #fff; }
@@ -69,6 +62,23 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .m-foot { margin-top: 18px; text-align: center; font-size: 9.5px; letter-spacing: 0.04em; color: rgba(255,255,255,0.28); }
 @media (max-width: 560px) { .m-foot { display: none; } .best { display: none; } }
 @media (max-height: 560px) { .m-car { gap: 14px; } .m-foot { display: none; } }
+
+/* =================== ВЫБОР ЛОКАЦИИ =================== */
+.pick { touch-action: none; display: flex; flex-direction: column; justify-content: space-between; background: linear-gradient(0deg, rgba(0,0,0,0.7) 0, rgba(0,0,0,0) 38%), linear-gradient(180deg, rgba(0,0,0,0.5) 0, rgba(0,0,0,0) 20%); animation: fade .6s both; }
+.p-top { display: flex; justify-content: space-between; align-items: center; }
+.pb { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 10px; border: 1px solid rgba(255,255,255,0.3); color: #fff; font: 600 11px var(--body); letter-spacing: 0.22em; text-transform: uppercase; }
+.pb svg { width: 16px; height: 16px; } .pb:hover { background: rgba(255,255,255,0.1); }
+.p-tag { font: 500 10px var(--body); letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
+.p-mid { flex: 1; display: flex; justify-content: space-between; align-items: center; }
+.p-mid .arr { background: rgba(0,0,0,0.25); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.p-bot { display: grid; justify-items: center; gap: 10px; }
+.p-bot small { font: 500 11px var(--body); letter-spacing: 0.3em; text-transform: uppercase; color: rgba(255,255,255,0.7); }
+.p-bot b { font: 300 clamp(34px, 5.4vw, 64px)/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; text-align: center; text-shadow: 0 2px 24px rgba(0,0,0,0.5); }
+.p-dots { display: flex; gap: 7px; margin: 6px 0 14px; }
+.p-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.3); transition: background .3s, transform .3s; }
+.p-dots i.on { background: #fff; transform: scale(1.35); }
+#fade { position: fixed; inset: 0; z-index: 30; background: #000; opacity: 0; pointer-events: none; transition: opacity .3s; }
+#fade.on { opacity: 1; }
 
 /* =================== ПАУЗА / ИТОГ =================== */
 .sheet { display: grid; place-items: center; background: radial-gradient(ellipse at center, rgba(0,0,0,0.5), rgba(0,0,0,0.9)); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
