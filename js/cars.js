@@ -544,6 +544,40 @@ export function buildM6(id = 'm6', len = 4.9) {
   });
 }
 
+// BMW M5 (G90, 2025) — Ddiaz Design
+export const buildM5 = (id = 'm5') => buildDdiaz(id, 5.10, 0xe9eaec, { paint: /Paint_Material/, red: /red_glass/, glass: /Window_Material/, light: /LightA_Material/, base: /Base_Material/ });
+
+// BMW M5 CS (F90, Es-star kings): материалы TEX.0xx — по свойствам из исходника
+export function buildM5CS(id = 'm5cs', len = 4.98) {
+  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+    if (n === 'TEX.005') { o.material = K.paint; return; }
+    if (n === 'TEX.010') { o.material = K.brake; K.tails.push(o); return; }
+    if (n === 'TEX.013') { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
+    if (n === 'TEX.016' || n === 'TEX.017') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'TEX.014') { m.metalness = 0; m.roughness = 0.05; m.opacity = 0.55; m.depthWrite = false; }
+    else if (n === 'TEX.012') { m.color.setRGB(0.35, 0.02, 0.02); m.metalness = 0; m.roughness = 0.05; }
+    else if (n === 'TEX.003') { m.color.setRGB(0.75, 0.5, 0.08); m.metalness = 0.4; m.roughness = 0.35; }   // золотые суппорты CS
+    else if (m.roughness > 0.9) m.roughness = 0.6;
+  });
+}
+
+// BMW X7 M60i (rexrain studio)
+export function buildX7(id = 'x7', len = 5.18) {
+  return buildGroupedCar(id, len, 0x111216, (o, n, K) => {
+    if (n === 'inmx7m60i_body') { o.material = K.paint; return; }
+    if (n === 'inmx7m60i_taillight') { o.material = K.brake; K.tails.push(o); return; }
+    if (n === 'inmx7m60i_running_r') { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
+    if (n === 'inmx7m60i_glass') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'inmx7m60i_wheel_03a') { m.metalness = 1; m.roughness = 0.14; m.envMapIntensity = 1.5; }   // хром
+    else if (n === 'inmx7m60i_headlight2') { m.color.setRGB(0.6, 0.6, 0.62); m.metalness = 0.6; m.roughness = 0.1; K.lights.push(o); }
+    else if (n === 'inmx7m60i_black') { m.roughness = 0.3; m.metalness = 0.3; }
+    else if (/^mm_tire/.test(n)) { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
+    else if (m.roughness > 0.9) m.roughness = 0.6;
+  });
+}
+
 // Mercedes-AMG E 63 Brabus 800 (материалы без осмысленных имён — по свойствам из исходника)
 export function buildE63(id = 'e63', len = 5.0) {
   return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
