@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildCar, buildNPC, pickNPC, MODELS, PAINTS, TRAFFIC_TYPES } from './cars.js';
+import { buildCar, buildNPC, pickNPC, NPC_SPECS, MODELS, PAINTS, TRAFFIC_TYPES } from './cars.js';
 import { ROAD } from './textures.js';
 import { biomeAt, baseKey } from './biomes.js';
 import { launch, flyStep, flyPose } from './flight.js';
@@ -9,17 +9,17 @@ import { launch, flyStep, flyPose } from './flight.js';
 export class Traffic {
   constructor(scene, road) {
     this.scene = scene; this.road = road; this.cars = []; this.group = new THREE.Group(); scene.add(this.group);
-    this.pool = [];                // готовые машины, чтобы не собирать заново
+    this.pool = []; this.nid = 0;                // готовые машины, чтобы не собирать заново
     this.f = {};
   }
   reset() { for (const c of this.cars) this.release(c); this.cars = []; }
-  take(s = 0) {
+  take(s = 0, want) {
     const useNPC = MODELS.has('npc');
-    const type = useNPC ? pickNPC(baseKey(biomeAt(s, this.road.order).a) === 'city') : TRAFFIC_TYPES[Math.floor(Math.random() * TRAFFIC_TYPES.length)];
+    const type = want || (useNPC ? pickNPC(baseKey(biomeAt(s, this.road.order).a) === 'city') : TRAFFIC_TYPES[Math.floor(Math.random() * TRAFFIC_TYPES.length)]);
     const i = this.pool.findIndex(m => m.userData.pkey === type);
     let m;
     if (i >= 0) m = this.pool.splice(i, 1)[0];
-    else { m = (useNPC && buildNPC(type)) || buildCar(useNPC ? 'sedan' : type, PAINTS[Math.floor(Math.random() * PAINTS.length)]); m.userData.pkey = type; if (!m.userData.type) m.userData.type = type; }
+    else { m = (useNPC && NPC_SPECS[type] && buildNPC(type)) || buildCar(useNPC && NPC_SPECS[type] ? 'sedan' : (NPC_SPECS[type] ? 'sedan' : type), PAINTS[Math.floor(Math.random() * PAINTS.length)]); m.userData.pkey = type; if (!m.userData.type) m.userData.type = type; }
     m.visible = true; m.rotation.order = 'YXZ'; this.group.add(m); return m;
   }
   release(c) { c.mesh.visible = false; this.group.remove(c.mesh); this.pool.push(c.mesh); }
@@ -48,23 +48,32 @@ export class Traffic {
     if (d.sig) { const ph = (c.bt = (c.bt || 0) + dt * 1.5) % 1, on = ph < 0.5 ? 1.6 + night * 0.4 : 0; d.sig[0].opacity = d.sig[1].opacity = on; }
   }
   laneFree(dir, u, s, gap) { return !this.cars.some(c => c.dir === dir && Math.abs(c.u - u) < 2 && Math.abs(c.s - s) < gap); }
-  spawn(sp, density) {
-    const ahead = (this.cars.length < 4 ? 70 : 200) + Math.random() * 420,   // в начале заезда — сразу недалеко впереди
+  spawn(sp, near, ps) {
+    const ahead = (near < 4 ? 70 : 200) + Math.random() * 420,   // в начале заезда — сразу недалеко впереди
           s = sp + ahead, onc = Math.random() < 0.38;
     const lanes = onc ? ROAD.oncoming : ROAD.ours, u = lanes[Math.floor(Math.random() * lanes.length)];
     if (!this.laneFree(onc ? -1 : 1, u, s, 30)) return;
     const mesh = this.take(s), d = mesh.userData;
     const v = (onc ? 62 + Math.random() * 38 : 52 + Math.random() * 48) / 3.6 * (d.type === 'truck' || d.type === 'semi' ? 0.82 : d.type === 'van' ? 0.92 : 1);
-    this.cars.push({ s, u, ut: u, dir: onc ? -1 : 1, v, v0: v, mesh, len: d.len, wid: d.wid, blink: 0, change: 4 + Math.random() * 10 });
+    // машина, появившаяся позади игрока (её позвал второй игрок), обгоном не считается
+    this.cars.push({ id: ++this.nid, s, u, ut: u, dir: onc ? -1 : 1, v, v0: v, mesh, len: d.len, wid: d.wid, blink: 0, change: 4 + Math.random() * 10, passed: ps !== undefined && s < ps });
   }
-  update(dt, player, density, night) {
-    const sp = player.s;
+  // anchors — точки, вокруг которых держим поток (игрок и, в сетевой игре, друг)
+  update(dt, player, density, night, more) {
+    const A = player ? [player.s] : []; if (more) A.push(...more);
+    if (!A.length) return;
+    const sp = Math.min(...A);
     // сколько машин держим впереди: плотность растёт с расстоянием
     const want = Math.round(11 * density * (1 + Math.min(0.8, (sp - (this.s0 || 0)) / 12000)));   // поток плотнее, со временем ещё гуще
-    for (let k = 0; k < 3 && this.cars.length < want; k++) this.spawn(sp, density);
+    for (let k = 0; k < 3; k++) {
+      let a = -1, n = 1e9;
+      for (const x of A) { let m = 0; for (const c of this.cars) if (c.s > x - 90 && c.s < x + 900) m++; if (m < n) { n = m; a = x; } }
+      if (n >= want || this.cars.length >= want * A.length) break;
+      this.spawn(a, n, player ? player.s : undefined);
+    }
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
-      if (c.s < sp - 90 || c.s > sp + 900) { this.release(c); this.cars.splice(i, 1); continue; }
+      if (!A.some(x => c.s > x - 90 && c.s < x + 900)) { this.release(c); this.cars.splice(i, 1); continue; }
       if (c.fly) { this.flyCar(c, dt, night); continue; }
       // держим дистанцию до впереди идущего в своей полосе
       let lead = null;
@@ -103,25 +112,76 @@ export class Traffic {
       c.v += hit ? Math.max(-2.5 * dt, Math.min(dt, vt * 0.6 - c.v)) : Math.max(-8 * dt, Math.min(2 * dt, vt - c.v));
       if (c.yawK) { c.yawK *= Math.exp(-dt * (hit ? 0.8 : 2.5)); if (Math.abs(c.yawK) < 0.002) c.yawK = 0; }
       c.s += c.v * c.dir * dt;
-      // поза
-      const f = this.road.frame(c.s, this.f), m = c.mesh;
-      m.position.set(f.x + f.rx * c.u, f.y + 0.02, f.z + f.rz * c.u);
-      // нос смотрит туда, куда машина реально едет (вдоль дороги + боковая скорость)
-      const yawR = f.h + (c.dir < 0 ? Math.PI : 0), yawL = -c.dir * Math.atan2(c.vu, Math.max(c.v, 2));
-      m.rotation.set(-Math.atan(f.grade) * c.dir, yawR + yawL + (c.yawK || 0), 0);
-      // руль: на изгибах дороги — по велосипедной модели, при перестроении — заметно (реальные 2–3° на скорости не видно)
-      let dr = c.yawR0 === undefined ? 0 : yawR - c.yawR0; dr -= Math.round(dr / (2 * Math.PI)) * 2 * Math.PI;
-      const dl = c.yawL0 === undefined ? 0 : yawL - c.yawL0, idt = 1 / Math.max(dt, 1e-3); c.yawR0 = yawR; c.yawL0 = yawL;
-      const st = Math.max(-0.45, Math.min(0.45, 2 * Math.atan(m.userData.base * dr * idt / Math.max(c.v, 3)) + 4.5 * dl * idt));
-      c.steer = (c.steer || 0) + (st - (c.steer || 0)) * Math.min(1, dt * 8);
-      for (const w of m.userData.wheels) { w.spin.rotation.x += Math.min(0.32, c.v * dt / m.userData.R); if (w.steer) w.steer.rotation.y = c.steer; }
-      // поворотник: ~1.5 Гц, мягкие фронты как у лампы
-      const sg = m.userData.sig;
-      if (sg) {
-        const side = -c.blink * c.dir > 0 ? 1 : 0, ph = c.blink ? ((c.bt = (c.bt || 0) + dt * 1.5) % 1) : 1, on = ph < 0.5 ? Math.min(1, ph * 14) : Math.max(0, 1 - (ph - 0.5) * 10);
-        sg[side].opacity = on * (1.6 + night * 0.4); sg[1 - side].opacity = 0;
+      c.brk = braking; this.pose(c, dt, night);
+    }
+  }
+  // поза машины на дороге: положение, курс по реальному движению, руль, поворотники, стоп-сигналы
+  pose(c, dt, night) {
+    const f = this.road.frame(c.s, this.f), m = c.mesh;
+    m.position.set(f.x + f.rx * c.u, f.y + 0.02, f.z + f.rz * c.u);
+    // нос смотрит туда, куда машина реально едет (вдоль дороги + боковая скорость)
+    const yawR = f.h + (c.dir < 0 ? Math.PI : 0), yawL = -c.dir * Math.atan2(c.vu, Math.max(c.v, 2));
+    m.rotation.set(-Math.atan(f.grade) * c.dir, yawR + yawL + (c.yawK || 0), 0);
+    // руль: на изгибах дороги — по велосипедной модели, при перестроении — заметно (реальные 2–3° на скорости не видно)
+    let dr = c.yawR0 === undefined ? 0 : yawR - c.yawR0; dr -= Math.round(dr / (2 * Math.PI)) * 2 * Math.PI;
+    const dl = c.yawL0 === undefined ? 0 : yawL - c.yawL0, idt = 1 / Math.max(dt, 1e-3); c.yawR0 = yawR; c.yawL0 = yawL;
+    const st = Math.max(-0.45, Math.min(0.45, 2 * Math.atan(m.userData.base * dr * idt / Math.max(c.v, 3)) + 4.5 * dl * idt));
+    c.steer = (c.steer || 0) + (st - (c.steer || 0)) * Math.min(1, dt * 8);
+    for (const w of m.userData.wheels) { w.spin.rotation.x += Math.min(0.32, c.v * dt / m.userData.R); if (w.steer) w.steer.rotation.y = c.steer; }
+    // поворотник: ~1.5 Гц, мягкие фронты как у лампы
+    const sg = m.userData.sig;
+    if (sg) {
+      const side = -c.blink * c.dir > 0 ? 1 : 0, ph = c.blink ? ((c.bt = (c.bt || 0) + dt * 1.5) % 1) : 1, on = ph < 0.5 ? Math.min(1, ph * 14) : Math.max(0, 1 - (ph - 0.5) * 10);
+      sg[side].opacity = on * (1.6 + night * 0.4); sg[1 - side].opacity = 0;
+    }
+    const br = m.userData.brake; if (br.isSpriteMaterial) br.opacity = c.brk ? 1 : 0.12 + night * 0.55; else br.emissiveIntensity = c.brk ? 6 : 1 + night * 1.4;
+  }
+  // ---- сетевая игра: поток считает хост, гость повторяет его по снимкам ----
+  snap() {
+    const r = x => Math.round(x * 100) / 100, q = x => Math.round(x * 1000) / 1000, out = [];
+    for (const c of this.cars) {
+      const row = [c.id, c.mesh.userData.pkey, r(c.s), r(c.u), c.dir, r(c.v), r(c.vu || 0), c.blink || 0, c.brk ? 1 : 0, r(c.yawK || 0)];
+      if (c.fly) { const m = c.mesh; row.push(r(m.position.x), r(m.position.y), r(m.position.z), q(m.quaternion.x), q(m.quaternion.y), q(m.quaternion.z), q(m.quaternion.w)); }
+      out.push(row);
+    }
+    return out;
+  }
+  // гость: применить снимок хоста (age — сколько секунд ему уже)
+  apply(rows, age, ps) {
+    const by = new Map(this.cars.map(c => [c.id, c])), seen = new Set();
+    for (const w of rows) {
+      const [id, type, s, u, dir, v, vu, blink, brk, yawK] = w; seen.add(id);
+      let c = by.get(id);
+      if (!c) {
+        const mesh = this.take(s, type), d = mesh.userData;
+        c = { id, s, u, ut: u, dir, v, v0: v, vu, mesh, len: d.len, wid: d.wid, blink: 0, ts: s, tu: u, passed: s < ps }; this.cars.push(c);
       }
-      const br = m.userData.brake; if (br.isSpriteMaterial) br.opacity = braking ? 1 : 0.12 + night * 0.55; else br.emissiveIntensity = braking ? 6 : 1 + night * 1.4;
+      if (c.local) continue;   // её сбил я — дальше её полёт считаю сам
+      if (c.own > 0) continue;  // только что толкнул: даём хосту узнать об этом
+      c.ts = s + v * dir * age; c.tu = u + vu * age; c.v = v; c.vu = vu; c.dir = dir; c.brk = !!brk; c.yawK = yawK;
+      if (blink !== c.blink) { c.blink = blink; c.bt = 0; }
+      if (w.length > 10) { if (!c.fp) c.fp = { p: new THREE.Vector3(w[10], w[11], w[12]), q: new THREE.Quaternion() }; c.fp.p.set(w[10], w[11], w[12]); c.fp.q.set(w[13], w[14], w[15], w[16]).normalize(); c.fly = c.fly || { stub: 1, h: 0, vh: 0, pitch: 0, roll: 0, yaw: 0, wp: 0, wr: 0, wy: 0, ground: true, rest: 0, vs: v * dir, vu: 0 }; }
+      else { c.fp = null; if (c.fly && c.fly.stub) c.fly = null; }
+    }
+    for (let i = this.cars.length - 1; i >= 0; i--) { const c = this.cars[i]; if (c.local ? (c.s < ps - 120 || c.s > ps + 1000) : !seen.has(c.id)) { this.release(c); this.cars.splice(i, 1); } }
+    this.lastSnap = performance.now();
+  }
+  // гость: между снимками машины едут сами и мягко подтягиваются к позиции хоста
+  follow(dt, night) {
+    const k = Math.min(1, dt * 4), ku = Math.min(1, dt * 6);
+    for (const c of this.cars) {
+      if (c.own > 0) c.own -= dt;
+      if (c.local) { if (c.fly) this.flyCar(c, dt, night); continue; }
+      if (c.fp) {
+        const m = c.mesh; m.position.lerp(c.fp.p, Math.min(1, dt * 10)); m.quaternion.slerp(c.fp.q, Math.min(1, dt * 10));
+        c.s += (c.ts - c.s) * k; c.u += (c.tu - c.u) * ku; continue;
+      }
+      if (c.ts === undefined) { c.ts = c.s; c.tu = c.u; }
+      c.ts += c.v * c.dir * dt; c.tu += (c.vu || 0) * dt;
+      c.s += c.v * c.dir * dt;
+      if (!(c.own > 0)) { c.s += (c.ts - c.s) * k; c.u += (c.tu - c.u) * ku; } else { c.ts = c.s; c.tu = c.u; }
+      if (c.hitT > 0) c.hitT -= dt;
+      this.pose(c, dt, night);
     }
   }
 }

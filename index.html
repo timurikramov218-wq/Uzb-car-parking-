@@ -47,6 +47,7 @@
     <button class="pill" id="btn-bounce2" aria-label="Прыжок" hidden><svg viewBox="0 0 24 24"><path d="M12 3v8M8 7l4-4 4 4"/><rect x="4" y="13" width="16" height="5" rx="2"/><circle cx="8" cy="20" r="1.5"/><circle cx="16" cy="20" r="1.5"/></svg><span><small>Подвеска · B</small><b>Прыжок</b></span></button>
   </div>
   <div class="total"><small>Очки</small><b id="score">0</b></div>
+  <div class="fr" id="fr" hidden><i></i><small>Друг</small><b id="fr-d">0 м</b><span id="fr-s">0</span></div>
   <div class="chain" id="chain"><div class="ch-top"><span>Цепочка</span><b id="mult">×1</b></div><b class="ch-pts" id="chain-pts">0</b><div class="ch-bar"><i id="chain-t"></i></div><div class="pops" id="pops"></div></div>
   <div class="loc" id="banner"><i></i><div><b id="banner-t"></b><small id="banner-s"></small></div></div>
   <div class="map"><canvas id="map" width="300" height="300"></canvas><span class="km"><b id="dist">0.0</b> км</span></div>
@@ -65,7 +66,7 @@
 <section id="menu" class="screen menu">
   <header class="m-top">
     <div class="logo">Шашки Мания</div>
-    <div class="m-tr"><div class="best" id="best"></div><button class="ib" id="btn-gfx" aria-label="Графика"><small>Графика</small><b id="gfx-t">Высокая</b></button></div>
+    <div class="m-tr"><div class="best" id="best"></div><button class="ib mpb" id="btn-mp" aria-label="Игра вдвоём онлайн"><small>Вдвоём</small><b id="mp-t">Онлайн</b></button><button class="ib" id="btn-gfx" aria-label="Графика"><small>Графика</small><b id="gfx-t">Высокая</b></button></div>
   </header>
   <div class="m-car">
     <div class="car-sw"><button class="arr" id="car-prev" aria-label="Предыдущая машина"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><div class="plate"><b id="car-name">Mercedes-AMG GT</b><span id="car-sub"></span></div><button class="arr" id="car-next" aria-label="Следующая машина"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
@@ -83,6 +84,25 @@
   <div class="p-bot"><small id="pick-n"></small><b id="pick-name"></b><div class="p-dots" id="pick-dots"></div><button class="go" id="pick-go">Поехали</button></div>
 </section>
 <div id="fade"></div>
+
+<!-- Вдвоём онлайн -->
+<section id="mpm" class="screen sheet" hidden>
+  <div class="card mpc"><span class="c-tag">Вдвоём онлайн</span><h2>Шашки с другом</h2>
+    <div id="mp-a">
+      <p class="mp-p">Один создаёт комнату и говорит код, второй вводит его у себя. Трасса и поток машин — общие.</p>
+      <button class="btn primary" id="mp-host"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Создать комнату</button>
+      <div class="mp-join"><input id="mp-code" maxlength="4" placeholder="КОД" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Код комнаты"><button class="btn" id="mp-go">Войти</button></div>
+    </div>
+    <div id="mp-b" hidden>
+      <small class="mp-k">Код комнаты</small><div class="mp-code" id="mp-show">····</div>
+      <p class="mp-st" id="mp-st"></p>
+      <button class="btn" id="mp-share" hidden><svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7"/></svg>Отправить приглашение</button>
+      <button class="btn" id="mp-leave"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>Выйти из комнаты</button>
+    </div>
+    <p class="mp-msg" id="mp-msg"></p>
+    <button class="btn" id="mp-close"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>Назад</button>
+  </div>
+</section>
 
 <!-- Пауза -->
 <section id="pause" class="screen sheet" hidden>
@@ -106,6 +126,6 @@
 
 <script>/* если Safari показал старую страницу из кэша — сверяем версию с сервером и открываем свежую */
 (function(){try{fetch('index.html?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/js\/app\.js\?v=(\w+)/),c=document.querySelector('script[src*="js/app.js"]');if(m&&c&&c.src.indexOf(m[1])<0&&!sessionStorage.getItem('upd'+m[1])){sessionStorage.setItem('upd'+m[1],'1');location.replace(location.pathname+'?v='+m[1]);}}).catch(function(){})}catch(e){}})();</script>
-<script type="module" src="js/app.js?v=f2159be9"></script>
+<script type="module" src="js/app.js?v=09a68d7d"></script>
 </body>
 </html>

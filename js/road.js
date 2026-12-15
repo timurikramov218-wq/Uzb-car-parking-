@@ -52,38 +52,40 @@ export class Road {
   constructor(scene, order) {
     this.scene = scene; this.order = order;
     this.pts = []; this.chunks = new Map(); this.shared = new Set(); this.lodNear = 170;
-    this.state = { x: 0, y: 0, z: 0, h: 0, k: 0, kt: 0, g: 0, next: 400, tunnelEnd: -1, bridgeEnd: -1 };
+    this.state = { seed: 1, x: 0, y: 0, z: 0, h: 0, k: 0, kt: 0, g: 0, next: 400, tunnelEnd: -1, bridgeEnd: -1 };
     this.makeMaterials(); this.makeProtos();
     this.extend(AHEAD + 400);
   }
 
   // ---------- центральная линия ----------
   extend(until) {
+    // свой генератор у центральной линии: трасса одинакова у всех игроков, как бы ни строился декор
     const P = this.pts, S = this.state;
+    const crnd = () => ((S.seed = (S.seed * 16807) % 2147483647) / 2147483647), crr = (a, b) => a + crnd() * (b - a);
     while (!P.length || P[P.length - 1].s < until) {
       const s = P.length * STEP, bi = biomeAt(s, this.order), { a, b: nb, t } = bi, B = BIOMES[a];
       const inTun = s < S.tunnelEnd, inBr = s < S.bridgeEnd;
       if (s >= S.next) {
-        S.kt = rnd() < 0.25 ? 0 : (rnd() * 2 - 1) * B.curve;
-        S.next = s + rr(160, 480);
+        S.kt = crnd() < 0.25 ? 0 : (crnd() * 2 - 1) * B.curve;
+        S.next = s + crr(160, 480);
         if (B.pass) {   // серпантин: повороты строго по очереди влево/вправо и не круче ~80°, иначе дорога закручивается в петлю и склон соседнего витка встаёт на трассу
-          S.pSign = -(S.pSign || 1); S.kt = S.pSign * B.curve * rr(0.6, 1); S.side = -S.pSign;
-          S.next = s + Math.max(60, rr(0.75, 1.4) / Math.abs(S.kt));
+          S.pSign = -(S.pSign || 1); S.kt = S.pSign * B.curve * crr(0.6, 1); S.side = -S.pSign;
+          S.next = s + Math.max(60, crr(0.75, 1.4) / Math.abs(S.kt));
         }
-        if (B.wind) { S.kt = (rnd() < 0.5 ? -1 : 1) * B.curve * rr(0.45, 1); S.next = s + rr(130, 280); }   // город: плавные изгибы без длинных прямых
+        if (B.wind) { S.kt = (crnd() < 0.5 ? -1 : 1) * B.curve * crr(0.45, 1); S.next = s + crr(130, 280); }   // город: плавные изгибы без длинных прямых
         if (S.ev) S.kt *= S.ev.kind === 'br' ? 0 : 0.4;
-        if (B.tunnels && t === 0 && rnd() < 0.45) { S.tunnelEnd = s + rr(280, 620); S.kt *= 0.3; }
-        if (B.sea && t === 0 && rnd() < 0.35) { S.bridgeEnd = s + rr(300, 520); S.kt *= 0.2; }
+        if (B.tunnels && t === 0 && crnd() < 0.45) { S.tunnelEnd = s + crr(280, 620); S.kt *= 0.3; }
+        if (B.sea && t === 0 && crnd() < 0.35) { S.bridgeEnd = s + crr(300, 520); S.kt *= 0.2; }
       }
       // город: подземный тоннель (спуск под землю) и мост над рекой (подъём на эстакаду)
       let off = 0, riv = 0, ea = 0, eb = 0;
       if (B.works && t === 0 && !S.ev && s >= (S.evNext ?? 420)) {
-        const kind = (S.evK ?? (rnd() < 0.5 ? 1 : 0)) ? 'tun' : 'br', R = 180, mid = kind === 'tun' ? rr(240, 380) : 300;   // мост — ровно под вантовую модель
+        const kind = (S.evK ?? (crnd() < 0.5 ? 1 : 0)) ? 'tun' : 'br', R = 180, mid = kind === 'tun' ? crr(240, 380) : 300;   // мост — ровно под вантовую модель
         if (bi.L - bi.f > R * 2 + mid + BLEND + 20) { S.evK = kind === 'tun' ? 0 : 1; S.ev = { kind, a: s, b: s + R * 2 + mid, R, H: kind === 'tun' ? -10.5 : 9 }; S.kt *= kind === 'br' ? 0 : 0.3; }
       }
       if (S.ev) {
         const E = S.ev, x = s - E.a, L = E.b - E.a;
-        if (x >= L) { S.ev = null; S.evNext = s + rr(160, 320); }
+        if (x >= L) { S.ev = null; S.evNext = s + crr(160, 320); }
         else { off = E.H * sstep(0, E.R, x) * (1 - sstep(L - E.R, L, x)); ea = E.a + E.R; eb = E.b - E.R;
           if (E.kind === 'br') riv = sstep(E.R + 8, E.R + 45, x) * (1 - sstep(L - E.R - 45, L - E.R - 8, x)); }
       }
