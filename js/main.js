@@ -495,7 +495,7 @@ function scoring(dt) {
         if (!run.combo) run.chainPts = 0; run.combo++; run.comboT = 3.5; run.mult = Math.min(10, 1 + Math.floor(run.combo / 2)); run.best = Math.max(run.best, run.mult); run.near++;
         const pts = Math.round((gap < 0.45 ? 300 : 150) * (c.dir < 0 ? 2 : 1) * run.mult);
         run.score += pts; audio.whoosh();
-        if (gap < 0.45 && P.v > 24 && t - lastSlow > 9 && !CAMS[save.cam].inside) slowmo(0.45);   // впритирку — короткое кино-замедление
+        if (gap < 0.45 && t - lastSlow > 1.2) slowmo(0.6);   // впритирку — каждый раз короткое кино-замедление (пауза 1.2 с, чтобы серия не тянулась)
         run.chainPts += pts; pop((gap < 0.45 ? 'В притирку' : 'Близко') + (c.dir < 0 ? ' · встречка' : ''), c.dir < 0 ? 'hot' : gap < 0.45 ? 'cool' : '', '+' + fmt(pts));
       }
     }
