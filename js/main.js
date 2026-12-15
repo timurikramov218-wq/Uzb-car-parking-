@@ -380,10 +380,10 @@ const fire = {
     const k = on ? this.k : 0;
     for (const m of list) {
       m.visible = k > 0.03;
-      if (m.visible) { const len = (0.35 + k * 1.05) * (0.8 + Math.random() * 0.4), w = (0.13 + k * 0.13) * (0.85 + Math.random() * 0.3); m.scale.set(w, w, len); m.rotation.z = Math.random() * 3; }
+      if (m.visible) { const len = (0.15 + k * 0.4) * (0.8 + Math.random() * 0.4), w = (0.08 + k * 0.07) * (0.85 + Math.random() * 0.3); m.scale.set(w, w, len); m.rotation.z = Math.random() * 3; }
     }
     // отблеск на асфальте и бампере
-    if (list.length && k > 0.03) { const m = list[0]; m.getWorldPosition(this.light.position); this.light.intensity = k * 6; } else this.light.intensity = 0;
+    if (list.length && k > 0.03) { const m = list[0]; m.getWorldPosition(this.light.position); this.light.intensity = k * 3; } else this.light.intensity = 0;
   },
 };
 
