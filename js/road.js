@@ -559,12 +559,49 @@ export class Road {
     const PM = { light: M.tunLed, metal: M.tunMetal, green: M.tunGreen, amber: M.tunAmber, sign: M.tunSign };
     for (const k in parts) if (parts[k].length) add(mergeGeometries(parts[k]), PM[k], k === 'metal');
     if (pools.length) { const m = add(mergeGeometries(pools), M.tunPool, false); m.renderOrder = 2; }
-    // порталы на входе и выходе
+    // порталы на входе и выходе: бетонная стена во всю ширину склона с аркой точно по своду тоннеля
+    // и выступающее обрамление арки; низ уходит под землю, края — в склоны
+    if (!this.portalGeo) {
+      const arch = prof.slice(1, -1), ring = (k) => arch.map(([u, y]) => [cx + (u - cx) * (rx + k) / rx, y < 2.6 ? y : 2.6 + (y - 2.6) * (TOP + k - 2.6) / (TOP - 2.6)]);
+      const path = (pts, sh) => { pts.forEach(([u, y], i) => i ? sh.lineTo(cx - u, y) : sh.moveTo(cx - u, y)); return sh; };
+      const hole = (pts) => { const h = new THREE.Path(); h.moveTo(cx - pts[0][0], -0.4); pts.forEach(([u, y]) => h.lineTo(cx - u, y)); h.lineTo(cx - pts[pts.length - 1][0], -0.4); h.closePath(); return h; };
+      const L = W0 - 16, R = W1 + 16, T = TOP + 6.5;
+      const wall = path([[L, -4], [R, -4], [R, T - 3], [R - 7, T], [L + 7, T], [L, T - 3]], new THREE.Shape()); wall.holes.push(hole(arch));
+      const gw = new THREE.ExtrudeGeometry(wall, { depth: 1.4, bevelEnabled: false, curveSegments: 1 }); gw.translate(0, 0, -1.4);
+      const out = ring(1.1), rs = new THREE.Shape(); rs.moveTo(cx - out[0][0], -0.4); out.forEach(([u, y]) => rs.lineTo(cx - u, y)); rs.lineTo(cx - out[out.length - 1][0], -0.4); rs.closePath(); rs.holes.push(hole(arch));
+      const gr = new THREE.ExtrudeGeometry(rs, { depth: 2.4, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 1, curveSegments: 1 }); gr.translate(0, 0, -1.8);
+      // карниз поверху стены
+      const gc = new THREE.BoxGeometry(R - L - 13.6, 0.5, 2.0); gc.translate(cx - (L + R) / 2, T + 0.25, -0.6);
+      const uvW = g => { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + p.getZ(i)) / 6, p.getY(i) / 6); return g; };
+      this.portalGeo = [uvW(gw), uvW(gr), uvW(gc.toNonIndexed())];
+      const ph = n => PHOTO[n + '_d'] ? [PHOTO[n + '_d'], PHOTO[n + '_n']] : [TEX.noise, TEX.noiseN], [cd, cn] = ph('concrete'), [rd, rn] = ph('rockface');
+      M.portal = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, map: cd, normalMap: cn, emissive: 0x1c1a17 });
+      M.portalRing = new THREE.MeshStandardMaterial({ color: 0xe8e2d6, roughness: 0.9, map: cd, normalMap: cn, emissive: 0x141210 });
+    }
     for (let s = s0; s < s1; s += STEP) {
       const a = F(s), b = F(s + STEP);
       if (a.tun === b.tun) continue;
-      const f = a.tun ? a : b, g = new THREE.BoxGeometry(ROAD.right - ROAD.left + 12, 6, 2.5); g.rotateY(f.h); g.translate(f.x + f.rx * cx, f.y + 11, f.z + f.rz * cx); add(g, M.concrete);
-      for (const u of [W0 - 2.5, W1 + 2.5]) { const p = new THREE.BoxGeometry(5, 14, 2.5); p.rotateY(f.h); p.translate(f.x + f.rx * u, f.y + 7, f.z + f.rz * u); add(p, M.concrete); }
+      const f = a.tun ? a : b, dir = a.tun ? 1 : -1;   // стена — снаружи, лицом от тоннеля
+      [M.portal, M.portalRing, M.portal].forEach((mat, i) => {
+        const g = this.portalGeo[i].clone(); if (dir > 0) g.rotateY(Math.PI); g.rotateY(f.h);
+        g.translate(f.x + f.rx * cx, f.y, f.z + f.rz * cx); add(g, mat);
+      });
+    }
+    // гора над тоннелем: скальный горб от склона до склона, портал врезан в него (у городских подземных — нет)
+    if (!(F(s0).off || F(s1).off)) {
+      const L = W0 - 16, R = W1 + 16, T = TOP + 6.5, half = (R - L) / 2 + 26, N = 18, pos = [], col = [], uv = [], idx = []; let rows = 0;
+      const key = biomeAt((s0 + s1) / 2, this.order).a;
+      for (let s = s0; s <= s1 + 0.01; s += 4) {
+        const f = F(s); if (!f.tun) { rows = 0; continue; }
+        for (let i = 0; i <= N; i++) {
+          const u = cx - half + 2 * half * i / N, e = Math.abs(u - cx) / half, n = fbm(s * 0.02 + u * 0.03, u * 0.05, 3);
+          const y = (e < 0.55 ? T + 3 - 4 * e * e : T + 1.8 + (2 - T - 1.8) * sstep(0.55, 1, e)) + (n - 0.5) * 6 * Math.min(1, e * 3 + 0.3);
+          pos.push(f.x + f.rx * u, f.y + y, f.z + f.rz * u); col.push(1, 0, 0); uv.push(u * 0.06, s * 0.06);
+        }
+        if (rows) { const b = pos.length / 3 - 2 * (N + 1); for (let i = 0; i < N; i++) { const a = b + i, c = a + N + 1; idx.push(a, c, a + 1, a + 1, c, c + 1); } }
+        rows++;
+      }
+      if (idx.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); add(g, this.groundMat(key)); }
     }
   }
 
