@@ -8,7 +8,7 @@ import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
-import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, loadModels, MODELS, NPC_HEAD } from './cars.js';
+import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildGLE, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { launch, flyStep, flyPose } from './flight.js';
 import { newState, step, rail } from './physics.js';
@@ -187,7 +187,7 @@ const silentWav = () => { const n = 22050, b = new ArrayBuffer(44 + n * 2), v = 
 // характер машин: турбо (свист и «пшик» перепускного клапана), хлопки на сбросе, «спортивность»
 const ENG = {
   porsche: { turbo: 0, pops: 0.8, sport: 1 }, bmw: { turbo: 1, pops: 0.7, sport: 0.9 }, e63: { turbo: 1, pops: 1, sport: 1 }, brabus: { turbo: 1, pops: 1, sport: 1 },
-  g63: { turbo: 0.8, pops: 0.9, sport: 0.8 }, batur: { turbo: 0.7, pops: 0.4, sport: 0.8 }, bentayga: { turbo: 0.6, pops: 0.3, sport: 0.6 },
+  g63: { turbo: 0.8, pops: 0.9, sport: 0.8 }, gle: { turbo: 1, pops: 0.8, sport: 0.9 }, batur: { turbo: 0.7, pops: 0.4, sport: 0.8 }, bentayga: { turbo: 0.6, pops: 0.3, sport: 0.6 },
   maybach: { turbo: 0.3, pops: 0, sport: 0.2 }, smaybach: { turbo: 0.3, pops: 0, sport: 0.2 },
 };
 const ENGINE_SND = false;   // звук мотора (записи + синтез) — выключен по просьбе, код оставлен
@@ -905,6 +905,7 @@ const CARS = {
   e63: { name: 'Brabus 800 (E 63 S)', sub: 'E 63 S AMG · V8 Biturbo · 800 л.с.', url: 'models/e63.glb', build: () => buildE63('e63') },
   brabus: { name: 'Brabus 800 Coupé', sub: 'S 63 Coupé · V8 Biturbo · 800 л.с.', url: 'models/brabus.glb', build: () => buildBrabus('brabus') },
   bentayga: { name: 'Bentley Bentayga V8', sub: '4.0 V8 Twin-Turbo · 550 л.с.', url: 'models/bentayga.glb', build: () => buildBentayga('bentayga') },
+  gle: { name: 'Mercedes-AMG GLE 63 S Coupé', sub: '4.0 V8 Biturbo · 612 л.с. · 2022', url: 'models/gle.glb', build: () => buildGLE('gle') },
   batur: { name: 'Bentley Mulliner Batur', sub: 'W12 Twin-Turbo · 740 л.с. · всего 18 штук', url: 'models/batur.glb', build: () => buildBatur('batur') },
 };
 const DEF_CAR = 'porsche';   // машина по умолчанию (самая лёгкая модель)

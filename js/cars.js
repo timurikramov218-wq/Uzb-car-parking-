@@ -513,6 +513,23 @@ export const buildG63 = (id = 'g63') => buildDdiaz(id, 4.87, 0xe9eaec, { paint: 
 export const buildBentayga = (id = 'bentayga') => buildDdiaz(id, 5.14, 0xe9eaec, { paint: /Paint_Geo/, red: /red_glass/i, glass: /Window/, light: /Light_Geo/, base: /Base_Geo/ });
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 
+// Mercedes-AMG GLE 63 S Coupé (2022, ceron_alex): материалы без имён — по свойствам из исходника
+export function buildGLE(id = 'gle', len = 4.94) {
+  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+    if (n === 'Material_2125660675') { o.material = K.paint; return; }
+    if (n === 'Red_Light22') { o.material = K.brake; K.tails.push(o); return; }
+    if (n === 'Material_2125656983') { o.material = K.headM; K.heads.push(o); return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
+    if (n === 'Material_2125660666' || n === '565625660666') { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = n === '565625660666' ? 0.2 : 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'Material_2125648194') { m.color.setRGB(0.35, 0.02, 0.02); m.metalness = 0; m.roughness = 0.05; m.opacity = 0.35; m.transparent = true; m.depthWrite = false; }   // красное стекло фонарей
+    else if (n === 'Material_212565056834' || n === 'Wardmetal2') { m.color.setRGB(0.75, 0.76, 0.78); m.metalness = 1; m.roughness = 0.14; }   // хром
+    else if (n === 'Material_2125663859') { m.color.setRGB(0.06, 0.06, 0.065); m.metalness = 0.7; m.roughness = 0.3; m.envMapIntensity = 1.3; }   // диски
+    else if (n === 'Iron_Clean_Distorted') { m.color.setRGB(0.32, 0.32, 0.33); m.metalness = 0.9; m.roughness = 0.45; }   // тормозные диски
+    else if (n === 'Material_2125641720') { m.color.setRGB(0.55, 0.04, 0.04); m.roughness = 0.35; }   // красные суппорты
+    else if (m.roughness > 0.9) m.roughness = 0.6;
+  });
+}
+
 // Mercedes-AMG E 63 Brabus 800 (материалы без осмысленных имён — по свойствам из исходника)
 export function buildE63(id = 'e63', len = 5.0) {
   return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
