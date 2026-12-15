@@ -9,6 +9,7 @@ import { makeTextures, ROAD, TEX, loadPhoto } from './textures.js';
 import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
+import { PLATE_FONT } from './plateFont.js';
 import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildGLE, buildM6, buildM5, buildM5CS, buildX7, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { launch, flyStep, flyPose } from './flight.js';
@@ -339,37 +340,88 @@ const EXH = {
   e63: { x: [0.56, -0.56], y: 0.26 }, brabus: { x: [0.68, 0.58, -0.58, -0.68], y: 0.23 }, bentayga: { x: [0.72, -0.7], y: 0.39 },
   gle: { x: [0.77, 0.58, -0.58, -0.77], y: 0.45 }, batur: { x: [0.68, -0.66], y: 0.37 },
 };
-// госномера Узбекистана (520×112 мм): высота центра площадки спереди/сзади (м) и сам номер
+// немецкие номера (с полосой ЕС, наклейкой техосмотра и печатью земли): высота центра площадки спереди/сзади (м)
 const PLATE = {
-  porsche: { f: 0.42, r: 0.48, n: ['01', 'G', '911', 'GT'] }, bmw: { f: 0.44, r: 0.79, n: ['01', 'M', '333', 'MM'] },
-  m6: { f: 0.455, r: 0.5, n: ['01', 'M', '666', 'BM'] }, m5: { f: 0.45, r: 0.79, n: ['01', 'M', '555', 'MM'] },
-  m5cs: { f: 0.37, r: 0.77, n: ['01', 'C', '555', 'CS'] }, maybach: { f: 0.52, r: 0.78, n: ['01', 'V', '600', 'IP'] },
-  g63: { f: 0.47, r: 0.52, n: ['01', 'G', '063', 'GG'] }, smaybach: { f: 0.4, r: 0.845, n: ['01', 'S', '680', 'MB'] },
-  e63: { f: 0.38, r: 0.72, n: ['01', 'E', '063', 'BB'] }, brabus: { f: 0.33, r: 0.52, n: ['01', 'B', '800', 'BR'] },
-  bentayga: { f: 0.51, r: 0.91, n: ['01', 'B', '777', 'BB'] }, x7: { f: 0.46, r: 0.76, n: ['01', 'X', '777', 'XX'] },
-  gle: { f: 0.645, r: 0.645, n: ['01', 'A', '063', 'MG'] }, batur: { f: 0.33, r: 0.58, n: ['01', 'B', '001', 'AT'] },
+  porsche: { f: 0.42, r: 0.48, n: { city: 'S', let: 'GT', num: '911', state: 'bw' } }, bmw: { f: 0.44, r: 0.79, n: { city: 'M', let: 'MW', num: '3080', state: 'by' } },
+  m6: { f: 0.455, r: 0.5, n: { city: 'M', let: 'MS', num: '6013', state: 'by' } }, m5: { f: 0.45, r: 0.79, n: { city: 'M', let: 'M', num: '5090', state: 'by' } },
+  m5cs: { f: 0.37, r: 0.77, n: { city: 'M', let: 'CS', num: '535', state: 'by' } }, maybach: { f: 0.52, r: 0.78, n: { city: 'S', let: 'MB', num: '600', state: 'bw' } },
+  g63: { f: 0.47, r: 0.52, n: { city: 'S', let: 'G', num: '463', state: 'bw' } }, smaybach: { f: 0.4, r: 0.845, n: { city: 'S', let: 'MB', num: '680', state: 'bw' } },
+  e63: { f: 0.38, r: 0.72, n: { city: 'BOT', let: 'E', num: '800', state: 'nw' } }, brabus: { f: 0.33, r: 0.52, n: { city: 'BOT', let: 'BR', num: '800', state: 'nw' } },
+  bentayga: { f: 0.51, r: 0.91, n: { city: 'B', let: 'BY', num: '778', state: 'be' } }, x7: { f: 0.46, r: 0.76, n: { city: 'M', let: 'X', num: '7760', state: 'by' } },
+  gle: { f: 0.645, r: 0.645, n: { city: 'S', let: 'GL', num: '63', state: 'bw' } }, batur: { f: 0.33, r: 0.58, n: { city: 'B', let: 'BA', num: '1', state: 'be' } },
 };
+let plateFontP = null;
+const plateFont = () => plateFontP || (plateFontP = new FontFace('PlateDIN', `url(${PLATE_FONT})`).load().then(f => { document.fonts.add(f); return true; }).catch(() => false));
+// немецкий номер DIN 74069, 520×110 мм; S = пикселей на мм
+function drawPlate(g, n, S, fam) {
+  const W = 520 * S, H = 110 * S, mm = v => v * S;
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  g.clearRect(0, 0, W, H);
+  // кромка и светоотражающий фон
+  g.fillStyle = '#1a1b1d'; rr(0, 0, W, H, mm(5)); g.fill();
+  const grd = g.createLinearGradient(0, 0, 0, H); grd.addColorStop(0, '#fbfbf8'); grd.addColorStop(1, '#eeeeea');
+  g.fillStyle = grd; rr(mm(3.2), mm(3.2), W - mm(6.4), H - mm(6.4), mm(3)); g.fill();
+  // синяя полоса ЕС
+  g.save(); rr(mm(3.2), mm(3.2), W - mm(6.4), H - mm(6.4), mm(3)); g.clip();
+  g.fillStyle = '#0a3d9e'; g.fillRect(mm(3.2), mm(3.2), mm(38), H); g.restore();
+  const cx = mm(3.2 + 19), cy = mm(30), R = mm(12.5);
+  g.fillStyle = '#ffd200';
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, x = cx + Math.sin(a) * R, y = cy - Math.cos(a) * R, r1 = mm(2.3), r2 = r1 * 0.4;
+    g.beginPath(); for (let j = 0; j < 10; j++) { const b = j / 10 * Math.PI * 2, r = j % 2 ? r2 : r1; g.lineTo(x + Math.sin(b) * r, y - Math.cos(b) * r); } g.closePath(); g.fill(); }
+  g.fillStyle = '#ffffff'; g.font = `700 ${mm(27)}px ${fam}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(n.country || 'D', cx, mm(94));
+  // символы: высота прописной 75 мм, ширина буквы ~47 мм
+  g.font = `700 ${mm(100)}px ${fam}`; const capH = g.measureText('H').actualBoundingBoxAscent, fs = mm(100) * mm(75) / capH;
+  g.font = `700 ${fs}px ${fam}`; const sx = mm(45) / g.measureText('M').width * 1.0;
+  const base = H / 2 + mm(75) / 2;
+  const word = (s, x) => { g.save(); g.translate(x, base); g.scale(sx, 1); g.fillStyle = '#121214'; g.textAlign = 'left'; let w = 0; for (const ch of s) { g.fillText(ch, w, 0); w += g.measureText(ch).width + mm(2.5) / sx; } g.restore(); return w * sx - mm(2.5); };
+  const meas = s => { let w = 0; for (const ch of s) w += g.measureText(ch).width * sx + mm(2.5); return w - mm(2.5); };
+  const gap = mm(8), stW = mm(32), sp = mm(13);
+  const total = meas(n.city) + gap + stW + gap + meas(n.let) + sp + meas(n.num);
+  let x = mm(41) + (W - mm(41) - mm(4) - total) / 2;
+  word(n.city, x); x += meas(n.city) + gap;
+  hu(g, x + stW / 2, mm(31), mm(15), n.year || 27, S, fam); seal(g, x + stW / 2, mm(77.5), mm(15.5), n.state, S, fam);
+  x += stW + gap; word(n.let, x); x += meas(n.let) + sp; word(n.num, x);
+}
+// наклейка техосмотра (HU): цвет по году, месяцы по кругу, чёрный сектор — месяц
+function hu(g, x, y, r, yr, S, fam) {
+  const col = '#f08a1c';
+  g.save(); g.translate(x, y);
+  g.fillStyle = col; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = S * 0.5; g.stroke();
+  g.fillStyle = '#151515'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r * 0.98, -Math.PI / 2 - Math.PI / 12, -Math.PI / 2 + Math.PI / 12); g.closePath(); g.fill();
+  g.fillStyle = '#151515'; g.font = `700 ${S * 4.2}px ${fam}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let m = 1; m <= 12; m++) { const a = (m % 12) / 12 * Math.PI * 2; if (m === 12) continue; g.fillText(String(m), Math.sin(a) * r * 0.78, -Math.cos(a) * r * 0.78); }
+  for (let m = 0; m < 12; m++) { const a = (m + 0.5) / 12 * Math.PI * 2; g.beginPath(); g.moveTo(Math.sin(a) * r * 0.62, -Math.cos(a) * r * 0.62); g.lineTo(Math.sin(a) * r * 0.97, -Math.cos(a) * r * 0.97); g.lineWidth = S * 0.35; g.stroke(); }
+  g.fillStyle = col; g.beginPath(); g.arc(0, 0, r * 0.6, 0, 7); g.fill();
+  g.fillStyle = '#151515'; g.font = `700 ${S * 11}px ${fam}`; g.fillText(String(yr), 0, S * 0.6);
+  g.restore();
+}
+// печать с гербом земли
+function seal(g, x, y, r, st, S, fam) {
+  g.save(); g.translate(x, y);
+  const sg = g.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r); sg.addColorStop(0, '#ffffff'); sg.addColorStop(1, '#c9ccd0');
+  g.fillStyle = sg; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.strokeStyle = '#7c8088'; g.lineWidth = S * 0.5; g.stroke();
+  g.beginPath(); g.arc(0, 0, r * 0.7, 0, 7); g.strokeStyle = '#8a8e95'; g.lineWidth = S * 0.3; g.stroke();
+  // текст по кругу
+  const txt = { by: 'FREISTAAT BAYERN · MÜNCHEN ·', bw: 'BADEN-WÜRTTEMBERG · STUTTGART ·', be: 'LAND BERLIN · BERLIN ·', nw: 'NORDRHEIN-WESTFALEN · BOTTROP ·' }[st] || '';
+  g.fillStyle = '#3a3d44'; g.font = `600 ${S * 3}px ${fam}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const chars = [...txt]; for (let i = 0; i < chars.length; i++) { const a = -Math.PI * 0.95 + i / chars.length * Math.PI * 1.9; g.save(); g.rotate(a + Math.PI / 2); g.fillText(chars[i], 0, -r * 0.84); g.restore(); }
+  // щит
+  const w = r * 0.95, h = r * 1.1; g.save(); g.translate(0, -h * 0.05);
+  g.beginPath(); g.moveTo(-w / 2, -h / 2); g.lineTo(w / 2, -h / 2); g.lineTo(w / 2, 0); g.quadraticCurveTo(w / 2, h * 0.38, 0, h / 2); g.quadraticCurveTo(-w / 2, h * 0.38, -w / 2, 0); g.closePath();
+  g.save(); g.clip();
+  if (st === 'by') { g.fillStyle = '#fff'; g.fillRect(-w, -h, 2 * w, 2 * h); g.fillStyle = '#1c7fd0'; const d = w / 5; for (let i = -6; i < 6; i++) for (let j = -6; j < 6; j++) if ((i + j) % 2 === 0) { const px = i * d * 0.5, py = j * d * 0.62; g.beginPath(); g.moveTo(px, py - d * 0.62); g.lineTo(px + d * 0.5, py); g.lineTo(px, py + d * 0.62); g.lineTo(px - d * 0.5, py); g.closePath(); g.fill(); } }
+  else if (st === 'bw') { g.fillStyle = '#f2c318'; g.fillRect(-w, -h, 2 * w, 2 * h); g.fillStyle = '#111'; for (const yy of [-0.28, 0, 0.26]) { g.beginPath(); g.ellipse(0, yy * h, w * 0.3, h * 0.07, 0, 0, 7); g.fill(); g.beginPath(); g.arc(w * 0.27, yy * h - h * 0.03, w * 0.08, 0, 7); g.fill(); } }
+  else if (st === 'be') { g.fillStyle = '#fff'; g.fillRect(-w, -h, 2 * w, 2 * h); g.fillStyle = '#111'; g.beginPath(); g.ellipse(0, h * 0.02, w * 0.18, h * 0.28, 0.15, 0, 7); g.fill(); g.beginPath(); g.arc(w * 0.02, -h * 0.27, w * 0.11, 0, 7); g.fill(); g.lineWidth = w * 0.08; g.strokeStyle = '#111'; g.beginPath(); g.moveTo(-w * 0.1, -h * 0.1); g.lineTo(-w * 0.3, -h * 0.25); g.moveTo(w * 0.12, -h * 0.08); g.lineTo(w * 0.3, -h * 0.2); g.moveTo(-w * 0.1, h * 0.25); g.lineTo(-w * 0.15, h * 0.4); g.moveTo(w * 0.08, h * 0.25); g.lineTo(w * 0.12, h * 0.4); g.stroke(); }
+  else { g.fillStyle = '#2b8a3e'; g.fillRect(-w, -h, w, 2 * h); g.fillStyle = '#fff'; g.fillRect(0, -h, w, 2 * h); g.fillStyle = '#d42a2a'; g.fillRect(-w, h * 0.18, 2 * w, h); }
+  g.restore(); g.strokeStyle = '#555'; g.lineWidth = S * 0.35; g.stroke(); g.restore();
+  g.restore();
+}
 function plateTex(n) {
-  const W = 1040, H = 224, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = 1040; cv.height = 220; const g = cv.getContext('2d');
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const draw = () => {
-    const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
-    g.clearRect(0, 0, W, H); g.fillStyle = '#16181b'; rr(0, 0, W, H, 26); g.fill();
-    g.fillStyle = '#f4f5f2'; rr(9, 9, W - 18, H - 18, 20); g.fill();
-    g.strokeStyle = '#16181b'; g.lineWidth = 7; rr(20, 20, W - 40, H - 40, 14); g.stroke();
-    g.beginPath(); g.moveTo(196, 22); g.lineTo(196, H - 22); g.stroke();   // разделитель кода региона
-    const txt = (s, x, sz, sx = 0.86) => { g.save(); g.translate(x, H / 2 + sz * 0.36); g.scale(sx, 1); g.font = `700 ${sz}px "Barlow Condensed", "Arial Narrow", Arial, sans-serif`; g.textAlign = 'center'; g.fillStyle = '#16181b'; g.fillText(s, 0, 0); g.restore(); };
-    txt(n[0], 108, 170, 0.92);
-    txt(n[1], 268, 170); txt(n[2], 466, 170); txt(n[3], 712, 170);
-    // флаг и UZ
-    const fx = 862, fy = 44, fw = 132, fh = 76, b = fh / 3;
-    g.fillStyle = '#1eb3e6'; g.fillRect(fx, fy, fw, b); g.fillStyle = '#ffffff'; g.fillRect(fx, fy + b, fw, b); g.fillStyle = '#1eb53a'; g.fillRect(fx, fy + 2 * b, fw, b);
-    g.fillStyle = '#ce1126'; g.fillRect(fx, fy + b - 2, fw, 4); g.fillRect(fx, fy + 2 * b - 2, fw, 4);
-    g.strokeStyle = '#9aa'; g.lineWidth = 2; g.strokeRect(fx, fy, fw, fh);
-    g.save(); g.font = '700 62px "Barlow Condensed", Arial, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#1b4fa0'; g.fillText('UZ', fx + fw / 2, 186); g.restore();
-    tex.needsUpdate = true;
-  };
-  draw(); document.fonts?.ready.then(draw);
+  const draw = ok => { drawPlate(g, n, 2, ok ? 'PlateDIN, "Barlow Condensed", Arial, sans-serif' : '"Barlow Condensed", Arial, sans-serif'); tex.needsUpdate = true; };
+  draw(false); plateFont().then(draw);
   return tex;
 }
 function addPlates(c, id) {
@@ -378,8 +430,8 @@ function addPlates(c, id) {
   const all = []; body.traverse(o => { if (o.isMesh && o.visible) all.push(o); });
   const ray = new THREE.Raycaster(), inv = new THREE.Matrix4().copy(c.matrixWorld).invert(), v = new THREE.Vector3(), mw = new THREE.Matrix4();
   const tex = plateTex(P.n);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.12, roughness: 0.6, metalness: 0, envMapIntensity: 0.4, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
-  const geo = new THREE.PlaneGeometry(0.52, 0.112);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.1, roughness: 0.5, metalness: 0, envMapIntensity: 0.5, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
+  const geo = new THREE.PlaneGeometry(0.52, 0.11);
   for (const [side, y] of [[1, P.f], [-1, P.r]]) {
     // только сетки, задевающие площадку номера — иначе лучи и перебор вершин слишком дорогие
     const reg = new THREE.Box3(new THREE.Vector3(-0.3, y - 0.08, side > 0 ? 0 : -99), new THREE.Vector3(0.3, y + 0.08, side > 0 ? 99 : 0));
