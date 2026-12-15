@@ -40,7 +40,15 @@ export function step(P, inp, env, dt) {
   P.sIn = (P.sIn || 0) + Math.max(-dt * (back ? 6 : 3.4), Math.min(dt * (back ? 6 : 3.4), tgt - (P.sIn || 0)));
   const ai = Math.abs(P.sIn), soft = Math.sign(P.sIn) * ai * ai * (3 - 2 * ai);
   const beta = v0 > 3 ? Math.atan2(P.vy, Math.abs(P.vx)) : 0;
-  const want = soft * lock + beta * 0.55;    // + контрруление по углу заноса
+  // дрифт: ручник на скорости с рулём срывает зад; дальше угол держат газом и рулём (контрруль),
+  // заканчивается, когда машина выровнялась, сбросила скорость или нажат тормоз
+  if (inp.hand && v0 > 11 && Math.abs(P.sIn || 0) > 0.25) { P.drift = 1; P.driftT = 0; }
+  if (P.drift) {
+    P.driftT = (Math.abs(beta) < 0.07 || v0 < 7 || (P.brk > 0.5 && !inp.hand)) ? (P.driftT || 0) + dt : 0;
+    if (P.driftT > 0.3) { P.drift = 0; P.dd = 0; }
+  }
+  const D = P.drift && !inp.hand;
+  const want = D ? beta * 0.85 + soft * lock * 0.5 : soft * lock + beta * 0.55;    // + контрруление по углу заноса; в дрифте руль выворачивается больше
   const rate = 4.2 + 3.5 / (1 + v0 * 0.05);         // руль поворачивается быстрее
   P.steer += Math.max(-dt * rate, Math.min(dt * rate, want - P.steer));
   P.slideF = P.slideR = P.spin = P.lock = 0;
@@ -77,8 +85,9 @@ function sub(P, inp, env, h) {
   // трекшн-контроль: снимает момент, когда зад уже скользит вбок (без ручника); немного пробуксовки разрешено
   // трекшн-контроль «без пробуксовки»: тяга всегда ниже предела сцепления с запасом на поворот
   const latU = Math.min(0.9, Math.abs(P.ay) / (mu * G));
-  const capR = inp.hand ? mu * Fzr * 1.04 : mu * Fzr * 0.98 * Math.sqrt(1 - latU * latU);
-  if (Fdrive > capR) { if (inp.hand) P.spin += Math.min(1, (Fdrive - capR) / capR); Fdrive = capR; }
+  const D = P.drift && !inp.hand;   // дрифт без ручника: газ срывает зад в пробуксовку
+  const capR = inp.hand || D ? mu * Fzr * 1.04 : mu * Fzr * 0.98 * Math.sqrt(1 - latU * latU);
+  if (Fdrive > capR) { if (inp.hand || D) P.spin += Math.min(1, (Fdrive - capR) / capR); Fdrive = capR; }
   // тормоза с ABS: 62% вперёд
   const braking = !reverse && P.brk > 0.02 && Math.abs(vx) > 0.3;
   // «ABS в повороте»: чем больше боковая нагрузка, тем меньше тормозной силы — шина не срывается в скольжение
@@ -96,7 +105,7 @@ function sub(P, inp, env, h) {
   const capF = Math.sqrt(Math.max(0, (mu * Fzf) ** 2 - Fxf ** 2)), capRl = Math.sqrt(Math.max(0, (mu * Fzr * (inp.hand ? 0.55 : 1)) ** 2 - Fxr ** 2));
   const low = Math.min(1, v / 3);
   // задние шины шире и цепче, передние мягче по уводу — лёгкая недостаточная поворачиваемость, как у настоящей машины
-  const gripR = inp.hand ? 1.12 : 1.7, Fyf = -capF * 1.5 * pac(af, 12.5) * low, Fyr = -capRl * gripR * pac(ar, 15) * low;   // зад «приклеен» — без заноса (кроме ручника)
+  const gripR = inp.hand ? 1.12 : D ? 1.3 - 0.25 * P.thr : 1.7, Fyf = -capF * 1.5 * pac(af, 12.5) * low, Fyr = -capRl * gripR * pac(ar, 15) * low;   // зад «приклеен» — без заноса (кроме ручника)
   P.slideF += Math.max(0, Math.abs(af) - 0.11); P.slideR += Math.max(0, Math.abs(ar) - 0.1);
   // сопротивление и уклон (сила тяжести вдоль дороги в осях машины)
   const drag = S.CdA * v, roll = S.Crr * m * G;
@@ -106,7 +115,7 @@ function sub(P, inp, env, h) {
   const FY = Fyr + Fyf * cd + Fxf * sd - drag * vy + gy;
   let MZ = S.a * (Fyf * cd + Fxf * sd) - S.b * Fyr;
   // стабилизация (как ESP): мягко гасит лишнее вращение; с ручником отключается — можно заносить
-  P.esp = Math.max(0, (P.esp ?? 1) + (inp.hand ? -h * 6 : h * 0.8)); const esp = Math.min(1, P.esp);
+  P.esp = Math.max(0, (P.esp ?? 1) + (inp.hand || D ? -h * 6 : h * 0.8)); const esp = Math.min(1, P.esp);
   const eb = braking && !inp.hand ? 1.8 : 1;          // при торможении стабилизация сильнее — машину не разворачивает
   if (v > 4 && esp > 0) {
     const rMax = mu * G / v * 1.55, ex = Math.abs(r) - rMax;
@@ -114,10 +123,24 @@ function sub(P, inp, env, h) {
     const bt = Math.atan2(vy, Math.max(1, Math.abs(vx)));
     if (Math.abs(bt) > 0.04) MZ += (bt - Math.sign(bt) * 0.04) * S.Iz * 6 * esp * eb;     // угол заноса больше 7° — подруливаем назад
   }
-  const dvx = FX / m + vy * r, dvy = FY / m - vx * r;
+  let FXd = 0;
+  if (D && v > 4) {
+    // управляемый дрифт: угол заноса тянется к цели — руль в сторону поворота увеличивает угол (до ~45°),
+    // контрруль уменьшает, газ чуть добавляет; машину не разворачивает
+    const bt = Math.atan2(vy, Math.max(1, Math.abs(vx)));
+    if (!P.dd) P.dd = Math.abs(bt) > 0.04 ? Math.sign(bt) : -Math.sign(P.sIn || 1);
+    const into = Math.max(-1, Math.min(1, -(P.sIn || 0) * P.dd));
+    const hold = P.thr > 0.3 || into > 0.3;   // без газа и без руля в поворот — машина выравнивается и дрифт заканчивается
+    const tgt = hold ? P.dd * Math.max(0, Math.min(0.8, 0.25 + 0.3 * into + 0.2 * P.thr)) : 0;
+    const rPath = P.ay / Math.max(4, v);
+    MZ = (bt - tgt) * S.Iz * 16 - (r - rPath) * S.Iz * 2.2 + MZ * 0.15;
+    FXd = -Math.abs(Math.sin(bt)) * m * G * 0.42 * Math.tanh(vx);   // боком машина тормозится шинами — скорость в дрифте падает
+  }
+  if (inp.hand && v > 4) { const bt = Math.atan2(vy, Math.max(1, Math.abs(vx))); if (Math.abs(bt) > 0.75) MZ += (bt - Math.sign(bt) * 0.75) * S.Iz * 12; }   // ручник не разворачивает целиком
+  const dvx = (FX + FXd) / m + vy * r, dvy = FY / m - vx * r;
   P.vx += dvx * h; P.vy += dvy * h; P.r += MZ / S.Iz * h;
   // боковое скольжение гасится (шины держат), если не тянут ручник
-  if (!inp.hand && esp > 0.5 && v > 3) P.vy -= P.vy * Math.min(1, h * 4);
+  if (!inp.hand && !D && esp > 0.5 && v > 3) P.vy -= P.vy * Math.min(1, h * 4);
   P.ax += ((dvx - vy * r) - P.ax) * Math.min(1, h * 12); P.ay += ((dvy + vx * r) - P.ay) * Math.min(1, h * 12);
   // на малой скорости — кинематика (без дрожи шин)
   if (v < 2.5) { const k = 1 - v / 2.5; P.vy *= 1 - k * Math.min(1, h * 20); P.r += ((vx * Math.tan(d) / L) - P.r) * k * Math.min(1, h * 20); }

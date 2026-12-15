@@ -218,3 +218,9 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .fr.crash { border-left-color: #ff4a3a; } .fr.crash i { background: #ff4a3a; box-shadow: 0 0 8px #ff4a3a; }
 .note { position: fixed; z-index: 60; left: 50%; top: max(18px, env(safe-area-inset-top)); transform: translateX(-50%); padding: 9px 20px; background: rgba(12,14,20,0.86); border-left: 3px solid #3fd0ff; font: 800 13px var(--body); text-transform: uppercase; letter-spacing: 0.1em; color: #fff; pointer-events: none; animation: npop 3.2s both; white-space: nowrap; }
 @keyframes npop { 0% { opacity: 0; transform: translate(-50%, -10px); } 10% { opacity: 1; transform: translate(-50%, 0); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, 0); } }
+
+/* дрифт: живой счётчик очков под общим счётом */
+.drl { top: calc(max(14px, env(safe-area-inset-top)) + 104px); left: 50%; transform: translateX(-50%) scale(0.9); display: flex; align-items: baseline; gap: 10px; padding: 4px 16px; background: var(--glass2); border-left: 3px solid #ff6a12; opacity: 0; transition: opacity .2s, transform .2s; white-space: nowrap; }
+.drl.on { opacity: 1; transform: translateX(-50%) scale(1); }
+.drl small { font: 800 10px var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: #ffb37a; }
+.drl b { font: 700 22px var(--display); font-variant-numeric: tabular-nums; }

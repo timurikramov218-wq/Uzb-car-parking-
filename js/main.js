@@ -829,7 +829,7 @@ function physics(dt) {
     if (hit > 13) { P.crashed = true; shake = 1.2; audio.hit(1); endRun(); launch(P, Math.min(5, 1 + hit * 0.12), (Math.random() - 0.5) * 1.2, (P.u < (ROAD.left + ROAD.right) / 2 ? 1 : -1) * Math.min(3.5, hit * 0.12), 0); wreck = Math.max(wreck, 3.6); return; }
     if (hit > 1) { shake = Math.max(shake, Math.min(1, hit * 0.08)); audio.hit(Math.min(1, 0.2 + hit * 0.06)); }
     run.scrape += dt; if (run.scrape > 0.2) { run.scrape = 0; shake = Math.max(shake, 0.25); audio.hit(0.2); }
-    run.combo = 0; run.mult = 1;
+    run.combo = 0; run.mult = 1; run.dr = 0;
   }
   P.yaw = P.psi;
 }
@@ -880,7 +880,7 @@ function contacts(dt) {
       if (!P.crashed && bumpT <= 0) {
         bumpT = 0.25; shake = Math.max(shake, Math.min(0.9, 0.3 + closing * 0.05)); audio.hit(Math.min(1, 0.35 + closing * 0.05));
         P.r += (Math.random() - 0.5) * 0.2 * Math.min(1, closing / 8);
-        run.combo = 0; run.mult = 1; if (closing > 4) pop('Удар', 'hot', '');
+        run.combo = 0; run.mult = 1; run.dr = 0; if (closing > 4) pop('Удар', 'hot', '');
       }
     } else {
       // касание бортами: расталкиваем в стороны, скорость по ходу чуть выравнивается
@@ -891,12 +891,12 @@ function contacts(dt) {
       if (into > 7) {   // таран в бок: NPC опрокидывается от удара
         const sq = Math.sqrt(1.6 / m2), k = into - 5;
         traffic.knock(c, v2, n * into * m1 / M * 1.3, Math.min(6, k * 0.3 * sq), (Math.random() - 0.5) * 0.6, n * c.dir * Math.min(4, k * 0.25) * sq, (Math.random() - 0.5) * k * 0.15);
-        P.vx *= 0.8; P.vy *= 0.3; shake = Math.max(shake, 0.8); audio.hit(0.9); run.combo = 0; run.mult = 1; pop('Таран', 'hot', ''); continue;
+        P.vx *= 0.8; P.vy *= 0.3; shake = Math.max(shake, 0.8); audio.hit(0.9); run.combo = 0; run.mult = 1; run.dr = 0; pop('Таран', 'hot', ''); continue;
       }
       if (into > 0) { const dv = into * (1 + 0.3) * m2 / M; P.vx += n * dv * sn; P.vy += n * dv * cs; }   // отскок в сторону
       P.r *= 0.7; c.yawK = (c.yawK || 0) - n * 0.06;
       const avg = (v1 * m1 + v2 * m2) / M; P.vx += (avg - v1) * 0.04; c.v += (avg - v2) * 0.04 * c.dir;
-      if (!P.crashed && bumpT <= 0) { bumpT = 0.3; shake = Math.max(shake, 0.4); audio.hit(0.45); run.combo = 0; run.mult = 1; }
+      if (!P.crashed && bumpT <= 0) { bumpT = 0.3; shake = Math.max(shake, 0.4); audio.hit(0.45); run.combo = 0; run.mult = 1; run.dr = 0; }
     }
   }
 }
@@ -918,6 +918,14 @@ function scoring(dt) {
         run.chainPts += pts; pop((gap < 0.45 ? 'В притирку' : 'Близко') + (c.dir < 0 ? ' · встречка' : ''), c.dir < 0 ? 'hot' : gap < 0.45 ? 'cool' : '', '+' + fmt(pts));
       }
     }
+  }
+  // дрифт: очки копятся, пока машина идёт боком; засчитываются, когда занос закончился (удар — сгорают)
+  const ba = Math.atan2(Math.abs(P.vy), Math.max(1, Math.abs(P.vx)));
+  if (P.drift && P.v > 10 && ba > 0.12) { run.dr = (run.dr || 0) + dt * ba * P.v * 9; run.drT = 0.5; if (ba > 0.3) run.comboT = Math.max(run.comboT, 1); }
+  else if (run.dr && (run.drT -= dt) <= 0) {
+    const pts = Math.round(run.dr * run.mult);
+    if (pts >= 100) { if (!run.combo) run.chainPts = 0; run.combo++; run.comboT = 3.5; run.mult = Math.min(10, 1 + Math.floor(run.combo / 2)); run.best = Math.max(run.best, run.mult); run.score += pts; run.chainPts += pts; run.drifts = (run.drifts || 0) + 1; pop(pts > 3000 ? 'Мега-дрифт' : 'Дрифт', 'cool', '+' + fmt(pts)); }
+    run.dr = 0;
   }
   run.comboT -= dt; if (run.comboT <= 0 && run.combo) { run.combo = 0; run.mult = 1; }
   // очки за скорость и за встречку
@@ -1254,7 +1262,8 @@ function frame() {
     road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
     // интерфейс: в DOM пишем только изменившееся (каждая запись — пересчёт стилей, на iPad это заметно)
     setT('score', fmt(run.score)); setT('dist', ((P.s - run.s0) / 1000).toFixed(1));
-    setT('mult', '×' + run.mult); setC('mult', 'hot', run.mult >= 5);
+    setT('mult', '×' + run.mult);
+    { const on = run.dr > 1; setC('drl', 'on', on); if (on) setT('drl-p', fmt(run.dr * run.mult)); } setC('mult', 'hot', run.mult >= 5);
     setC('chain', 'on', run.combo > 0); setT('chain-pts', fmt(run.chainPts)); setW('chain-t', Math.round(Math.max(0, run.comboT / 3.5 * 100)) + '%');
     drawTacho(); if ((mapF = (mapF + 1) % 2) === 0) drawMap();   // мини-карта — через кадр
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
@@ -1437,7 +1446,7 @@ const bootUI = (() => {
   traffic = new Traffic(scene, road);
   // для гаража нужна только выбранная машина — её и ждём; весь мир качается параллельно и не держит заставку
   const sel = CARS[save.car] ? save.car : DEF_CAR;
-  const WORLD = [['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb']];
+  const WORLD = [['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb'], ['palm', 'models/palm.glb']];
   bootUI.step(0.05, 'Загрузка машины');
   const heroP = loadModels([[sel, CARS[sel].url]]);
   let wDone = 0; const wN = WORLD.length + 1, runBtn = $('btn-run'), runLbl = runBtn.textContent;

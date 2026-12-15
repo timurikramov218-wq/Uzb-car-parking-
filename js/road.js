@@ -745,6 +745,38 @@ export class Road {
     return (this.trees = Object.keys(T).length ? T : null);
   }
 
+  // кокосовая пальма (модель evolveduk, CC BY 4.0): части по материалам, листья с прозрачностью и лёгким ветром
+  palmKit() {
+    if (this.palms !== undefined) return this.palms;
+    const root = MODELS.get('palm'); if (!root) return (this.palms = null);
+    root.updateMatrixWorld(true);
+    const out = [], gf = ['getX', 'getY', 'getZ', 'getW'];
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      const g = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(o.geometry.attributes)) { const n = a.count, sz = a.itemSize, arr = new Float32Array(n * sz); for (let i = 0; i < n; i++) for (let c = 0; c < sz; c++) arr[i * sz + c] = a[gf[c]](i); g.setAttribute(k, new THREE.BufferAttribute(arr, sz)); }
+      if (o.geometry.index) g.setIndex(o.geometry.index.clone());
+      g.applyMatrix4(o.matrixWorld); if (g.attributes.normal) g.normalizeNormals(); g.computeBoundingSphere(); this.shared.add(g);
+      const m = o.material, leaf = m.alphaTest > 0 || m.transparent;
+      m.envMapIntensity = 0.45; m.roughness = 0.8; if (!leaf && !m.userData.tinted) { m.color.multiply(new THREE.Color(0xb8a68c)); m.userData.tinted = 1; }   // ствол без голубого отлива от неба
+      if (leaf) { m.side = THREE.DoubleSide; m.alphaTest = 0.5; m.transparent = false; }
+      m.onBeforeCompile = sh => { fogHook(sh); sh.uniforms.uWind = WIND;
+        if (leaf) sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            float ph = instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * 0.17;
+          #else
+            float ph = 0.0;
+          #endif
+          float hh = max(position.y - 4.0, 0.0);
+          transformed.x += sin(uWind * 1.4 + ph) * hh * 0.05 + sin(uWind * 4.1 + ph * 2.0 + position.x) * hh * 0.025;
+          transformed.y += sin(uWind * 3.3 + ph + position.z) * hh * 0.02;
+          transformed.z += cos(uWind * 1.2 + ph) * hh * 0.04;`); };
+      m.customProgramCacheKey = () => leaf ? 'palm-leaf' : 'palm';
+      out.push([g, m]);
+    });
+    return (this.palms = out.length ? out : null);
+  }
+
   // фотосканы Poly Haven (скалы, утёсы, валуны, дерево колчанное): высокая и низкая детализация
   rockKit() {
     if (this.rocks !== undefined) return this.rocks;
@@ -1031,6 +1063,15 @@ export class Road {
       tag = 'far'; put(imp[0], imp[1], p.x, p.y - 0.1, p.z, ry, sc); tag = '';
     };
     const pick = a => a[Math.floor(rnd() * a.length)];
+    // пальма: вблизи — настоящая модель, вдали — простая (меньше треугольников)
+    const PK = this.palmKit();
+    const palm = (p, ry, sc, d) => {
+      if (!PK) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc); return; }
+      const k = sc * 1.25;
+      if (d > LAT) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc); return; }
+      tag = 'near'; for (const [g, m] of PK) put(g, m, p.x, p.y - 0.1, p.z, ry, k);
+      tag = 'far'; put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc); tag = '';
+    };
     if (key === 'city') this.cityBlocks(group, s0, s1, F, add, (b, x, y, z, ry, sc) => {
       if (!b.lo) { for (const [g, m] of b.hi) put(g, m, x, y, z, ry, sc); return; }
       tag = 'near'; for (const [g, m] of b.hi) put(g, m, x, y, z, ry, sc);
@@ -1100,12 +1141,12 @@ export class Road {
         case 'coast': if (BK.tropic) {   // тропики: густые пальмы с обеих сторон, кусты и раскидистые деревья — джунгли
             if (side < 0 && p.h < 0.3 && rnd() < 0.6) break;
             const r = rnd(), sc = rr(0.85, 1.35);
-            if (r < 0.55 || !TK) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, sc); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, sc); }
+            if (r < 0.55 || !TK) palm(p, ry, sc, d);
             else if (r < 0.8) { if (d < LAT) tree('bush', false, p, ry, rr(1, 2.2), d); }
             else if (d > 14) tree(pick(['oakA', 'oakB', 'ash']), false, p, ry, rr(0.9, 1.3), d);
             break;
           }
-          if (TK && d < LAT && rnd() < 0.3) { tree('bush', false, p, ry, rr(0.8, 1.6), d); break; } if (TK && side > 0 && d > 26 && rnd() < 0.18) { this.house(put, p, side); break; } if (side > 0 || p.h > 0.3) { put(P.palmTrunk, M.bark, p.x, p.y, p.z, ry, rr(0.9, 1.2)); put(P.palmLeaf, M.palmLeaf, p.x, p.y, p.z, ry, rr(0.9, 1.2)); } break;
+          if (TK && d < LAT && rnd() < 0.3) { tree('bush', false, p, ry, rr(0.8, 1.6), d); break; } if (TK && side > 0 && d > 26 && rnd() < 0.18) { this.house(put, p, side); break; } if (side > 0 || p.h > 0.3) palm(p, ry, rr(0.9, 1.2), d); break;
       }
     }
     group.userData.near = []; group.userData.far = [];
