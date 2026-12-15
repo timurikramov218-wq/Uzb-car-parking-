@@ -398,8 +398,8 @@ const CAMS = [
   { name: 'Сзади близко', dist: 5.7, hgt: 2.05, look: 1.3, ahead: 15, fov: 62 },
   { name: 'Сзади далеко', dist: 8.4, hgt: 2.85, look: 1.4, ahead: 18, fov: 60 },
   { name: 'Сверху', dist: 8.8, hgt: 4.9, look: 0.2, ahead: 26, fov: 58 },
-  { name: 'Капот', inside: true, z: 0.35, y: 1.22, fov: 70 },
-  { name: 'Бампер', inside: true, z: 2.45, y: 0.55, fov: 72 },
+  { name: 'Капот', inside: true, key: 'hood', z: 0.35, y: 1.22, fov: 70 },
+  { name: 'Бампер', inside: true, key: 'bumper', z: 2.45, y: 0.55, fov: 72 },
 ];
 save.cam = (save.cam | 0) % CAMS.length;
 let cine = null; const wreckCam = { a: 0 };
@@ -467,7 +467,7 @@ function updateCamera(dt) {
   if (C.inside) {
     // вид из машины: камера жёстко на кузове, обзор — поворот головы
     const fx = Math.sin(carH), fz = Math.cos(carH);
-    const cz = C.z, cy = C.y, sd = C.side || 0;   // sd: смещение влево
+    const cc = (C.key && car.userData.cams?.[C.key]) || C, cz = cc.z, cy = cc.y, sd = C.side || 0;   // точка камеры своя у каждой машины; sd: смещение влево
     camPos.set(x + fx * cz + Math.cos(carH) * sd, y + cy + f.grade * cz, z + fz * cz - Math.sin(carH) * sd);
     const lh = carH + orbit.yaw, lp = orbit.pitch * 0.6 - 0.04 + (C.tilt || 0);
     camLook.set(camPos.x + Math.sin(lh) * 10, camPos.y + Math.sin(-lp) * 10 + f.grade * 10, camPos.z + Math.cos(lh) * 10);
@@ -791,10 +791,30 @@ const CARS = {
 const DEF_CAR = 'porsche';   // машина по умолчанию (самая лёгкая модель)
 const PAINTS = ['orig', '#f2f2ee', '#0b0c0f', '#7c8590', '#b5101b', '#ff6a12', '#e8c21a', '#1f6b3a', '#1d4fbf', '#5b2a86'];
 const carCache = {};
+// Где ставить камеры «Капот» и «Бампер» у конкретной машины: лучами сверху меряем профиль кузова
+// по продольной линии, находим капот и основание лобового стекла (там профиль резко идёт вверх).
+function carCams(c) {
+  c.updateMatrixWorld(true);
+  const meshes = []; c.traverseVisible(o => { if (o.isMesh && !o.isSprite && o.material && o.material.blending !== THREE.AdditiveBlending && !o.material.isShaderMaterial) meshes.push(o); });
+  const rc = new THREE.Raycaster(), dn = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3();
+  const box = new THREE.Box3(); for (const m of meshes) box.expandByObject(m, true);
+  const top = (x, z) => { o.set(x, box.max.y + 1, z); rc.set(o, dn); const h = rc.intersectObjects(meshes, false)[0]; return h ? h.point.y : -1; };
+  const zF = box.max.z, prof = [];
+  for (let z = zF - 0.05; z > box.min.z * 0.2; z -= 0.05) prof.push({ z, y: Math.max(top(0.32, z), top(-0.32, z)) });   // в стороне от эмблемы и «гребня» капота
+  // крыша — максимум профиля; от её начала идём вперёд по лобовому стеклу, пока профиль круто падает: там основание стекла
+  let k = -1, best = 0;   // середина лобового стекла — самый крутой подъём в передней половине (нос не считаем)
+  for (let j = 4; j < prof.length; j++) { if (prof[j].z > zF * 0.6 || prof[j].z < 0 || prof[j - 4].y < 0) continue; const d = prof[j].y - prof[j - 4].y; if (d > best) { best = d; k = j; } }
+  if (k < 0) k = Math.floor(prof.length / 2);
+  while (k > 4 && prof[k - 4].y >= 0 && prof[k].y - prof[k - 4].y > 0.06) k--;   // впереди на 20 см ещё есть спуск больше 6 см
+  const base = prof[k], hood = prof[Math.max(0, k - 5)];
+  const hz = base.z + 0.22, hy = Math.max(base.y, hood.y) + 0.16;
+  return { hood: { z: hz, y: hy }, bumper: { z: zF + 0.08, y: Math.min(0.62, Math.max(0.42, hood.y * 0.55)) }, prof: prof.filter((_, k) => k % 4 === 0).map(p => [+p.z.toFixed(2), +p.y.toFixed(2)]) };
+}
 function prepCar(id) {
   const c = CARS[id].build() || buildCar('coupe', '#d7ff3a'); c.rotation.order = 'YXZ';
   c.userData.orig = (c.userData.paints || []).map(m => m.color.clone());
   if (!c.userData.hgt) c.userData.hgt = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;
+  c.userData.cams = carCams(c);
   const prev = car, keep = { spots: HL.spots, beams: HL.beams, glows: HL.glows, streaks: HL.streaks, bg: [...brakeGlow] }; car = c;
   HL.spots = []; HL.beams = []; HL.glows = []; HL.streaks = []; brakeGlow.length = 0;
   // свечение стоп-сигналов (ореол вокруг фонарей)
@@ -891,5 +911,5 @@ const bootUI = (() => {
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   bootUI.finish();
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
-  window.__sm = { sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx };
+  window.__sm = { sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car };
 })();
