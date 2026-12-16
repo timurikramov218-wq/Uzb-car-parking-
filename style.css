@@ -235,11 +235,13 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .zn span { font: 700 11px var(--body); color: rgba(255,255,255,0.7); letter-spacing: 0.08em; }
 .zn.sp { border-bottom-color: #2ad0ff; } .zn.sp small { color: #bdefff; }
 #hud .map { pointer-events: auto; cursor: pointer; }
-.wmap { position: fixed; inset: 0; z-index: 25; background: rgba(6,8,12,0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: grid; grid-template-rows: auto 1fr auto; justify-items: center; padding: max(14px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); gap: 10px; }
-.wm-top { width: 100%; max-width: 900px; display: flex; justify-content: space-between; align-items: center; color: #fff; }
+.wmap { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; }
+.wmap > * { pointer-events: auto; position: relative; z-index: 1; }
+.wm-top { width: 100%; display: flex; justify-content: space-between; align-items: center; color: #fff; padding: max(14px, env(safe-area-inset-top)) 20px 26px; background: linear-gradient(rgba(6,8,12,0.75), rgba(6,8,12,0)); pointer-events: none; }
+.wm-top button { pointer-events: auto; }
 .wm-top b { display: block; font: 700 26px var(--display); text-transform: uppercase; }
 .wm-top small { font: 600 12px var(--body); color: rgba(255,255,255,0.7); }
 .wm-top button { padding: 10px 22px; background: #fff; color: #000; font: 800 12px var(--body); letter-spacing: 0.2em; text-transform: uppercase; }
-#wmap-c { width: min(100%, calc(100vh - 150px)); aspect-ratio: 1; touch-action: none; border: 1px solid rgba(255,255,255,0.3); }
-.wm-leg { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; font: 700 12px var(--body); color: #fff; }
+#wmap-c { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; z-index: 0; }
+.wm-leg { width: 100%; display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; font: 700 12px var(--body); color: #fff; padding: 26px 16px max(12px, env(safe-area-inset-bottom)); background: linear-gradient(rgba(6,8,12,0), rgba(6,8,12,0.7)); pointer-events: none; }
 .wm-leg i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1px solid #fff; }

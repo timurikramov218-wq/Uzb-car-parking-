@@ -299,6 +299,12 @@ export class Road {
           wR = max(vColor.r, 1.0 - smoothstep(0.5, 0.82, nY)); wC = vColor.g; wB = vColor.b;
           vec3 gc = mix(mix(mix(anti(map, uS.x), anti(tB, uS.y), wB), anti(tC, uS.z), wC), tri(tR, uS.w), wR);
           float mac = texture2D(macro, G * 0.011).r; gc *= mix(0.82, 1.12, mac);
+          ${key === 'world' ? `{ // вдали — без повторяющегося рисунка: средний цвет слоёв + крупные пятна
+            float fd = smoothstep(90.0, 600.0, distance(vWP, cameraPosition));
+            vec3 av = mix(mix(mix(texture2D(map, G * uS.x, 9.0).rgb, texture2D(tB, G * uS.y, 9.0).rgb, wB), texture2D(tC, G * uS.z, 9.0).rgb, wC), texture2D(tR, G * uS.w, 9.0).rgb, wR);
+            float m1 = texture2D(macro, vWP.xz * 0.0011).r, m2 = texture2D(macro, vWP.xz * 0.0043 + 0.5).r;
+            av *= mix(0.72, 1.2, m1) * mix(0.88, 1.08, m2);
+            gc = mix(gc, av, fd * 0.85); }` : ''}
           diffuseColor.rgb *= gc;`)
         .replace('#include <color_fragment>', '')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -307,7 +313,7 @@ export class Road {
           mapN.xy *= normalScale; normal = normalize(tbn * mapN);`);
     };
     if (BIOMES[key].tint) m.color.setHex(BIOMES[key].tint);
-    m.customProgramCacheKey = () => 'ground-photo-' + (BIOMES[key].lamps || 0);
+    m.customProgramCacheKey = () => 'ground-photo-' + (BIOMES[key].lamps || 0) + (key === 'world' ? '-w' : '');
     return (this.gm[key] = m);
   }
   groundColor(key, h, d, n, c) {

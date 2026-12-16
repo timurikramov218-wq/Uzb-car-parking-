@@ -620,7 +620,7 @@ $('pick-back').onclick = closePicker; $('pick-go').onclick = () => startRun();
   $('pick').addEventListener('pointerup', e => { if (sx === null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) pickStep(d < 0 ? 1 : -1); }); }   // свайп — следующая локация
 function setRoadVis(v) { for (const g of road.chunks.values()) g.visible = v; traffic.group.visible = v; }
 function leaveWorld() { closeWorldMap(); zone = null; setC('zn', 'on', false); if (!WM) return; WM = null; world.show(false); setRoadVis(true); lastBiome = ''; }
-// открытый мир: строится один раз (несколько секунд), старт на площади фестиваля
+// открытый мир: строится один раз (несколько секунд), старт на пристани у озера
 function startWorld() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
   audio.init(); $('fade').classList.add('on');
@@ -636,7 +636,7 @@ function startWorld() {
     run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0, odo: 0 };
     runAt = performance.now(); playing = true; paused = false; lastBiome = ''; scene.add(car);
     $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
-    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s);
+    camPos.set(0, 0, 0); snapCam = true; WM.update(0, t, -P.u, P.s, P);
     setTimeout(() => $('fade').classList.remove('on'), 200);
   }, 80);
 }
@@ -911,44 +911,82 @@ function worldEvents(dt) {
   }
   zoneUI();
 }
-// ---------- большая карта мира (как на фестивале): нажатие — быстрое перемещение ----------
+// ---------- большая 3D-карта мира (как в Forza Horizon): настоящий мир сверху; палец — сдвиг, щипок — масштаб,
+// два пальца — поворот; нажатие на значок или место — быстрое перемещение ----------
 let mapOpen = false;
-function drawWorldMap() {
-  const cv = $('wmap-c'), S = Math.round(Math.min(cv.clientWidth, 2000) * Math.min(2, devicePixelRatio || 1)); if (cv.width !== S) { cv.width = cv.height = S; }
-  const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.drawImage(WM.mapImg, 0, 0, S, S);
-  const k = S / 900;
-  for (const e of WM.events) {
-    const [px, py] = WM.mapTo(e.x, e.z, S); g.fillStyle = EV_COL[e.type]; g.strokeStyle = '#fff'; g.lineWidth = 2.5 * k;
-    g.beginPath(); if (e.type === 'radar') g.arc(px, py, 11 * k, 0, Math.PI * 2); else { g.moveTo(px, py - 13 * k); g.lineTo(px + 13 * k, py); g.lineTo(px, py + 13 * k); g.lineTo(px - 13 * k, py); g.closePath(); } g.fill(); g.stroke();
-    const best = save.pr?.[e.name]; if (best) { g.font = `700 ${Math.round(15 * k)}px system-ui`; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 4 * k; const tx = e.type === 'drift' ? fmt(best) : best + ' км/ч'; g.strokeText(tx, px + 16 * k, py + 5 * k); g.fillText(tx, px + 16 * k, py + 5 * k); }
-  }
-  if (mp.live && remote.active && remote.w) { const [px, py] = WM.mapTo(-remote.u, remote.s, S); g.fillStyle = '#3fd0ff'; g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(px, py, 10 * k, 0, Math.PI * 2); g.fill(); g.stroke(); }
-  // игрок: стрелка по направлению (на карте север вверху, x — влево)
-  const [px, py] = WM.mapTo(-P.u, P.s, S); g.save(); g.translate(px, py); g.rotate(-P.psi); g.scale(k, k);
-  g.beginPath(); g.moveTo(0, -20); g.lineTo(14, 15); g.lineTo(0, 8); g.lineTo(-14, 15); g.closePath(); g.fillStyle = TH.a; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); g.restore();
+const MAPV = { x: 0, z: 0, d: 2200, yaw: 0, pitch: 0.98, ptrs: new Map(), moved: 0, t0: 0 }, MV = new THREE.Vector3(), MRAY = new THREE.Raycaster();
+function mapCam() {
+  const { x, z, d, yaw, pitch } = MAPV, y = Math.max(0, WM.height(x, z)), cp = Math.cos(pitch);
+  camera.position.set(x - Math.sin(yaw) * cp * d, y + Math.sin(pitch) * d, z - Math.cos(yaw) * cp * d);
+  camera.up.set(0, 1, 0); camera.lookAt(x, y, z); camera.fov = 40; camera.near = 3; camera.far = 14000; camera.updateProjectionMatrix();
 }
-function openWorldMap() { if (!WM || !playing || paused) return; mapOpen = true; paused = true; $('wmap').hidden = false; requestAnimationFrame(drawWorldMap); }
-function closeWorldMap() { if (!mapOpen) return; mapOpen = false; paused = false; $('wmap').hidden = true; }
+const mapPt = (x, z, W, H, dy = 0) => { MV.set(x, WM.height(x, z) + dy, z).project(camera); return MV.z > 1 ? null : [(MV.x + 1) / 2 * W, (1 - MV.y) / 2 * H]; };
+function drawWorldMap() {
+  const cv = $('wmap-c'), dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const g = cv.getContext('2d'), k = dpr; g.clearRect(0, 0, W, H); g.lineJoin = 'round';
+  const label = (txt, px, py, size, col = '#fff') => { g.font = `800 ${Math.round(size * k)}px system-ui, sans-serif`; g.textAlign = 'center'; g.strokeStyle = 'rgba(0,0,0,0.65)'; g.lineWidth = 4 * k; g.strokeText(txt, px, py); g.fillStyle = col; g.fillText(txt, px, py); };
+  for (const L of WM.labels) { const q = mapPt(L.x, L.z, W, H, 8); if (!q) continue;
+    if (L.kind === 'vil') { g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 2 * k; g.beginPath(); g.moveTo(q[0], q[1] - 9 * k); g.lineTo(q[0] + 8 * k, q[1] - 2 * k); g.lineTo(q[0] + 6 * k, q[1] + 7 * k); g.lineTo(q[0] - 6 * k, q[1] + 7 * k); g.lineTo(q[0] - 8 * k, q[1] - 2 * k); g.closePath(); g.fill(); g.stroke(); label(L.name, q[0], q[1] - 15 * k, 15); }
+    else label(L.name, q[0], q[1], L.kind === 'lake' ? 17 : 14, L.kind === 'lake' ? '#bdf3ff' : '#ffe6a8'); }
+  { const m = WM.marina, q = m && mapPt(m.x, m.z, W, H, 5); if (q) { g.fillStyle = '#ff5a28'; g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(q[0], q[1], 12 * k, 0, Math.PI * 2); g.fill(); g.stroke(); label('СТАРТ', q[0], q[1] + 30 * k, 13); } }
+  for (const e of WM.events) { const q = mapPt(e.x, e.z, W, H, 4); if (!q) continue; const [px, py] = q; e.sx = px; e.sy = py;
+    g.fillStyle = EV_COL[e.type]; g.strokeStyle = '#fff'; g.lineWidth = 2.5 * k;
+    g.beginPath(); if (e.type === 'radar') g.arc(px, py, 11 * k, 0, Math.PI * 2); else { g.moveTo(px, py - 13 * k); g.lineTo(px + 13 * k, py); g.lineTo(px, py + 13 * k); g.lineTo(px - 13 * k, py); g.closePath(); } g.fill(); g.stroke();
+    const best = save.pr?.[e.name]; if (best) { g.textAlign = 'left'; g.font = `700 ${Math.round(14 * k)}px system-ui`; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 4 * k; const tx = e.type === 'drift' ? fmt(best) : best + ' км/ч'; g.strokeText(tx, px + 16 * k, py + 5 * k); g.fillText(tx, px + 16 * k, py + 5 * k); } }
+  if (mp.live && remote.active && remote.w) { const q = mapPt(-remote.u, remote.s, W, H, 3); if (q) { g.fillStyle = '#3fd0ff'; g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(q[0], q[1], 10 * k, 0, Math.PI * 2); g.fill(); g.stroke(); } }
+  // игрок: стрелка по направлению движения (с учётом поворота карты)
+  const x = -P.u, z = P.s, q = mapPt(x, z, W, H, 2), q2 = mapPt(x + Math.sin(P.psi) * 40, z + Math.cos(P.psi) * 40, W, H, 2);
+  if (q && q2) { g.save(); g.translate(q[0], q[1]); g.rotate(Math.atan2(q2[0] - q[0], -(q2[1] - q[1]))); g.scale(k * 1.2, k * 1.2);
+    g.beginPath(); g.moveTo(0, -20); g.lineTo(14, 15); g.lineTo(0, 8); g.lineTo(-14, 15); g.closePath(); g.fillStyle = TH.a; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); g.restore(); }
+}
+function openWorldMap() {
+  if (!WM || !playing || paused) return; mapOpen = true; paused = true; $('wmap').hidden = false; $('hud').hidden = true; $('touch').hidden = true;
+  Object.assign(MAPV, { x: -P.u, z: P.s, d: 2200, yaw: 0 }); WM.mapMode(true);
+}
+function closeWorldMap() {
+  if (!mapOpen) return; mapOpen = false; paused = false; $('wmap').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
+  WM?.mapMode(false); camera.near = 0.1; camera.far = 9000; camera.updateProjectionMatrix(); snapCam = true;
+}
 $('map').addEventListener('pointerdown', e => { if (WM) { e.stopPropagation(); openWorldMap(); } });
 $('wmap-x').onclick = closeWorldMap;
-$('wmap-c').addEventListener('pointerup', e => {
-  const cv = $('wmap-c'), r = cv.getBoundingClientRect(), S = cv.width, mx = (e.clientX - r.left) / r.width * S, my = (e.clientY - r.top) / r.height * S;
-  let target = null, bd = (28 * S / 900) ** 2;
-  for (const ev of WM.events) { const [px, py] = WM.mapTo(ev.x, ev.z, S), d = (px - mx) ** 2 + (py - my) ** 2; if (d < bd) { bd = d; target = ev; } }
-  // точка карты → мир (обратно к mapTo)
-  const H = 1536, x = H - mx / S * 2 * H, z = H - my / S * 2 * H;
-  let p = target ? { x: target.x - target.tx * 60, z: target.z - target.tz * 60, tx: target.tx, tz: target.tz } : null;
-  if (p) { const q = WM.nearestSample(p.x, p.z); p = { x: q.x, z: q.z, tx: target.tx, tz: target.tz }; } else p = WM.nearestSample(x, z);
-  if (!p) return;
-  closeWorldMap(); $('fade').classList.add('on');
-  setTimeout(() => { WM.travel(P, p); zone = null; skids.reset(); snapCam = true; placePlayer.g = placePlayer.r = undefined; $('fade').classList.remove('on'); if (target) note(target.name); }, 320);
-});
+// жесты на карте
+{ const cv = $('wmap-c'), clampV = () => { MAPV.x = Math.max(-2400, Math.min(2400, MAPV.x)); MAPV.z = Math.max(-2400, Math.min(2400, MAPV.z)); MAPV.d = Math.max(350, Math.min(5200, MAPV.d)); };
+  const pan = (dx, dy) => { const H = cv.clientHeight || 600, kk = 2 * MAPV.d * Math.tan(20 * Math.PI / 180) / H, s = Math.sin(MAPV.yaw), c = Math.cos(MAPV.yaw);
+    // экран вправо — (−cos, +sin) по земле; вверх — (sin, cos)
+    MAPV.x -= (-c * dx) * kk - s * dy * kk / Math.sin(MAPV.pitch); MAPV.z -= (s * dx) * kk - c * dy * kk / Math.sin(MAPV.pitch); clampV(); };
+  let pinch = null;
+  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); MAPV.ptrs.set(e.pointerId, [e.clientX, e.clientY]); if (MAPV.ptrs.size === 1) { MAPV.moved = 0; MAPV.t0 = performance.now(); } pinch = null; });
+  cv.addEventListener('pointermove', e => { const o = MAPV.ptrs.get(e.pointerId); if (!o) return; const nx = e.clientX, ny = e.clientY;
+    if (MAPV.ptrs.size === 1) { pan(nx - o[0], ny - o[1]); MAPV.moved += Math.hypot(nx - o[0], ny - o[1]); }
+    else { const [a, b] = [...MAPV.ptrs.values()], d0 = Math.hypot(a[0] - b[0], a[1] - b[1]), an0 = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      o[0] = nx; o[1] = ny; const [a2, b2] = [...MAPV.ptrs.values()], d1 = Math.hypot(a2[0] - b2[0], a2[1] - b2[1]), an1 = Math.atan2(b2[1] - a2[1], b2[0] - a2[0]);
+      if (d1 > 10 && d0 > 10) { MAPV.d *= d0 / d1; let da = an1 - an0; da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI; MAPV.yaw += da; clampV(); } MAPV.moved = 99; return; }
+    o[0] = nx; o[1] = ny; });
+  const up = e => { if (!MAPV.ptrs.has(e.pointerId)) return; MAPV.ptrs.delete(e.pointerId);
+    if (MAPV.ptrs.size || MAPV.moved > 8 || performance.now() - MAPV.t0 > 450 || e.type === 'pointercancel') return;
+    // нажатие: значок испытания рядом — к нему; иначе — точка на земле под пальцем → ближайшая дорога
+    const r = cv.getBoundingClientRect(), dpr = cv.width / r.width, mx = (e.clientX - r.left) * dpr, my = (e.clientY - r.top) * dpr;
+    let target = null, bd = (30 * dpr) ** 2;
+    for (const ev of WM.events) if (ev.sx !== undefined) { const d = (ev.sx - mx) ** 2 + (ev.sy - my) ** 2; if (d < bd) { bd = d; target = ev; } }
+    let p = null;
+    if (target) { const q = WM.nearestSample(target.x - target.tx * 60, target.z - target.tz * 60); p = { x: q.x, z: q.z, tx: target.tx, tz: target.tz }; }
+    else { MRAY.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -((e.clientY - r.top) / r.height * 2 - 1) }, camera); const o = MRAY.ray.origin, dv = MRAY.ray.direction;
+      let hit = null; for (let t = 0, st = 12; t < 16000; t += st) { const x = o.x + dv.x * t, z = o.z + dv.z * t, y = o.y + dv.y * t; if (Math.abs(x) > 2600 || Math.abs(z) > 2600) { if (t > 3000) break; continue; } if (y < WM.height(x, z)) { hit = [x, z]; break; } }
+      if (hit) p = WM.nearestSample(hit[0], hit[1]); }
+    if (!p) return;
+    closeWorldMap(); $('fade').classList.add('on');
+    setTimeout(() => { WM.travel(P, p); zone = null; skids.reset(); snapCam = true; placePlayer.g = placePlayer.r = undefined; $('fade').classList.remove('on'); if (target) note(target.name); }, 320); };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); MAPV.d *= Math.exp(e.deltaY * 0.0012); clampV(); }, { passive: false });
+  addEventListener('keydown', e => { if (!mapOpen) return; const st = 60 * MAPV.d / 2000; if (e.code === 'KeyQ') MAPV.yaw += 0.1; if (e.code === 'KeyE') MAPV.yaw -= 0.1; if (e.code === 'Equal') MAPV.d *= 0.85; if (e.code === 'Minus') MAPV.d *= 1.18; clampV(); });
+}
 // открытый мир: бездорожье тормозит и трясёт, деревья и камни твёрдые, в воде машина вязнет
 function worldPhys(dt, f) {
   if (!f.road) { const k = f.sand > 0.5 ? 0.16 : 0.07; P.vx *= Math.exp(-dt * k * Math.min(1, P.v / 15)); shake = Math.max(shake, Math.min(0.1, P.v * 0.0025)); }
   if (f.y < SEA_Y - 0.35) { P.vx *= Math.exp(-dt * 2.2); P.vy *= Math.exp(-dt * 2.2); }
   P.sink = f.y < SEA_Y - 1.1 ? (P.sink || 0) + dt : 0;
-  if (P.sink > 1.3) { P.sink = 0; $('fade').classList.add('on'); setTimeout(() => { Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0 }); WM?.spawn(P); snapCam = true; $('fade').classList.remove('on'); }, 350); toast('Машина утонула — обратно на фестиваль'); }
+  if (P.sink > 1.3) { P.sink = 0; $('fade').classList.add('on'); setTimeout(() => { Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0 }); WM?.spawn(P); snapCam = true; $('fade').classList.remove('on'); }, 350); toast('Машина утонула — обратно на пристань'); }
   const hit = WM.collide(P, car.userData.len || 4.7, car.userData.wid || 1.9);
   if (hit > 2) { shake = Math.max(shake, Math.min(1, hit * 0.06)); audio.hit(Math.min(1, 0.2 + hit * 0.05)); run.combo = 0; run.mult = 1; run.dr = 0; }
   P.v = Math.abs(P.vx);
@@ -1194,7 +1232,7 @@ function lighting(dt, t) {
   else { const q = biomeAt(P.s, ORDER), ca = BIOMES[q.a].seaColor || 0x1c4a66, cb = BIOMES[q.b].seaColor || 0x1c4a66; sea.material.color.setHex(ca).lerp(SEA_TMP.setHex(cb), q.t); }
   if (WM) ships.group.visible = false; else ships.update(dt, P.s, t);
   sea.visible = nearSea || !!WM; sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
-  ring.position.set(px, WM ? -20 : f.y - 30, pz); const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25 }[L.key] || 1;
+  if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; } const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
   const tunK = Math.round((lighting.tun || 0) * 4); if (t - envT > 3 || (skyChanged && t - envT > 0.5) || (tunK !== lighting.tunK && t - envT > 0.25)) { envT = t; lighting.tunK = tunK; updateEnv(L.night); }
@@ -1208,7 +1246,7 @@ function lighting(dt, t) {
     u.uStreak.value = 0.3 + L.night * 0.6 + (lighting.tun || 0) * 0.2;
     u.uBars.value += (cineBars() - u.uBars.value) * (1 - Math.exp(-dt * 3));
     u.uBlur.value += ((playing ? (film ? Math.min(1.8, Math.max(0, P.v / 36 - 0.35) * 1.25) : Math.max(0, P.v / 80 - 0.45) * 1.6) + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
-  if (L.key !== lastBiome && playing) { lastBiome = L.key; if (WM) banner('Фестиваль Шашки Мания', 'Открытый мир · езжай куда хочешь'); else banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
+  if (L.key !== lastBiome && playing) { lastBiome = L.key; if (WM) banner('Альпы · Шашкомания', 'Открытый мир · озеро, перевал, деревни'); else banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
 }
 
 // ---------- фары игрока: прожекторы, видимые лучи в воздухе, ореолы ламп ----------
@@ -1367,11 +1405,12 @@ function drawMap() {
   g.clearRect(0, 0, W, W); g.save(); g.beginPath(); g.arc(c, c, c - 2, 0, Math.PI * 2); g.clip();
   g.fillStyle = 'rgba(14,15,20,0.5)'; g.fillRect(0, 0, W, W);
   if (WM) {
-    // карта мира: дороги, площадь фестиваля, друг
+    // карта мира: дороги, пристань, друг
     g.lineJoin = 'round';
     for (const [col, w] of [['rgba(255,255,255,0.22)', 22 * sc * 2], ['rgba(210,214,224,0.85)', 4]]) for (const L of WM.lines) {
       g.beginPath(); const p = L.pts; for (let i = 0; i < p.length; i += 2) { const [x, y] = to(p[i], p[i + 1]); i ? g.lineTo(x, y) : g.moveTo(x, y); } if (L.closed) g.closePath(); g.strokeStyle = col; g.lineWidth = w; g.stroke(); }
-    { const [x, y] = to(0, 0); g.fillStyle = 'rgba(255,90,40,0.55)'; g.beginPath(); g.arc(x, y, 128 * sc, 0, Math.PI * 2); g.fill(); }
+    { const L = WM.lake; g.beginPath(); for (let i = 0; i <= 48; i++) { const a = i / 48 * Math.PI * 2, r = 1 + 0.035 * Math.sin(3 * a + 1) + 0.02 * Math.sin(7 * a + 2), [x, y] = to(L.x + Math.cos(a) * L.ax * r, L.z + Math.sin(a) * L.az * r); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.fillStyle = 'rgba(60,170,200,0.55)'; g.fill(); }
+    { const m = WM.marina, [x, y] = to(m.x, m.z); g.fillStyle = 'rgba(255,90,40,0.9)'; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill(); }
     if (mp.live && remote.active && remote.w) { const [x, y] = to(-remote.u, remote.s); g.fillStyle = '#3fd0ff'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill(); g.stroke(); }
   } else {
   const line = (u, col, w) => { g.beginPath(); for (let s = P.s - 220; s < P.s + 520; s += 8) { const f = road.frame(s, fr2); const [x, y] = to(f.x + f.rx * u, f.z + f.rz * u); s === P.s - 220 ? g.moveTo(x, y) : g.lineTo(x, y); } g.strokeStyle = col; g.lineWidth = w; g.lineJoin = 'round'; g.stroke(); };
@@ -1398,7 +1437,7 @@ function frame() {
     physics(dt); if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); if (WM && playing) worldEvents(dt); if (WM) run.odo = (run.odo || 0) + P.v * dt;
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
-    if (WM) WM.update(dt, t, -P.u, P.s); else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
+    if (WM) WM.update(dt, t, -P.u, P.s, P); else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
     // интерфейс: в DOM пишем только изменившееся (каждая запись — пересчёт стилей, на iPad это заметно)
     setT('score', fmt(run.score)); setT('dist', ((WM ? run.odo : P.s - run.s0) / 1000).toFixed(1));
     setT('mult', '×' + run.mult);
@@ -1407,6 +1446,8 @@ function frame() {
     drawTacho(); if ((mapF = (mapF + 1) % 2) === 0) drawMap();   // мини-карта — через кадр
     if ((bannerT -= dt) <= 0) $('banner').classList.remove('show');
     audio.update(P, !P.crashed, rdt); fire.update(dt, P, !P.crashed);
+  } else if (mapOpen && WM) {
+    WM.update(rdt, t, -P.u, P.s, null); mapCam(); lighting(dt, t); mapCam(); scene.fog.near = 4500; scene.fog.far = 16000; drawWorldMap();
   } else if (picking) {
     pickDrive(dt); trafficStep(dt);
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;

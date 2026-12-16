@@ -79,11 +79,11 @@ export const BIOMES = {
     fog: [0x9dbdd8, 400, 4200], sky: { turbidity: 2.2, rayleigh: 1.3 }, exposure: 0.82, bloom: 0.22,
     ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.6, curve: 0.0016, grade: 0.008, traffic: 1.0, lamps: 36, rails: true, sea: true, seaColor: 0x0b3a62, len: 3200,
   },
-  // открытый мир (не входит в ORDER): ясный день, как на фестивале Forza Horizon
+  // открытый мир (не входит в ORDER): Альпы, ясный летний день
   world: {
-    name: 'Фестиваль', like: 'coast', clouds: [0.32, 0.4], night: false, sun: [38, 225], sunColor: 0xfff2de, sunI: 3.4, hemi: [0xd0e6ff, 0x5a5238, 0.85],
-    fog: [0xbcd3e6, 600, 4600], sky: { turbidity: 2.6, rayleigh: 1.2 }, exposure: 0.84, bloom: 0.22, gl: ['grass', 'sand', 'beach', 'rocks'], tint: 0xd4ecb4,
-    ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.7, traffic: 0, lamps: 0, rails: false, sea: true, seaColor: 0x1d6f8a,
+    name: 'Альпы', like: 'coast', clouds: [0.3, 0.42], night: false, sun: [40, 215], sunColor: 0xfff4e2, sunI: 3.4, hemi: [0xd4e8ff, 0x4f5a3a, 0.85],
+    fog: [0xc6d9ea, 700, 5200], sky: { turbidity: 2.2, rayleigh: 1.25 }, exposure: 0.84, bloom: 0.2, gl: ['grass', 'grassrock', 'snow', 'rocks'], tint: 0xd2ebb0,
+    ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.7, traffic: 0, lamps: 0, rails: false, sea: true, seaColor: 0x2a8796,
   },
 };
 export const ORDER = ['city', 'nightway', 'desert', 'canyon', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'cityday', 'coast', 'tropics', 'ocean'];
