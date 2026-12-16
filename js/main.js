@@ -14,7 +14,7 @@ import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, bui
 import { Traffic } from './traffic.js';
 import { mp } from './mp.js';
 import { Ships } from './ships.js';
-import { World, EV_COL } from './world.js';
+import { World, HALF as WHALF } from './world.js';
 import { launch, flyStep, flyPose } from './flight.js';
 import { newState, step, rail, applyCar, CAR_SPECS } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -619,7 +619,7 @@ $('pick-back').onclick = closePicker; $('pick-go').onclick = () => startRun();
 { let sx = null; $('pick').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; sx = e.clientX; });
   $('pick').addEventListener('pointerup', e => { if (sx === null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) pickStep(d < 0 ? 1 : -1); }); }   // свайп — следующая локация
 function setRoadVis(v) { for (const g of road.chunks.values()) g.visible = v; traffic.group.visible = v; }
-function leaveWorld() { closeWorldMap(); zone = null; setC('zn', 'on', false); if (!WM) return; WM = null; world.show(false); setRoadVis(true); lastBiome = ''; }
+function leaveWorld() { closeWorldMap(); zone = null; setC('zn', 'on', false); $('score').parentElement.hidden = false; if (!WM) return; WM = null; world.show(false); setRoadVis(true); lastBiome = ''; }
 // открытый мир: строится один раз (несколько секунд), старт на пристани у озера
 function startWorld() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
@@ -627,7 +627,8 @@ function startWorld() {
   if (!MODELS.has('wkit')) { if (startWorld.busy) return; startWorld.busy = true; toast('Загружаю открытый мир…'); loadModels([['wkit', 'models/wkit.glb']]).finally(() => { startWorld.busy = false; startWorld(); }); return; }
   if (!world.built) toast('Строю открытый мир…');
   setTimeout(() => {
-    world.build(renderer); traffic.reset(); WM = world; zone = null; world.show(true); setRoadVis(false);
+    world.build(renderer); traffic.reset(); WM = world; zone = null; $('score').parentElement.hidden = true;   // в открытом мире очков нет — просто катаемся
+    world.show(true); setRoadVis(false);
     wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
     Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 });
     WM.spawn(P);
@@ -867,50 +868,7 @@ function physics(dt) {
   }
   P.yaw = P.psi;
 }
-// ---------- испытания открытого мира: радары, зоны дрифта, скоростные зоны ----------
 let zone = null;
-function zoneUI() {
-  const on = !!zone; setC('zn', 'on', on); if (!on) return;
-  setC('zn', 'sp', zone.type === 'speed'); setT('zn-n', zone.name);
-  const best = save.pr?.[zone.name];
-  if (zone.type === 'drift') { setT('zn-v', fmt(Math.round(zone.acc))); setT('zn-b', best ? 'Рекорд ' + fmt(best) : 'Иди боком до финиша'); }
-  else { setT('zn-v', Math.round(zone.t > 0.3 ? zone.dist / zone.t * 3.6 : P.v * 3.6) + ' км/ч'); setT('zn-b', best ? 'Рекорд ' + best + ' км/ч' : 'Средняя скорость до финиша'); }
-}
-function worldEvents(dt) {
-  const x = -P.u, z = P.s, fx = Math.sin(P.psi), fz = Math.cos(P.psi); save.pr = save.pr || {};
-  const stars = (v, a) => '★'.repeat(a.filter(q => v >= q).length) || '☆';
-  for (const e of WM.events) {
-    const d = Math.hypot(x - e.x, z - e.z), along = (fx * e.tx + fz * e.tz) * Math.sign(P.vx || 1);
-    if (e.type === 'radar') {
-      if (d > 40) e.ready = true;
-      if (d < 15 && e.ready !== false && P.v > 5) { e.ready = false; const k = Math.round(P.v * 3.6), best = save.pr[e.name] || 0;
-        if (k > best) { save.pr[e.name] = k; persist(); }
-        run.score += k * 10 * run.mult; audio.whoosh();
-        pop(e.name + ' ' + stars(k, [150, 200, 250]), k > best ? 'hot' : 'cool', k + ' км/ч' + (k > best && best ? ' · рекорд!' : '')); }
-      continue;
-    }
-    if (!zone && d < 15 && Math.abs(along) > 0.3 && e.ready !== false) {
-      // въезд в зону: если навстречу — финиш и старт меняются местами
-      zone = { ...e, acc: 0, t: 0, dist: 0, fx: along > 0 ? e.ex : e.x, fz: along > 0 ? e.ez : e.z, src: e }; e.ready = false;
-      banner(e.name, e.type === 'drift' ? 'Набери очки дрифта до финиша' : 'Держи скорость до финиша');
-    }
-    if (d > 40) e.ready = true;
-  }
-  if (zone) {
-    zone.t += dt; zone.dist += P.v * dt;
-    if (zone.type === 'drift') { const ba = Math.atan2(Math.abs(P.vy), Math.max(1, Math.abs(P.vx))); if (P.drift && P.v > 10 && ba > 0.12) zone.acc += dt * ba * P.v * 9; }
-    const de = Math.hypot(x - zone.fx, z - zone.fz);
-    if (zone.t > 2 && de < 16) {
-      const v = zone.type === 'drift' ? Math.round(zone.acc) : Math.round(zone.dist / zone.t * 3.6), best = save.pr[zone.name] || 0;
-      if (v > best) { save.pr[zone.name] = v; persist(); }
-      run.score += zone.type === 'drift' ? v : v * 20; zone.src.ready = false;
-      const st = zone.type === 'drift' ? stars(v, [8000, 20000, 40000]) : stars(v, [130, 170, 210]);
-      pop(zone.name + ' ' + st, v > best ? 'hot' : 'cool', (zone.type === 'drift' ? fmt(v) : v + ' км/ч') + (v > best && best ? ' · рекорд!' : ''));
-      zone = null;
-    } else if (zone.t > 300 || WM.nearRoad(x, z) > 70) { note('Испытание прервано'); zone = null; }
-  }
-  zoneUI();
-}
 // ---------- большая 3D-карта мира (как в Forza Horizon): настоящий мир сверху; палец — сдвиг, щипок — масштаб,
 // два пальца — поворот; нажатие на значок или место — быстрое перемещение ----------
 let mapOpen = false;
@@ -918,7 +876,7 @@ const MAPV = { x: 0, z: 0, d: 2200, yaw: 0, pitch: 0.98, ptrs: new Map(), moved:
 function mapCam() {
   const { x, z, d, yaw, pitch } = MAPV, y = Math.max(0, WM.height(x, z)), cp = Math.cos(pitch);
   camera.position.set(x - Math.sin(yaw) * cp * d, y + Math.sin(pitch) * d, z - Math.cos(yaw) * cp * d);
-  camera.up.set(0, 1, 0); camera.lookAt(x, y, z); camera.fov = 40; camera.near = 3; camera.far = 14000; camera.updateProjectionMatrix();
+  camera.up.set(0, 1, 0); camera.lookAt(x, y, z); camera.fov = 40; camera.near = 3; camera.far = 20000; camera.updateProjectionMatrix();
 }
 const mapPt = (x, z, W, H, dy = 0) => { MV.set(x, WM.height(x, z) + dy, z).project(camera); return MV.z > 1 ? null : [(MV.x + 1) / 2 * W, (1 - MV.y) / 2 * H]; };
 function drawWorldMap() {
@@ -930,10 +888,6 @@ function drawWorldMap() {
     if (L.kind === 'vil') { g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 2 * k; g.beginPath(); g.moveTo(q[0], q[1] - 9 * k); g.lineTo(q[0] + 8 * k, q[1] - 2 * k); g.lineTo(q[0] + 6 * k, q[1] + 7 * k); g.lineTo(q[0] - 6 * k, q[1] + 7 * k); g.lineTo(q[0] - 8 * k, q[1] - 2 * k); g.closePath(); g.fill(); g.stroke(); label(L.name, q[0], q[1] - 15 * k, 15); }
     else label(L.name, q[0], q[1], L.kind === 'lake' ? 17 : 14, L.kind === 'lake' ? '#bdf3ff' : '#ffe6a8'); }
   { const m = WM.marina, q = m && mapPt(m.x, m.z, W, H, 5); if (q) { g.fillStyle = '#ff5a28'; g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(q[0], q[1], 12 * k, 0, Math.PI * 2); g.fill(); g.stroke(); label('СТАРТ', q[0], q[1] + 30 * k, 13); } }
-  for (const e of WM.events) { const q = mapPt(e.x, e.z, W, H, 4); if (!q) continue; const [px, py] = q; e.sx = px; e.sy = py;
-    g.fillStyle = EV_COL[e.type]; g.strokeStyle = '#fff'; g.lineWidth = 2.5 * k;
-    g.beginPath(); if (e.type === 'radar') g.arc(px, py, 11 * k, 0, Math.PI * 2); else { g.moveTo(px, py - 13 * k); g.lineTo(px + 13 * k, py); g.lineTo(px, py + 13 * k); g.lineTo(px - 13 * k, py); g.closePath(); } g.fill(); g.stroke();
-    const best = save.pr?.[e.name]; if (best) { g.textAlign = 'left'; g.font = `700 ${Math.round(14 * k)}px system-ui`; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 4 * k; const tx = e.type === 'drift' ? fmt(best) : best + ' км/ч'; g.strokeText(tx, px + 16 * k, py + 5 * k); g.fillText(tx, px + 16 * k, py + 5 * k); } }
   if (mp.live && remote.active && remote.w) { const q = mapPt(-remote.u, remote.s, W, H, 3); if (q) { g.fillStyle = '#3fd0ff'; g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(q[0], q[1], 10 * k, 0, Math.PI * 2); g.fill(); g.stroke(); } }
   // игрок: стрелка по направлению движения (с учётом поворота карты)
   const x = -P.u, z = P.s, q = mapPt(x, z, W, H, 2), q2 = mapPt(x + Math.sin(P.psi) * 40, z + Math.cos(P.psi) * 40, W, H, 2);
@@ -951,7 +905,7 @@ function closeWorldMap() {
 $('map').addEventListener('pointerdown', e => { if (WM) { e.stopPropagation(); openWorldMap(); } });
 $('wmap-x').onclick = closeWorldMap;
 // жесты на карте
-{ const cv = $('wmap-c'), clampV = () => { MAPV.x = Math.max(-2400, Math.min(2400, MAPV.x)); MAPV.z = Math.max(-2400, Math.min(2400, MAPV.z)); MAPV.d = Math.max(350, Math.min(5200, MAPV.d)); };
+{ const cv = $('wmap-c'), clampV = () => { MAPV.x = Math.max(160 - WHALF, Math.min(WHALF - 160, MAPV.x)); MAPV.z = Math.max(160 - WHALF, Math.min(WHALF - 160, MAPV.z)); MAPV.d = Math.max(350, Math.min(7200, MAPV.d)); };
   const pan = (dx, dy) => { const H = cv.clientHeight || 600, kk = 2 * MAPV.d * Math.tan(20 * Math.PI / 180) / H, s = Math.sin(MAPV.yaw), c = Math.cos(MAPV.yaw);
     // экран вправо — (−cos, +sin) по земле; вверх — (sin, cos)
     MAPV.x -= (-c * dx) * kk - s * dy * kk / Math.sin(MAPV.pitch); MAPV.z -= (s * dx) * kk - c * dy * kk / Math.sin(MAPV.pitch); clampV(); };
@@ -972,7 +926,7 @@ $('wmap-x').onclick = closeWorldMap;
     let p = null;
     if (target) { const q = WM.nearestSample(target.x - target.tx * 60, target.z - target.tz * 60); p = { x: q.x, z: q.z, tx: target.tx, tz: target.tz }; }
     else { MRAY.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -((e.clientY - r.top) / r.height * 2 - 1) }, camera); const o = MRAY.ray.origin, dv = MRAY.ray.direction;
-      let hit = null; for (let t = 0, st = 12; t < 16000; t += st) { const x = o.x + dv.x * t, z = o.z + dv.z * t, y = o.y + dv.y * t; if (Math.abs(x) > 2600 || Math.abs(z) > 2600) { if (t > 3000) break; continue; } if (y < WM.height(x, z)) { hit = [x, z]; break; } }
+      let hit = null; for (let t = 0, st = 12; t < 16000; t += st) { const x = o.x + dv.x * t, z = o.z + dv.z * t, y = o.y + dv.y * t; if (Math.abs(x) > WHALF + 40 || Math.abs(z) > WHALF + 40) { if (t > 3000) break; continue; } if (y < WM.height(x, z)) { hit = [x, z]; break; } }
       if (hit) p = WM.nearestSample(hit[0], hit[1]); }
     if (!p) return;
     closeWorldMap(); $('fade').classList.add('on');
@@ -1060,7 +1014,7 @@ function contacts(dt) {
 }
 // близкие обгоны
 function scoring(dt) {
-  if (P.crashed) return;
+  if (P.crashed || WM) { run.dr = 0; return; }   // в открытом мире очков нет
   const L = car.userData.len, W = car.userData.wid;
   for (const c of traffic.cars) {
     const ds = c.s - P.s, du = c.u - P.u;
@@ -1231,7 +1185,7 @@ function lighting(dt, t) {
   else { const q = biomeAt(P.s, ORDER), ca = BIOMES[q.a].seaColor || 0x1c4a66, cb = BIOMES[q.b].seaColor || 0x1c4a66; sea.material.color.setHex(ca).lerp(SEA_TMP.setHex(cb), q.t); }
   if (WM) ships.group.visible = false; else ships.update(dt, P.s, t);
   sea.visible = nearSea && !WM; if (WM) WM.waterSync(t, sunDir, sun.color, sun.intensity, WCOL.copy(hemi.color).multiplyScalar(hemi.intensity * 0.42)); sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
-  if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; } const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25 }[L.key] || 1;
+  if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9 * WHALF / 2560; ring.material.userData.clipZ.value = -WHALF + 300; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; ring.material.userData.clipZ.value = -1e9; } const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
   const tunK = Math.round((lighting.tun || 0) * 4); if (t - envT > 3 || (skyChanged && t - envT > 0.5) || (tunK !== lighting.tunK && t - envT > 0.25)) { envT = t; lighting.tunK = tunK; updateEnv(L.night); }
@@ -1245,7 +1199,7 @@ function lighting(dt, t) {
     u.uStreak.value = 0.3 + L.night * 0.6 + (lighting.tun || 0) * 0.2;
     u.uBars.value += (cineBars() - u.uBars.value) * (1 - Math.exp(-dt * 3));
     u.uBlur.value += ((playing ? (film ? Math.min(1.8, Math.max(0, P.v / 36 - 0.35) * 1.25) : Math.max(0, P.v / 80 - 0.45) * 1.6) + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
-  if (L.key !== lastBiome && playing) { lastBiome = L.key; if (WM) banner('Альпы · Шашкомания', 'Открытый мир · озеро, перевал, деревни'); else banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
+  if (L.key !== lastBiome && playing) { lastBiome = L.key; if (WM) banner('Альпы · Шашкомания', 'Открытый мир · озеро, море, городок, курорт'); else banner(BIOMES[L.key].name, 'Локация ' + (ORDER.indexOf(L.key) + 1) + ' из ' + ORDER.length); }
 }
 
 // ---------- фары игрока: прожекторы, видимые лучи в воздухе, ореолы ламп ----------
@@ -1433,7 +1387,7 @@ function frame() {
   if (!road) return;
   curL = LAT();
   if (playing && !paused) {
-    physics(dt); if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); if (WM && playing) worldEvents(dt); if (WM) run.odo = (run.odo || 0) + P.v * dt;
+    physics(dt); if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); if (WM) run.odo = (run.odo || 0) + P.v * dt;
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     if (WM) WM.update(dt, t, -P.u, P.s, P); else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
@@ -1498,12 +1452,12 @@ function farMountains() {
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, fog: false, map: PHOTO.rocks_d || null, normalMap: PHOTO.rocks_n || null, side: THREE.DoubleSide });
-  const haze = { value: new THREE.Color() }; m.userData.haze = haze;
+  const haze = { value: new THREE.Color() }, clipZ = { value: -1e9 }; m.userData.haze = haze; m.userData.clipZ = clipZ;
   m.onBeforeCompile = sh => {
-    sh.uniforms.uHaze = haze;
-    sh.vertexShader = 'varying float vDist;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vDist = length(mvPosition.xyz);');
-    sh.fragmentShader = 'uniform vec3 uHaze; varying float vDist;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = vColor * mix(vec3(1.0), diffuseColor.rgb * 2.2, 0.5);')
+    sh.uniforms.uHaze = haze; sh.uniforms.uClipZ = clipZ;
+    sh.vertexShader = 'varying float vDist; varying float vWZ;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vDist = length(mvPosition.xyz); vWZ = (modelMatrix * vec4(transformed, 1.0)).z;');
+    sh.fragmentShader = 'uniform vec3 uHaze; uniform float uClipZ; varying float vDist; varying float vWZ;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', 'if (vWZ < uClipZ) discard;   // открытый мир: на юге — открытое море до горизонта\n#include <map_fragment>\n diffuseColor.rgb = vColor * mix(vec3(1.0), diffuseColor.rgb * 2.2, 0.5);')
       .replace('#include <color_fragment>', '')
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, clamp(1.0 - exp(-vDist / 2600.0), 0.0, 0.88));');
   };

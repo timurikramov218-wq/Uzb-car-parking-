@@ -286,11 +286,12 @@ export class Road {
     const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, vertexColors: true, map: T(GL[0]), normalMap: N(GL[0]), normalScale: new THREE.Vector2(1, 1), roughness: key === 'snow' ? 0.7 : 0.95 });
     const U = { tB: { value: T(GL[1]) }, tC: { value: T(GL[2]) }, tR: { value: T(GL[3]) }, nB: { value: N(GL[1]) }, nC: { value: N(GL[2]) }, nR: { value: N(GL[3]) }, macro: { value: TEX.macro },
       uS: { value: new THREE.Vector4(...GL.map(n => 1 / SC[n])) } };
+    if (key === 'world') Object.assign(U, { tS: { value: T('beach') || T('sand') }, nS: { value: N('beach') || N('sand') }, tL: { value: T('leaves') }, nL: { value: N('leaves') } });   // мир: пляж и осенняя листва
     m.onBeforeCompile = sh => {
       fogHook(sh); Object.assign(sh.uniforms, U);
       sh.uniforms.uLamp = LAMP;
-      sh.vertexShader = 'varying vec3 vWP; varying vec3 vON;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vON = normal;');
-      sh.fragmentShader = LAMP_GLSL + `uniform sampler2D tB, tC, tR, nB, nC, nR, macro; uniform vec4 uS; varying vec3 vWP; varying vec3 vON;
+      sh.vertexShader = 'varying vec3 vWP; varying vec3 vON;\n' + (key === 'world' ? 'attribute vec3 aExt; varying vec3 vExt;\n' : '') + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vON = normal;' + (key === 'world' ? ' vExt = aExt;' : ''));
+      sh.fragmentShader = LAMP_GLSL + (key === 'world' ? 'uniform sampler2D tS, nS, tL, nL; varying vec3 vExt;\n' : '') + `uniform sampler2D tB, tC, tR, nB, nC, nR, macro; uniform vec4 uS; varying vec3 vWP; varying vec3 vON;
         float wR, wC, wB; vec2 G;
         vec3 tri(sampler2D t, float s) { vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= (w.x + w.y + w.z); return texture2D(t, vWP.zy * s).rgb * w.x + texture2D(t, vWP.xz * s).rgb * w.y + texture2D(t, vWP.xy * s).rgb * w.z; }
         vec3 anti(sampler2D t, float s) { float k = smoothstep(0.35, 0.65, texture2D(macro, G * 0.004).r); return mix(texture2D(t, G * s).rgb, texture2D(t, G * s * 0.37 + 0.31).rgb, k); }
@@ -299,19 +300,24 @@ export class Road {
           wR = max(vColor.r, 1.0 - smoothstep(0.5, 0.82, nY)); wC = vColor.g; wB = vColor.b;
           vec3 gc = mix(mix(mix(anti(map, uS.x), anti(tB, uS.y), wB), anti(tC, uS.z), wC), tri(tR, uS.w), wR);
           float mac = texture2D(macro, G * 0.011).r; gc *= mix(0.82, 1.12, mac);
+          ${key === 'world' ? `float wL = vExt.y * (1.0 - wC) * (1.0 - wR), wS = vExt.x * (1.0 - wC);
+          gc *= mix(vec3(1.0), vec3(1.16, 0.93, 0.6), vExt.z * (1.0 - wC) * (1.0 - wR));   // осень: трава выгорела
+          gc = mix(gc, anti(tL, 0.16), wL); gc = mix(gc, anti(tS, 0.038), wS);` : ''}
           ${key === 'world' ? `{ // вдали — без повторяющегося рисунка: средний цвет слоёв + крупные пятна
             float fd = smoothstep(90.0, 600.0, distance(vWP, cameraPosition));
             vec3 av = mix(mix(mix(texture2D(map, G * uS.x, 9.0).rgb, texture2D(tB, G * uS.y, 9.0).rgb, wB), texture2D(tC, G * uS.z, 9.0).rgb, wC), texture2D(tR, G * uS.w, 9.0).rgb, wR);
             float m1 = texture2D(macro, vWP.xz * 0.0011).r, m2 = texture2D(macro, vWP.xz * 0.0043 + 0.5).r;
+            av *= vec3(mix(1.0, 1.16, vExt.z * (1.0 - wC)), mix(1.0, 0.93, vExt.z * (1.0 - wC)), mix(1.0, 0.6, vExt.z * (1.0 - wC))); av = mix(av, texture2D(tL, G * 0.16, 9.0).rgb, wL); av = mix(av, texture2D(tS, G * 0.038, 9.0).rgb, wS);
             av *= mix(0.72, 1.2, m1) * mix(0.88, 1.08, m2);
             gc = mix(gc, av, fd * 0.85);
             vec3 TT = vec3(${new THREE.Color(BIOMES[key].tint || 0xffffff).toArray().map(v => v.toFixed(3)).join(', ')});
-            gc *= mix(TT, vec3(1.0), max(wC, wR * 0.7)); }` : ''}   // тон травы — только траве: снег белый, скалы серые
+            gc *= mix(TT, vec3(1.0), max(max(wC, wR * 0.7), max(wS, max(wL, vExt.z * 0.85)))); }` : ''}   // тон травы — только траве: снег белый, скалы серые
           diffuseColor.rgb *= gc;`)
         .replace('#include <color_fragment>', '')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * 1.6 * streetLight(G.y, G.x, ${(BIOMES[key].lamps || 0).toFixed(1)});`)
         .replace('#include <normal_fragment_maps>', `vec3 mapN = mix(mix(mix(texture2D(normalMap, G * uS.x).xyz, texture2D(nB, G * uS.y).xyz, wB), texture2D(nC, G * uS.z).xyz, wC), texture2D(nR, G * uS.w).xyz, wR) * 2.0 - 1.0;
+          ${key === 'world' ? 'mapN = mix(mapN, texture2D(nL, G * 0.16).xyz * 2.0 - 1.0, wL); mapN = mix(mapN, texture2D(nS, G * 0.038).xyz * 2.0 - 1.0, wS);' : ''}
           mapN.xy *= normalScale; normal = normalize(tbn * mapN);`);
     };
     if (BIOMES[key].tint && key !== 'world') m.color.setHex(BIOMES[key].tint);
