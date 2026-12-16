@@ -13,11 +13,42 @@ export const SPEC = {
 };
 const G = 9.81, L = SPEC.a + SPEC.b;
 
-// момент двигателя (V8 4.0 битурбо): «полка» 700 Н·м с 1900 до 5200 об/мин
+// настоящие характеристики машин: масса (кг), мощность (л.с.), момент (Н·м), макс. скорость (км/ч),
+// разгон 0–100 (с), полный привод; tg — запас сцепления на старте (подобран так, чтобы 0–100 совпадал с реальным)
+export const CAR_SPECS = {
+  porsche:  { m: 1435, hp: 510, nm: 470,  vmax: 318, t100: 3.4, awd: 0, tg: 1.595 },
+  bmw:      { m: 1780, hp: 510, nm: 650,  vmax: 290, t100: 3.5, awd: 1, tg: 1.086 },
+  m6:       { m: 1850, hp: 560, nm: 680,  vmax: 305, t100: 4.2, awd: 0, tg: 1.248 },
+  m5:       { m: 2435, hp: 727, nm: 1000, vmax: 305, t100: 3.5, awd: 1, tg: 1.023 },
+  m5cs:     { m: 1825, hp: 635, nm: 750,  vmax: 305, t100: 3.0, awd: 1, tg: 1.326 },
+  maybach:  { m: 2785, hp: 558, nm: 730,  vmax: 250, t100: 4.9, awd: 1, tg: 0.752 },
+  g63:      { m: 2560, hp: 585, nm: 850,  vmax: 240, t100: 4.4, awd: 1, tg: 0.844 },
+  smaybach: { m: 2355, hp: 612, nm: 900,  vmax: 250, t100: 4.5, awd: 1, tg: 0.758 },
+  e63:      { m: 2000, hp: 800, nm: 1000, vmax: 300, t100: 3.0, awd: 1, tg: 1.181 },
+  brabus:   { m: 2150, hp: 800, nm: 1000, vmax: 300, t100: 3.2, awd: 1, tg: 1.095 },
+  bentayga: { m: 2416, hp: 550, nm: 770,  vmax: 290, t100: 4.5, awd: 1, tg: 0.746 },
+  gle:      { m: 2350, hp: 612, nm: 850,  vmax: 280, t100: 3.8, awd: 1, tg: 0.954 },
+  x7:       { m: 2585, hp: 530, nm: 750,  vmax: 250, t100: 4.7, awd: 1, tg: 0.794 },
+  batur:    { m: 2470, hp: 740, nm: 1000, vmax: 336, t100: 3.4, awd: 1, tg: 1.009 },
+};
+const RATIOS = [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67];
+// применить характеристики: момент «полкой», передачи под реальную макс. скорость, аэродинамика под мощность
+export function applyCar(id) {
+  const C = CAR_SPECS[id] || CAR_SPECS.porsche, S = SPEC;
+  const vmax = C.vmax / 3.6, Pw = C.hp * 745.7 * S.eff;
+  S.m = C.m; S.Iz = C.m * 1.22; S.awd = C.awd; S.tg = C.tg; S.vmax = vmax; S.t100 = C.t100; S.hp = C.hp;
+  S.Tp = C.hp * 745.7 / (6300 * Math.PI / 30); S.nm = Math.max(C.nm, S.Tp);
+  S.gears = RATIOS; S.fd = (S.red * Math.PI / 30) * S.R / (RATIOS[7] * vmax * 1.05);
+  // сопротивление воздуха: машина без ограничителя упирается в свою макс. скорость
+  S.CdA = Math.max(C.m > 2300 ? 0.62 : 0.42, (Pw - S.Crr * C.m * G * vmax * 1.02) / Math.pow(vmax * 1.02, 3));
+}
+// момент двигателя: «полка» от 1900 до 4800 об/мин, дальше спад к пику мощности на 6300
 export function torque(rpm) {
-  if (rpm < 1900) return 430 + (Math.max(rpm, 800) - 800) / 1100 * 270;
-  if (rpm < 5200) return 700;
-  return Math.max(0, 700 - (rpm - 5200) / 2000 * 190);
+  const S = SPEC, T = S.nm || 700, Tp = S.Tp || 560;
+  if (rpm < 1900) return T * (0.6 + (Math.max(rpm, 800) - 800) / 1100 * 0.4);
+  if (rpm < 4800) return T;
+  if (rpm < 6300) return T + (Tp - T) * (rpm - 4800) / 1500;
+  return Math.max(0, Tp * (1 - (rpm - 6300) / 900 * 0.1));
 }
 // боковая сила шины (упрощённая формула Пасейки): пик около 7°, дальше плавный спад
 const pac = (a, B = 14, C = 1.6, E = 0.3) => { const x = B * a; return Math.sin(C * Math.atan(x - E * (x - Math.atan(x)))); };
@@ -77,6 +108,7 @@ function sub(P, inp, env, h) {
   else if (P.shiftT <= 0) {
     Fdrive = P.thr * torque(P.rpm) * gr * S.eff / S.R;
     if (P.rpm >= S.red - 20 && P.gear === S.gears.length) Fdrive = 0;
+    if (S.vmax && vx > S.vmax - 0.6) Fdrive *= Math.max(0, (S.vmax + 0.3 - vx) / 0.9);     // электронный ограничитель скорости
     if (inp.nitro && P.thr > 0.5 && P.nitroOK) Fdrive += S.nitro;
   }
   // углы увода
@@ -86,7 +118,7 @@ function sub(P, inp, env, h) {
   // трекшн-контроль «без пробуксовки»: тяга всегда ниже предела сцепления с запасом на поворот
   const latU = Math.min(0.9, Math.abs(P.ay) / (mu * G));
   const D = P.drift && !inp.hand;   // дрифт без ручника: газ срывает зад в пробуксовку
-  const capR = inp.hand || D ? mu * Fzr * 1.04 : mu * Fzr * 0.98 * Math.sqrt(1 - latU * latU);
+  const tg = S.tg || 1, capR = inp.hand || D ? mu * Fzr * 1.04 : mu * (S.awd ? Math.min(Fzr / 0.6, Fzf / 0.4) : Fzr) * 0.98 * tg * Math.sqrt(1 - latU * latU);
   if (Fdrive > capR) { if (inp.hand || D) P.spin += Math.min(1, (Fdrive - capR) / capR); Fdrive = capR; }
   // тормоза с ABS: 62% вперёд
   const braking = !reverse && P.brk > 0.02 && Math.abs(vx) > 0.3;
@@ -98,7 +130,8 @@ function sub(P, inp, env, h) {
   if (inp.hand && Math.abs(vx) > 1) { Fbr = mu * Fzr * 0.85; Fdrive *= 0.2; P.lock += 1; }
   // торможение двигателем
   const eng = P.thr < 0.05 && !reverse ? Math.min(900, 140 + P.rpm * 0.08) * (P.gear <= 2 ? 1.4 : 1) * Math.min(1, Math.abs(vx) / 2) : 0;
-  let Fxr = Fdrive - (Fbr + eng) * sgn, Fxf = -Fbf * sgn;
+  const fr = S.awd && !inp.hand && !D ? 0.4 : 0;   // полный привод: 40% тяги на передние колёса
+  let Fxr = Fdrive * (1 - fr) - (Fbr + eng) * sgn, Fxf = Fdrive * fr - Fbf * sgn;
   // при малой скорости тормоз не разгоняет назад
   if (braking && Math.abs(vx) < 0.5) { Fxr = 0; Fxf = 0; P.vx *= 0.9; }
   // круг трения: продольная сила съедает запас боковой

@@ -16,7 +16,7 @@ import { mp } from './mp.js';
 import { Ships } from './ships.js';
 import { World, EV_COL } from './world.js';
 import { launch, flyStep, flyPose } from './flight.js';
-import { newState, step, rail } from './physics.js';
+import { newState, step, rail, applyCar, CAR_SPECS } from './physics.js';
 import { Skids, Smoke } from './fx.js';
 import { SkySystem } from './sky.js';
 import { DEM } from './dem.js';
@@ -623,7 +623,9 @@ function leaveWorld() { closeWorldMap(); zone = null; setC('zn', 'on', false); i
 // открытый мир: строится один раз (несколько секунд), старт на площади фестиваля
 function startWorld() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
-  audio.init(); $('fade').classList.add('on'); if (!world.built) toast('Строю открытый мир…');
+  audio.init(); $('fade').classList.add('on');
+  if (!MODELS.has('wkit')) { if (startWorld.busy) return; startWorld.busy = true; toast('Загружаю открытый мир…'); loadModels([['wkit', 'models/wkit.glb']]).finally(() => { startWorld.busy = false; startWorld(); }); return; }
+  if (!world.built) toast('Строю открытый мир…');
   setTimeout(() => {
     world.build(renderer); traffic.reset(); WM = world; zone = null; world.show(true); setRoadVis(false);
     wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
@@ -1530,13 +1532,14 @@ function prepCar(id) {
 }
 function selectCar(id) {
   if (!CARS[id]) id = DEF_CAR;
+  applyCar(id);
   const c = carCache[id] || (carCache[id] = prepCar(id));
   const parent = car?.parent || garage.scene;
   if (car && car !== c) parent.remove(car);
   car = c; parent.add(car);
   Object.assign(HL, { spots: c.userData.hl.spots, beams: c.userData.hl.beams, glows: c.userData.hl.glows, streaks: c.userData.hl.streaks }); brakeGlow.splice(0, brakeGlow.length, ...c.userData.hl.bg); headL = HL.spots;
   save.car = id; persist();
-  $('car-name').textContent = CARS[id].name; $('car-sub').textContent = CARS[id].sub;
+  $('car-name').textContent = CARS[id].name; { const C = CAR_SPECS[id]; $('car-sub').textContent = CARS[id].sub.replace(/ · 0–100 за [\d,]+ с/, '') + (C ? ` · макс. ${C.vmax} км/ч · 0–100 за ${String(C.t100).replace('.', ',')} с` : ''); }
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
   setPaint(save.paint?.[id] || '#f2f2ee', false);   // по умолчанию все машины белые
   mpHello();
