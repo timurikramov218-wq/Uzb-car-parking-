@@ -304,7 +304,9 @@ export class Road {
             vec3 av = mix(mix(mix(texture2D(map, G * uS.x, 9.0).rgb, texture2D(tB, G * uS.y, 9.0).rgb, wB), texture2D(tC, G * uS.z, 9.0).rgb, wC), texture2D(tR, G * uS.w, 9.0).rgb, wR);
             float m1 = texture2D(macro, vWP.xz * 0.0011).r, m2 = texture2D(macro, vWP.xz * 0.0043 + 0.5).r;
             av *= mix(0.72, 1.2, m1) * mix(0.88, 1.08, m2);
-            gc = mix(gc, av, fd * 0.85); }` : ''}
+            gc = mix(gc, av, fd * 0.85);
+            vec3 TT = vec3(${new THREE.Color(BIOMES[key].tint || 0xffffff).toArray().map(v => v.toFixed(3)).join(', ')});
+            gc *= mix(TT, vec3(1.0), max(wC, wR * 0.7)); }` : ''}   // тон травы — только траве: снег белый, скалы серые
           diffuseColor.rgb *= gc;`)
         .replace('#include <color_fragment>', '')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -312,7 +314,7 @@ export class Road {
         .replace('#include <normal_fragment_maps>', `vec3 mapN = mix(mix(mix(texture2D(normalMap, G * uS.x).xyz, texture2D(nB, G * uS.y).xyz, wB), texture2D(nC, G * uS.z).xyz, wC), texture2D(nR, G * uS.w).xyz, wR) * 2.0 - 1.0;
           mapN.xy *= normalScale; normal = normalize(tbn * mapN);`);
     };
-    if (BIOMES[key].tint) m.color.setHex(BIOMES[key].tint);
+    if (BIOMES[key].tint && key !== 'world') m.color.setHex(BIOMES[key].tint);
     m.customProgramCacheKey = () => 'ground-photo-' + (BIOMES[key].lamps || 0) + (key === 'world' ? '-w' : '');
     return (this.gm[key] = m);
   }

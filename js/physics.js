@@ -74,6 +74,7 @@ export function step(P, inp, env, dt) {
   // дрифт: ручник на скорости с рулём срывает зад; дальше угол держат газом и рулём (контрруль),
   // заканчивается, когда машина выровнялась, сбросила скорость или нажат тормоз
   if (inp.hand && v0 > 11 && Math.abs(P.sIn || 0) > 0.25) { P.drift = 1; P.driftT = 0; }
+  if (!inp.hand) { P.drift = 0; P.dd = 0; }   // занос — только пока ручник зажат: отпустил — машина сразу выравнивается
   if (P.drift) {
     P.driftT = (Math.abs(beta) < 0.07 || v0 < 7 || (P.brk > 0.5 && !inp.hand)) ? (P.driftT || 0) + dt : 0;
     if (P.driftT > 0.3) { P.drift = 0; P.dd = 0; }
@@ -148,7 +149,7 @@ function sub(P, inp, env, h) {
   const FY = Fyr + Fyf * cd + Fxf * sd - drag * vy + gy;
   let MZ = S.a * (Fyf * cd + Fxf * sd) - S.b * Fyr;
   // стабилизация (как ESP): мягко гасит лишнее вращение; с ручником отключается — можно заносить
-  P.esp = Math.max(0, (P.esp ?? 1) + (inp.hand || D ? -h * 6 : h * 0.8)); const esp = Math.min(1, P.esp);
+  P.esp = Math.max(0, (P.esp ?? 1) + (inp.hand || D ? -h * 6 : h * 3)); const esp = Math.min(1, P.esp);
   const eb = braking && !inp.hand ? 1.8 : 1;          // при торможении стабилизация сильнее — машину не разворачивает
   if (v > 4 && esp > 0) {
     const rMax = mu * G / v * 1.55, ex = Math.abs(r) - rMax;

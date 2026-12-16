@@ -39,7 +39,7 @@ const VDEF = [
   [[-1700, 300, 24, 140], [-1950, -500, 48, 140], [-1780, -1560, 30, 140]],                                       // лесная
   [[600, 720, 8, 200], [760, 1050, 60, 200], [900, 1400, 140, 210], [1000, 1750, 215, 220], [1050, 1950, 235, 200]], // перевал
 ];
-const VAL = VDEF.map(P => P.slice(1).map((b, i) => { const a = P[i], dx = b[0] - a[0], dz = b[1] - a[1]; return { ax: a[0], az: a[1], dx, dz, L2: dx * dx + dz * dz, ha: a[2], hb: b[2], wa: a[3], wb: b[3] }; }));
+const VAL = VDEF.map((P, vi) => { const K = vi < 7 ? 1.35 : 1; return P.slice(1).map((b, i) => { const a = P[i], dx = b[0] - a[0], dz = b[1] - a[1]; return { ax: a[0], az: a[1], dx, dz, L2: dx * dx + dz * dz, ha: a[2], hb: b[2], wa: a[3] * K, wb: b[3] * K }; }); });   // долины шире — просторнее
 // вес долины (1 — дно) и высота дна
 function valley(x, z, o) {
   let W = 0, sw = 0, sf = 0;
@@ -71,12 +71,13 @@ function nat(x, z, road) {
   if (e < 1.45) h = Math.min(h, e < 1 ? SEA_Y - 1.2 - 22 * (1 - e * e) : SEA_Y - 1.2 + (e - 1) * 34);
   if (!road) {
     const px = x - BR.x, pz = z - BR.z, a = px * BR.d[0] + pz * BR.d[1], l = px * BR.n[0] + pz * BR.n[1];
-    if (Math.abs(a) < 80) { if (BR.y === null) BR.y = nat(BR.rx, BR.rz, true) - 0.4; h = Math.max(h, BR.y + barP(l) * (1 - ss(14, 75, Math.abs(a)))); }
+    if (Math.abs(a) < 80 && Math.abs(l) < 650) { if (BR.y === null) BR.y = nat(BR.rx, BR.rz, true) - 0.4; h = Math.max(h, BR.y + barP(l) * (1 - ss(14, 75, Math.abs(a))) * (1 - ss(170, 560, Math.abs(l)))); }   // ригель только поперёк своей долины
   }
   h += ss(2280, 2540, Math.max(Math.abs(x), Math.abs(z))) * 260;   // край карты — стена гор
   return h;
 }
-const snowW = (x, z, h) => ss(300, 350, h + (fbm(x * 0.01, z * 0.01, 2) - 0.5) * 60);
+const PASS_TOP = [1050, 1950];
+const snowW = (x, z, h) => ss(300, 350, h + (fbm(x * 0.01, z * 0.01, 2) - 0.5) * 60 + 125 * (1 - ss(300, 820, Math.hypot(x - PASS_TOP[0], z - PASS_TOP[1]))));   // у перевала — снежное плато
 const treeLine = (h, f) => 1 - ss(225, 290, h + (f - 0.5) * 50);
 
 // деревни: центр, радиус, главные здания
@@ -98,10 +99,10 @@ function roadDefs() {
   for (let i = 0; i < A.length - 1; i++) { const dx = A[i + 1][0] - A[i][0], dz = A[i + 1][1] - A[i][1], l = Math.hypot(dx, dz); seg.push({ x: A[i][0], z: A[i][1], dx: dx / l, dz: dz / l, l, s0: L }); L += l; }
   const at = s => { let g = seg[seg.length - 1]; for (const q of seg) if (s <= q.s0 + q.l) { g = q; break; } const t = s - g.s0; return [g.x + g.dx * t, g.z + g.dz * t, -g.dz, g.dx]; };
   const serp = [[558, 703], at(20).slice(0, 2)];
-  for (let s = 95, k = 0; s < L - 110; s += 100, k++) { const sd = k % 2 ? 1 : -1; for (const ds of [-28, 28]) { const [x, z, nx, nz] = at(s + ds); serp.push([x + nx * sd * 125, z + nz * sd * 125]); } }
+  for (let s = 110, k = 0; s < L - 130; s += 150, k++) { const sd = k % 2 ? 1 : -1; for (const ds of [-52, 0, 52]) { const [x, z, nx, nz] = at(s + ds); const w = ds ? 112 : 138; serp.push([x + nx * sd * w, z + nz * sd * w]); } }   // широкие шпильки (радиус ~55 м)
   serp.push(at(L - 40).slice(0, 2), at(L).slice(0, 2));
   const line = (a, b, ts) => ts.map(t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-  return [
+  const defs = [
     { pts: ring, closed: true, name: 'Озёрное кольцо' },
     { pts: [[0, -32], [10, -250], [60, -700], [10, -1050], [-110, -1400], [-60, -1850], [70, -2270]], name: 'Южное шоссе' },
     { pts: [[789, 420], [1000, 340], [1200, 300], [1500, 215], [1800, 100], [2050, 10], [2270, -70]], name: 'Западная долина' },
@@ -112,6 +113,23 @@ function roadDefs() {
     { pts: [[-1700, 300], [-1850, -100], [-1950, -500], [-1880, -1000], [-1775, -1560]], name: 'Лесная дорога' },
     { pts: serp, name: 'Перевал Шашкихорн' },
   ];
+  return [...defs, ...junctionLinks(defs)];
+}
+// плавные съезды на перекрёстках: где дорога упирается в другую под углом, добавляем дугу-«съезд» в каждую сторону
+function junctionLinks(defs) {
+  const cv = defs.map(d => { const c = new THREE.CatmullRomCurve3(d.pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), !!d.closed, 'centripetal'); return c.getSpacedPoints(Math.max(8, Math.round(c.getLength() / 3))); });
+  const out = [];
+  defs.forEach((d, di) => { if (d.closed) return; const P = cv[di];
+    for (const end of [0, 1]) { const J0 = end ? P[P.length - 1] : P[0], B = end ? P[P.length - 12] : P[11];
+      let best = null, bd = 15; cv.forEach((Q, qi) => { if (qi === di) return; for (let i = 1; i < Q.length - 1; i++) { const dd = Math.hypot(Q[i].x - J0.x, Q[i].z - J0.z); if (dd < bd) { bd = dd; best = [Q, i]; } } });
+      if (!best) continue;
+      const [Q, i] = best, J = Q[i], tl = Math.hypot(Q[i + 1].x - Q[i - 1].x, Q[i + 1].z - Q[i - 1].z), tx = (Q[i + 1].x - Q[i - 1].x) / tl, tz = (Q[i + 1].z - Q[i - 1].z) / tl;
+      const bl = Math.hypot(B.x - J.x, B.z - J.z), bx = (B.x - J.x) / bl, bz = (B.z - J.z) / bl;
+      for (const sd of [1, -1]) { const dx = tx * sd, dz = tz * sd, c = dx * bx + dz * bz; if (c > 0.82 || c < -0.55) continue;   // и так плавно / почти разворот
+        const th = Math.acos(Math.max(-1, Math.min(1, c))), R = 70 * Math.max(1, 1 + (th - Math.PI / 2) / (Math.PI / 6)), S = [J.x - dx * R, J.z - dz * R], E = [J.x + bx * R, J.z + bz * R], pts = [[S[0] - dx * 35, S[1] - dz * 35]];
+        for (let k = 0; k <= 6; k++) { const u = k / 6; pts.push([(1 - u) ** 2 * S[0] + 2 * u * (1 - u) * J.x + u * u * E[0], (1 - u) ** 2 * S[1] + 2 * u * (1 - u) * J.z + u * u * E[1]]); }
+        pts.push([E[0] + bx * 35, E[1] + bz * 35]); out.push({ pts, name: '', link: true }); } } });
+  return out;
 }
 
 // вывеска: градиент и надпись
@@ -137,6 +155,17 @@ function asphaltCanvas(W, H, draw) {
     gr.addColorStop(0, a + (0.05 + Math.random() * 0.08) + ')'); gr.addColorStop(1, a + '0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
   draw(g, W, H);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+// поля: ряды культур (вдоль u), тайл 9 × 9 м
+function fieldTex(kind) {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  const P = { wheat: ['#a88f4e', '#8a7038', '#c4aa6a'], rape: ['#a39a3e', '#66703a', '#b9ae55'], plow: ['#5a4332', '#3d2c20', '#735845'], young: ['#5a4634', '#557c33', '#71964a'] }[kind];
+  g.fillStyle = P[0]; g.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < 512; y += 16) { g.fillStyle = P[1]; g.globalAlpha = kind === 'young' ? 1 : 0.55; g.fillRect(0, y, 512, kind === 'young' ? 9 : 5); }
+  if (kind === 'young') { g.globalAlpha = 1; for (let y = 3; y < 512; y += 16) for (let x = 0; x < 512; x += 3) { g.fillStyle = Math.random() < 0.5 ? P[1] : P[2]; g.fillRect(x, y + Math.random() * 3, 2, 2 + Math.random() * 3); } }
+  g.globalAlpha = 1; for (let k = 0; k < 14000; k++) { g.fillStyle = Math.random() < 0.5 ? P[2] : P[1]; g.globalAlpha = 0.25 + Math.random() * 0.4; g.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 2, 2 + Math.random() * 5); }
+  g.globalAlpha = 1; for (let k = 0; k < 10; k++) { const x = Math.random() * 512, y = Math.random() * 512, r = 60 + Math.random() * 140, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${Math.random() < 0.5 ? '40,35,20' : '255,250,220'},0.12)`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 512, 512); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }
 // доски лодки: краска полосами, тёмные швы, потёртости
 function boatTex(paint, stripe) {
@@ -250,6 +279,8 @@ export class World {
     this.buildLake();
     this.buildEvents();
     this.buildSites();
+    this.buildFields();
+    this.buildFalls();
     this.buildDecor();
     this.buildCover();
     this.buildMap();
@@ -263,12 +294,12 @@ export class World {
     roadDefs().forEach((def, ri) => {
       const curve = new THREE.CatmullRomCurve3(def.pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), !!def.closed, 'centripetal');
       const len = curve.getLength(), n = Math.max(8, Math.round(len / 3)), pts = curve.getSpacedPoints(n);
-      this.roads.push({ i0: this.rs.length, n, closed: !!def.closed, name: def.name, len, step: len / n });
+      this.roads.push({ i0: this.rs.length, n, closed: !!def.closed, name: def.name, len, step: len / n, link: !!def.link });
       const pos = [], uv = [], lsp = [], idx = [], line = [];
       for (let i = 0; i <= n; i++) {
         const p = pts[i], q = pts[Math.min(n, i + 1)], o = pts[Math.max(0, i - 1)], tx0 = q.x - o.x, tz0 = q.z - o.z, tl = Math.hypot(tx0, tz0) || 1, tx = tx0 / tl, tz = tz0 / tl;
         const rx = -tz, rz = tx;      // вправо, как у трассы
-        for (const [u, tu] of [[-RW, 0], [RW, 1]]) { const x = p.x + rx * u, z = p.z + rz * u; pos.push(x, this.hR(x, z) + 0.04 + ri * 0.012, z); uv.push(tu, i * 3 / 24); lsp.push(0); }
+        for (const [u, tu] of [[-RW, 0], [RW, 1]]) { const x = p.x + rx * u, z = p.z + rz * u; pos.push(x, this.hR(x, z) + (def.link ? 0.025 : 0.04 + ri * 0.012), z); uv.push(def.link ? 0.47 + tu * 0.02 : tu, i * 3 / 24); lsp.push(0); }   // съезды — под основной дорогой, без разметки
         if (i) { const k = (i - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
         const s = { x: p.x, z: p.z, tx, tz, ri, y: this.hR(p.x, p.z) + 0.04 + ri * 0.012 }; const k = this.rs.length; this.rs.push(s);
         if (i % 4 === 0) line.push(p.x, p.z);
@@ -413,7 +444,7 @@ export class World {
     for (const [x, z, ry] of [[-66, 48, Math.PI * 0.9], [-104, 34, Math.PI * 1.05], [-140, 52, Math.PI * 0.95], [100, 22, Math.PI * 1.1]]) {
       const y = Math.max(SEA_Y + 3.4, nat(x, z, true)); S.houses.push({ kind: 'chalet', x, z, y, ry, far: 1600 }); this.addPad(x, z, 18, 17, ry, y, false, 10); this.occ.push({ x, z, r: 12 }); }
     // ---- деревни: главные здания у центра, дома вдоль дорог фасадом к дороге ----
-    const near = (x, z) => { let b = null, bd = 1e18; for (const p of this.rs) { const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; b = p; } } return b; };
+    const near = (x, z) => { let b = null, bd = 1e18; for (const p of this.rs) { if (this.roads[p.ri].link) continue; const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; b = p; } } return b; };
     const put = (kind, p, off, far = 1500, extra = 4) => {
       const D = this.dims(kind); if (!D) return false;
       const back = D.max.z - D.min.z, wid = D.max.x - D.min.x, sgn = Math.sign(off), o = (RW + extra + back / 2) * sgn + (off - sgn), [x, z] = this.side(p, o), r = Math.hypot(back, wid) / 2;
@@ -424,7 +455,7 @@ export class World {
     for (const v of VIL) {
       if (v.hall.length) { const p = near(v.x, v.z); v.hall.forEach((k, i) => { for (let tries = 0; tries < 8; tries++) { const ri = p.ri, R = this.roads[ri], k0 = this.rs.indexOf(p) - R.i0 + (i ? 1 : -1) * (14 + tries * 9); const q = this.rs[R.i0 + Math.max(0, Math.min(R.n, k0))]; if (put(k, q, i % 2 ? -1 : 1, 2600, 6)) break; } }); }
       this.roads.forEach((R, ri) => {
-        if (R.name === 'Перевал Шашкихорн') return;
+        if (R.name === 'Перевал Шашкихорн' || R.link) return;
         let acc = [30, 50];
         for (let i = 0; i <= R.n; i++) { const p = this.rs[R.i0 + i], dc = Math.hypot(p.x - v.x, p.z - v.z); if (dc > v.r * 0.95 || Math.abs(p.k) > 0.3) continue;
           for (const sd of [0, 1]) { acc[sd] -= R.step; if (acc[sd] > 0) continue; acc[sd] = rr(36, 56) * (dc > v.r * 0.6 ? 1.4 : 1);
@@ -441,6 +472,21 @@ export class World {
         for (let i = 0; i <= R.n; i++) { const p = this.rs[R.i0 + i]; if (Math.hypot(p.x - v.x, p.z - v.z) > v.r * 0.85) continue; la -= R.step; if (la > 0) continue; la = 36; sd = -sd;
           const [x, z] = this.side(p, (RW + 1.6) * sd); if (this.nearRoad(x, z) < RW + 1.2) continue; S.lamps.push({ x, z, ry: Math.atan2(sd * p.tz, -sd * p.tx) }); }
       });
+    }
+    // ---- поля: пшеница, рапс, пашня, всходы — лоскутами вдоль южных долин ----
+    S.fields = [];
+    for (const rn of ['Луговая', 'Южное шоссе', 'Обердорфская']) {
+      const ri = this.rid(rn), R = this.roads[ri]; let sd = 1;
+      for (let d = 220; d < R.len - 150; d += rr(120, 200)) {
+        const p = this.at(ri, d / R.len); sd = -sd; if (Math.abs(p.k) > 0.12) continue;
+        const w = rr(110, 170), dd = rr(60, 95), [x, z] = this.side(p, (RW + 7 + dd / 2) * sd), r = Math.hypot(w, dd) / 2;
+        if (Math.hypot(x, z) < 400 || vilW(x, z) > 0.2) continue;
+        let ok = this.occFree(x, z, r * 0.9), lo = 1e9, hi = -1e9;
+        for (let a = -1; a <= 1; a += 0.25) for (let b = -1; b <= 1; b += 0.5) { const cx = x + p.tx * a * w / 2 - p.tz * b * dd / 2 * sd, cz = z + p.tz * a * w / 2 + p.tx * b * dd / 2 * sd, h = nat(cx, cz); lo = Math.min(lo, h); hi = Math.max(hi, h); if (Math.abs(b) === 1 && this.nearRoad(cx, cz) < RW + 3) ok = false; }
+        if (hi - lo > 5) ok = false;   // только ровная долина, не склон
+        if (!ok) continue;
+        S.fields.push({ x, z, w, d: dd, tx: p.tx, tz: p.tz, sd, kind: ['wheat', 'wheat', 'rape', 'plow', 'young'][Math.floor(rnd() * 5)] }); this.occ.push({ x, z, r: r * 0.85 });
+      }
     }
     // ---- пастбища вдоль долин: забор, коровы, рулоны сена ----
     for (const rn of ['Южное шоссе', 'Восточная долина', 'Западная долина', 'Обердорфская', 'Луговая', 'Озёрное кольцо', 'Лесная дорога']) {
@@ -468,9 +514,12 @@ export class World {
   inst(name, items, o = {}) {   // много одинаковых: InstancedMesh на каждую часть модели
     const parts = this.part(name); if (!parts || !items.length) return;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sv = new THREE.Vector3();
-    for (const [g, m] of parts) { const im = new THREE.InstancedMesh(g, m, items.length);
-      items.forEach((it, i) => im.setMatrixAt(i, m4.compose(v.set(it.x, it.y, it.z), q.setFromEuler(e.set(0, it.ry, 0)), sv.set((it.m || 1) * (it.sc || 1), it.sc || 1, it.sc || 1))));
-      im.castShadow = o.shadow !== false; im.receiveShadow = true; im.computeBoundingSphere(); this.group.add(im); }
+    // участками по 600 м: невидимые и дальние участки не рисуются (и не попадают в тени)
+    const tiles = new Map(); for (const it of items) { const key = Math.floor((it.x + HALF) / 600) * 100 + Math.floor((it.z + HALF) / 600); let L = tiles.get(key); if (!L) tiles.set(key, L = []); L.push(it); }
+    for (const L of tiles.values()) { let cx = 0, cz = 0; for (const it of L) { cx += it.x / L.length; cz += it.z / L.length; }
+      for (const [g, m] of parts) { const im = new THREE.InstancedMesh(g, m, L.length);
+        L.forEach((it, i) => im.setMatrixAt(i, m4.compose(v.set(it.x, it.y, it.z), q.setFromEuler(e.set(0, it.ry, 0)), sv.set((it.m || 1) * (it.sc || 1), it.sc || 1, it.sc || 1))));
+        im.castShadow = o.shadow !== false; im.receiveShadow = true; im.computeBoundingSphere(); this.group.add(im); this.big.push({ o: im, x: cx, z: cz, far: (o.far || 1300) + 450 }); } }
     if (o.col !== false) { const fp = this.footprint(parts); for (const it of items) { const c = Math.cos(it.ry), s = Math.sin(it.ry), sc = it.sc || 1, mx = it.m || 1; for (const [lx, lz] of fp) this.col.push({ x: it.x + (lx * mx * c + lz * s) * sc, z: it.z + (-lx * mx * s + lz * c) * sc, r: o.r || 0.5 }); } }
   }
   buildSites() {
@@ -572,7 +621,7 @@ export class World {
     add(mergeGeometries(stops), std(0xd6d3cb, { roughness: 0.85 }), 0, 0, 0, 0, true);
     // деревья, кусты и фонари на островках
     const tr = ins.filter(o => !o.end), en = ins.filter(o => o.end);
-    this.inst(this.part('stree') ? 'stree' : 'itree', tr.map(o => ({ x: o.x, y: Y + 0.12, z: o.z, ry: rnd() * 6.28, sc: 0.75 })), { r: 0.4 });
+    this.inst(this.part('stree_m') ? 'stree_m' : this.part('itree_m') ? 'itree_m' : 'stree', tr.map(o => ({ x: o.x, y: Y + 0.12, z: o.z, ry: rnd() * 6.28, sc: 0.75 })), { r: 0.4 });
     this.inst('shrub4', [...tr, ...en].flatMap(o => [-1, 1].map(k => ({ x: o.x + rr(-0.4, 0.4), y: Y + 0.12, z: o.z + k * 1.6, ry: rnd() * 6.28, sc: rr(0.7, 0.95) }))), { col: false });
     this.inst('lamp', en.map(o => ({ x: o.x, y: Y + 0.12, z: o.z, ry: 0, sc: 1.25 })), { r: 0.3 });
     // машины на местах: передом к островку/проезду по-разному, свободные места рядом со стартом
@@ -640,6 +689,65 @@ export class World {
     }
   }
 
+  // ---------- водопад: каскад по самому крутому склону над северным берегом, пена, водяная пыль ----------
+  buildFalls() {
+    const grad = (x, z) => [(this.gH(x + 2, z) - this.gH(x - 2, z)) / 4, (this.gH(x, z + 2) - this.gH(x, z - 2)) / 4];
+    let best = null;
+    for (let x = -460; x <= 460; x += 20) {
+      let z = LAKE.z; while (z < LAKE.z + 800 && lakeE(x, z) < 1.0) z += 4;
+      const path = [[x, z]]; let px = x, pz = z, steep = 0;
+      for (let k = 0; k < 220; k++) { const [gx, gz] = grad(px, pz), gl = Math.hypot(gx, gz); if (gl < 0.08 && k > 90) break; px += gx / (gl || 1) * 3; pz += gz / (gl || 1) * 3; path.push([px, pz]); if (gl > 0.9) steep += 3; if (this.gH(px, pz) > 175) break; }
+      const top = this.gH(px, pz), sc = steep + top * 0.3;
+      if (top > 70 && steep > 20 && (!best || sc > best.sc)) best = { sc, path: path.reverse() };
+    }
+    if (!best) return;
+    // лента воды сверху вниз; у дороги — под мостиком-трубой (лента прерывается)
+    const P = best.path, pos = [], uv = [], st = [], idx = []; let v = 0, open = false, base = 0;
+    for (let i = 0; i < P.length; i++) { const [x, z] = P[i], q = P[Math.min(P.length - 1, i + 1)], o = P[Math.max(0, i - 1)], tx = q[0] - o[0], tz = q[1] - o[1], tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
+      const t = i / (P.length - 1), w = 5 + 6 * t, h = this.gH(x, z), [gx, gz] = grad(x, z), sl = Math.min(1, Math.hypot(gx, gz) / 1.2);
+      if (i) v += Math.hypot(x - P[i - 1][0], z - P[i - 1][1]) / 8;
+      const road = this.nearRoad(x, z) < RW + 3, wet = lakeE(x, z) < 0.99;
+      if (road || wet) { open = false; continue; }
+      const k = pos.length / 3;
+      for (const [sd, u] of [[-1, 0], [1, 1]]) { const ex = x + nx * w * sd, ez = z + nz * w * sd; pos.push(ex, Math.max(this.gH(ex, ez), h) + 0.3 + sl * 0.4, ez); uv.push(u, v); st.push(sl); }
+      if (open) idx.push(k - 2, k, k - 1, k - 1, k, k + 1); open = true; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('steep', new THREE.Float32BufferAttribute(st, 1)); g.setIndex(idx); g.computeVertexNormals();
+    const U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uT: { value: 0 }, tN: { value: TEX.noise }, uAmb: { value: new THREE.Color(0.6, 0.65, 0.7) } }]);
+    const mat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
+      vertexShader: `attribute float steep; varying vec2 vUv; varying float vS;
+        #include <fog_pars_vertex>
+        void main() { vUv = uv; vS = steep; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+        }`,
+      fragmentShader: `uniform float uT; uniform sampler2D tN; uniform vec3 uAmb; varying vec2 vUv; varying float vS;
+        #include <fog_pars_fragment>
+        void main() {
+          float sp = mix(0.6, 3.2, vS);
+          float a1 = texture2D(tN, vec2(vUv.x * 1.3, vUv.y * 0.9 - uT * sp)).r, a2 = texture2D(tN, vec2(vUv.x * 2.7 + 0.3, vUv.y * 2.1 - uT * sp * 1.4)).b;
+          float streak = smoothstep(0.35, 0.75, a1 * 0.6 + a2 * 0.5);
+          float a3 = texture2D(tN, vec2(vUv.x * 0.6 + 0.7, vUv.y * 0.35 - uT * sp * 0.6)).g;
+          float foam = clamp(vS * 0.3 + streak * 0.9 + (a3 - 0.5) * 0.5, 0.0, 1.0);
+          vec3 water = vec3(0.22, 0.42, 0.46), white = vec3(0.93, 0.96, 1.0);
+          vec3 col = mix(water, white, foam) * (uAmb * 1.25 + 0.15) * (0.85 + 0.3 * a2);
+          float edge = smoothstep(0.0, 0.3, vUv.x + (a3 - 0.5) * 0.15) * smoothstep(1.0, 0.7, vUv.x - (a1 - 0.5) * 0.15);
+          gl_FragColor = vec4(col, edge * mix(0.45, 0.95, foam));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+        }` });
+    TEX.noise.wrapS = TEX.noise.wrapT = THREE.RepeatWrapping; TEX.noise.needsUpdate = true;
+    const m = new THREE.Mesh(g, mat); m.renderOrder = 3; this.group.add(m); this.fallsMat = mat;
+    // водяная пыль у крутых ступеней и у подножия
+    const c = document.createElement('canvas'); c.width = c.height = 128; { const gg = c.getContext('2d'), gr = gg.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); gg.fillStyle = gr; gg.fillRect(0, 0, 128, 128); }
+    const mt = new THREE.CanvasTexture(c), mists = [];
+    for (let i = 2; i < P.length - 2; i += 5) { const [x, z] = P[i], [gx, gz] = grad(x, z); if (Math.hypot(gx, gz) < 0.75 || this.nearRoad(x, z) < RW + 6) continue;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mt, transparent: true, depthWrite: false, opacity: 0.5, fog: true })); sp.position.set(x, this.gH(x, z) + 4, z); sp.scale.setScalar(18); this.group.add(sp); mists.push(sp); }
+    this.anim.push((dt, t) => { mat.uniforms.uT.value = t; mists.forEach((sp, i) => { const k = Math.sin(t * 0.8 + i * 1.7); sp.material.opacity = 0.3 + 0.12 * k; sp.scale.setScalar(17 + 3 * k); }); });
+    const mid = P[Math.floor(P.length * 0.35)]; this.falls = { x: mid[0], z: mid[1] };
+    // без деревьев на самом потоке
+    for (let i = 0; i < P.length; i += 4) this.noDecor.push({ x: P[i][0], z: P[i][1], r: 9 });
+  }
+
   // ---------- озеро: зеркальное отражение гор, волны, глубина (бирюза у берега → тёмная синь), блик солнца, пена у кромки ----------
   buildLake() {
     const W = 1960, D = 1060, cx = LAKE.x, cz = LAKE.z, x0 = cx - W / 2, z0 = cz - D / 2;
@@ -689,7 +797,7 @@ export class World {
           #include <colorspace_fragment>
           #include <fog_fragment>
         }` };
-    const q = this.renderer ? Math.min(1024, Math.max(512, Math.round(this.renderer.domElement.width * 0.5))) : 768;
+    const q = this.renderer ? Math.min(768, Math.max(384, Math.round(this.renderer.domElement.width * 0.38))) : 640;
     const w = new Reflector(new THREE.PlaneGeometry(W, D), { shader, textureWidth: q, textureHeight: Math.round(q * 0.6), clipBias: 0.002, multisample: 0 });
     w.rotation.x = -Math.PI / 2; w.position.set(cx, SEA_Y, cz);
     const m = w.material; m.fog = true; m.transparent = true; m.depthWrite = false;
@@ -697,11 +805,12 @@ export class World {
     if (TEX.noiseN) { TEX.noiseN.wrapS = TEX.noiseN.wrapT = THREE.RepeatWrapping; }
     // отражение — без травы и цветов (слой 1) и только когда камера над водой
     const draw = w.onBeforeRender;
-    w.onBeforeRender = (r, sc, cam) => { if (cam.position.y < SEA_Y + 0.2 || !this.reflOn) return; draw(r, sc, cam); };
+    w.onBeforeRender = (r, sc, cam) => { const u = m.uniforms.uRefl, e = lakeE(cam.position.x, cam.position.z), on = cam.position.y > SEA_Y + 0.2 && this.reflOn && (e < 3.2 || this.mapOn);
+      u.value = on ? 1 : 0; if (on) draw(r, sc, cam); };   // вдали от озера отражение не считаем — вода просто цвета глубины
     w.renderOrder = 2; this.reflOn = true; this.lake3 = w; this.group.add(w);
   }
   // свет и время — из main (солнце, небо)
-  waterSync(t, sunDir, sunC, sunI, amb) { const u = this.lake3?.material.uniforms; if (!u) return; u.uT.value = t; u.uSunDir.value.copy(sunDir); u.uSunC.value.copy(sunC); u.uSunI.value = sunI / 3; u.uAmb.value.copy(amb); }
+  waterSync(t, sunDir, sunC, sunI, amb) { const u = this.lake3?.material.uniforms; if (!u) return; u.uT.value = t; u.uSunDir.value.copy(sunDir); u.uSunC.value.copy(sunC); u.uSunI.value = sunI / 3; u.uAmb.value.copy(amb); if (this.fallsMat) this.fallsMat.uniforms.uAmb.value.copy(amb); }
 
   // ---------- испытания: метки на дороге ----------
   buildEvents() {
@@ -737,7 +846,7 @@ export class World {
   // подписи на карте: деревни, озеро, перевал, акведук
   get labels() {
     return [...VIL.map(v => ({ name: v.name, x: v.x, z: v.z, kind: 'vil' })), { name: 'Озеро Шашкизее', x: LAKE.x, z: LAKE.z + 40, kind: 'lake' },
-      ...(this.passTop ? [{ name: 'Перевал Шашкихорн', x: this.passTop.x, z: this.passTop.z, kind: 'peak' }] : []), { name: 'Акведук', x: BR.x, z: BR.z, kind: 'poi' }];
+      ...(this.passTop ? [{ name: 'Перевал Шашкихорн', x: this.passTop.x, z: this.passTop.z, kind: 'peak' }] : []), { name: 'Акведук', x: BR.x, z: BR.z, kind: 'poi' }, ...(this.falls ? [{ name: 'Водопад', x: this.falls.x, z: this.falls.z, kind: 'poi' }] : [])];
   }
   // картинка карты мира (север вверху; x — влево, как видит водитель, едущий на север)
   buildMap() {
@@ -777,12 +886,13 @@ export class World {
     // ели: вблизи полная модель, дальше упрощённая, вдали — картинка
     for (let i = 1; i <= 8; i++) { const n = 'fir' + i, p = this.part(n), pm = this.part(n + '_m'); if (!p) continue;
       for (const [, m] of [...p, ...(pm || [])]) if (m.side === THREE.DoubleSide && !m.userData.sw) { m.userData.sw = 1; sway(m, 3, 0.008, 'fir'); }
-      const k = kind(n, p, [this.bake(pm || p, i < 4 ? 384 : 256)].filter(Boolean), i < 4 ? 0.7 : i < 7 ? 0.5 : 0.3, 55, 16); k.tiers = [[p, 55, i < 7 ? 16 : 40], [pm || p, 175, i < 7 ? 130 : 200]]; }
+      const k = kind(n, p, [this.bake(pm || p, i < 4 ? 384 : 256)].filter(Boolean), i < 4 ? 0.7 : i < 7 ? 0.5 : 0.3, 55, 16); k.tiers = [[p, 50, i < 7 ? 12 : 30], [pm || p, 160, i < 7 ? 110 : 160]]; }
     for (const n of ['itree', 'stree']) { const p = this.part(n), pm = this.part(n + '_m'); if (!p) continue; for (const [, m] of [...p, ...(pm || [])]) if (m.side === THREE.DoubleSide && !m.userData.sw) { m.userData.sw = 1; sway(m, 2.5, 0.012, n); }
-      const k = kind(n, p, [this.bake(p, 384)].filter(Boolean), 0.5, 45, 24); if (pm) k.tiers = [[p, 45, 24], [pm, 150, 140]]; }
-    for (const n of ['shrub4', 'shrubA', 'shrubB', 'fernA', 'fernB']) { const p = this.part(n); if (!p) continue; for (const [, m] of p) if (!m.userData.sw) { m.userData.sw = 1; sway(m, 0.2, 0.05, n); } kind(n, p, [], 0, n.startsWith('fern') ? 90 : 150, 900); }
-    const st = this.part('stump'); if (st) kind('stump', st, [], 0.4, 120, 300);
-    if (RK) for (const n of ['namaqualand_boulder_02', 'namaqualand_boulder_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'dead_tree_trunk_02', 'coast_rocks_05']) if (RK[n]) { kind(n, RK[n].hi, RK[n].lo, 0); kind(n + '@s', RK[n].snowHi, RK[n].snowLo, 0); K[n + '@s'].rk = n; K[n].rk = n; }
+      const k = kind(n, p, [this.bake(p, 384)].filter(Boolean), 0.5, 45, 24); if (pm) k.tiers = [[p, 32, 8], [pm, 140, 90]]; }
+    for (const n of ['shrub4', 'shrubA', 'shrubB', 'fernA', 'fernB']) { const p = this.part(n); if (!p) continue; for (const [, m] of p) if (!m.userData.sw) { m.userData.sw = 1; sway(m, 0.2, 0.05, n); } kind(n, p, [], 0, n.startsWith('fern') ? 55 : n === 'shrub4' ? 70 : 85, n.startsWith('fern') ? 300 : n === 'shrub4' ? 260 : 320); }
+    const st = this.part('stump'); if (st) kind('stump', st, [], 0.4, 80, 140);
+    if (RK) for (const n of ['namaqualand_boulder_02', 'namaqualand_boulder_05', 'rock_moss_set_01', 'rock_face_01', 'mountainside', 'dead_tree_trunk_02', 'coast_rocks_05']) if (RK[n]) { kind(n, RK[n].hi, [], 0); kind(n + '@s', RK[n].snowHi, [], 0); K[n + '@s'].rk = n; K[n].rk = n;
+      K[n].tiers = [[RK[n].hi, 90, 90], [RK[n].lo, 650, 420]]; K[n + '@s'].tiers = [[RK[n].snowHi, 90, 90], [RK[n].snowLo, 650, 420]]; }   // камни: вблизи подробные, до 650 м — упрощённые, дальше не рисуются
     const has = n => !!K[n], pick = a => { const l = a.filter(has); return l.length ? l[Math.floor(rnd() * l.length)] : null; };
     const place = (name, x, z, sc, hgt, snow) => {
       if (!name) return; if (snow && K[name + '@s']) name += '@s'; const k = K[name], y = this.gH(x, z), rk = k.rk && RK[k.rk];
@@ -793,7 +903,7 @@ export class World {
     };
     const S = 9.5, PAD = this.pads, ND = this.noDecor;
     const nearPad = (x, z) => { for (const p of PAD) { const dx = x - p.x, dz = z - p.z; if (dx * dx + dz * dz < p.R2 * 0.8) return true; } for (const o of ND) if ((x - o.x) ** 2 + (z - o.z) ** 2 < o.r * o.r) return true; return false; };
-    const inPasture = (x, z) => { for (const P of this.sites.pastures) { const dx = x - P.x, dz = z - P.z; if (Math.abs(dx * P.tx + dz * P.tz) < P.w / 2 + 3 && Math.abs(dx * P.tz - dz * P.tx) < P.d / 2 + 3) return true; } return false; };
+    const inPasture = (x, z) => { for (const P of [...this.sites.pastures, ...this.sites.fields]) { const dx = x - P.x, dz = z - P.z; if (Math.abs(dx * P.tx + dz * P.tz) < P.w / 2 + 3 && Math.abs(dx * P.tz - dz * P.tx) < P.d / 2 + 3) return true; } return false; };
     const big = ['fir1', 'fir2', 'fir3'], mid = ['fir4', 'fir5', 'fir6'], small = ['fir7', 'fir8'];
     for (let z = -HALF + 20; z < HALF - 20; z += S) for (let x = -HALF + 20; x < HALF - 20; x += S) {
       const px = x + rr(-4, 4), pz = z + rr(-4, 4), u = rnd();
@@ -833,7 +943,7 @@ export class World {
         im.castShadow = !lod; im.receiveShadow = true; im.computeBoundingSphere(); this.group.add(im);
       }
       if (lod) {
-        const tiers = k.tiers.map(([parts, RN, cap0], ti) => { const cap = Math.min(k.items.length, cap0); return { RN, cap, meshes: parts.map(([g, m]) => { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.castShadow = ti === 0 || k.tiers.length === 1; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; }) }; });
+        const tiers = k.tiers.map(([parts, RN, cap0], ti) => { const cap = Math.min(k.items.length, cap0); return { RN, cap, meshes: parts.map(([g, m]) => { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; if (ti === 0) im.layers.set(1); im.castShadow = ti === 0 || k.tiers.length === 1; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; }) }; });
         const grid = new Map(); k.items.forEach((it, i) => { const key = Math.floor((it.z + HALF) / 64) * 100 + Math.floor((it.x + HALF) / 64); let L = grid.get(key); if (!L) grid.set(key, L = []); L.push(i); });
         this.kinds.push({ k, tiers, grid, RH });
       }
@@ -868,6 +978,23 @@ export class World {
       this.cover.push({ n, grass: n.startsWith('grass'), meshes, cap: meshes[0].instanceMatrix.count });
     }
   }
+  inField(x, z) { for (const P of this.sites.fields) { const dx = x - P.x, dz = z - P.z; if (Math.abs(dx * P.tx + dz * P.tz) < P.w / 2 - 1 && Math.abs(dx * P.tz - dz * P.tx) < P.d / 2 - 1) return true; } return false; }
+  // поля: сетка по рельефу с текстурой рядов
+  buildFields() {
+    const T = {}, tex = kind => T[kind] || (T[kind] = fieldTex(kind));
+    const by = {};
+    for (const F of this.sites.fields) {
+      const NU = 18, NV2 = 10, pos = [], uv = [], idx = [], vx = -F.tz * F.sd, vz = F.tx * F.sd;
+      for (let j = 0; j <= NV2; j++) for (let i = 0; i <= NU; i++) { const a = (i / NU - 0.5) * F.w, b = (j / NV2 - 0.5) * F.d, x = F.x + F.tx * a + vx * b, z = F.z + F.tz * a + vz * b;
+        pos.push(x, this.gH(x, z) + 0.07, z); uv.push(a / 9, b / 9); if (i && j) { const k = j * (NU + 1) + i; idx.push(k - NU - 2, k - 1, k - NU - 1, k - NU - 1, k - 1, k); } }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      (by[F.kind] = by[F.kind] || []).push(g);
+    }
+    for (const [k, gs] of Object.entries(by)) { const m = new THREE.Mesh(mergeGeometries(gs), new THREE.MeshStandardMaterial({ map: tex(k), roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })); m.receiveShadow = true; this.group.add(m); }
+    // на скошенной пшенице — рулоны
+    const hay = []; for (const F of this.sites.fields) if (F.kind === 'wheat' && hash(Math.round(F.x), Math.round(F.z)) < 0.5) for (let k = 0; k < 6; k++) { const a = (hash(k, Math.round(F.x)) - 0.5) * F.w * 0.8, b = (hash(Math.round(F.z), k) - 0.5) * F.d * 0.8, x = F.x + F.tx * a - F.tz * F.sd * b, z = F.z + F.tz * a + F.tx * F.sd * b; hay.push({ x, z, y: this.gH(x, z), ry: hash(k, k) * 6.28, wrap: false }); }
+    this.buildHay(hay);
+  }
   refreshCover(x, z) {
     if (!this.cover?.length) return;
     const C = 5, RC = 62, ci = Math.floor(x / C), cj = Math.floor(z / C), rc = Math.ceil(RC / C);
@@ -877,6 +1004,7 @@ export class World {
     const put = (c, px, py, pz, ry, s) => { const n = cnt.get(c); if (n >= c.cap) return; m4.compose(v.set(px, py, pz), q.setFromEuler(e.set(0, ry, 0)), sv.setScalar(s)); for (const im of c.meshes) im.setMatrixAt(n, m4); cnt.set(c, n + 1); };
     for (let j = cj - rc; j <= cj + rc; j++) for (let i = ci - rc; i <= ci + rc; i++) {
       const cx = (i + 0.5) * C, cz = (j + 0.5) * C, dd = (cx - x) ** 2 + (cz - z) ** 2; if (dd > RC * RC) continue;
+      if (this.inField(cx, cz)) continue;
       const f = fbm(cx * 0.01 + 3, cz * 0.01, 2), h0 = this.gH(cx, cz);
       const dens = (0.6 + f * 0.9) * (1 - snowW(cx, cz, h0)) * (1 - ss(200, 250, h0) * 0.6);
       if (dens < 0.08) continue;
@@ -909,7 +1037,7 @@ export class World {
     for (let tries = 0; tries < 30; tries++) {
       const a = rnd() * 6.28, d = rr(far ? 380 : 90, far ? 720 : 600), x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d, p = this.nearestSampleFast(x, z); if (!p) continue;
       const R = this.roads[p.ri], k = this.rs.indexOf(p) - R.i0;
-      if (Math.hypot(p.x - px, p.z - pz) < (far ? 330 : 80)) continue;
+      if (R.link || Math.hypot(p.x - px, p.z - pz) < (far ? 330 : 80)) continue;
       if (this.npcs.some(o => o !== c && o.ri === p.ri && Math.abs(o.k - k) * R.step < 60)) continue;
       const pass = R.name === 'Перевал Шашкихорн';
       Object.assign(c, { ri: p.ri, k, dir: rnd() < 0.5 ? 1 : -1, vmax: pass ? rr(9, 13) : rr(16, 25), lane: pass || rnd() < 0.7 ? 5.25 : 1.75, stop: 0 }); c.v = c.vmax; c.mesh.visible = true; return true;
