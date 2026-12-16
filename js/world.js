@@ -57,6 +57,30 @@ function roadDefs() {
   ];
 }
 
+// вывеска: градиент и надпись
+function sign(text, sub, w, h, bg) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, w, h); for (const [s, col] of bg) gr.addColorStop(s, col); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${Math.round(h * (sub ? 0.36 : 0.5))}px system-ui, sans-serif`; g.fillText(text, w / 2, h * (sub ? 0.4 : 0.52));
+  if (sub) { g.font = `700 ${Math.round(h * 0.16)}px system-ui, sans-serif`; g.fillText(sub, w / 2, h * 0.76); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+// испытания как на фестивале: радары скорости, зоны дрифта, скоростные зоны (road — номер дороги, t — доля её длины)
+const EVENTS = [
+  { type: 'radar', name: 'Радар «Пески»', road: 1, t: 0.62 },
+  { type: 'radar', name: 'Радар «Северное кольцо»', road: 0, t: 0.2 },
+  { type: 'radar', name: 'Радар «Пляж»', road: 6, t: 0.45 },
+  { type: 'radar', name: 'Радар «Лес»', road: 2, t: 0.55 },
+  { type: 'radar', name: 'Радар «Западное кольцо»', road: 0, t: 0.52 },
+  { type: 'drift', name: 'Дрифт-зона «Серпантин»', road: 5, t0: 0.03, t1: 0.95 },
+  { type: 'drift', name: 'Дрифт-зона «Дюны»', road: 4, t0: 0.04, t1: 0.5 },
+  { type: 'drift', name: 'Дрифт-зона «Холмы»', road: 2, t0: 0.12, t1: 0.42 },
+  { type: 'speed', name: 'Скоростная зона «Кольцо»', road: 0, t0: 0.62, t1: 0.74 },
+  { type: 'speed', name: 'Скоростная зона «К морю»', road: 3, t0: 0.25, t1: 0.85 },
+  { type: 'speed', name: 'Скоростная зона «Восток»', road: 0, t0: 0.9, t1: 0.99 },
+];
+export const EV_COL = { radar: '#ff9a1f', drift: '#ff3d7f', speed: '#2ad0ff' };
+
 export class World {
   constructor(scene, road) {
     this.scene = scene; this.road = road; this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group);
@@ -106,15 +130,19 @@ export class World {
     this.buildRoads();
     this.buildTerrain();
     this.buildHub();
+    this.buildEvents();
     this.buildDecor();
+    this.buildMap();
     this.group.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.receiveShadow = true; });
     this.ms = performance.now() - t0;
   }
   buildRoads() {
     const M = this.road.M, ribbons = []; this.rs = []; this.rg = new Map(); this.lines = [];
+    this.roads = [];
     roadDefs().forEach((def, ri) => {
       const curve = new THREE.CatmullRomCurve3(def.pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), !!def.closed, 'centripetal');
       const len = curve.getLength(), n = Math.max(8, Math.round(len / 3)), pts = curve.getSpacedPoints(n);
+      this.roads.push({ i0: this.rs.length, n, closed: !!def.closed, name: def.name, len });
       const pos = [], uv = [], lsp = [], idx = [], line = [];
       for (let i = 0; i <= n; i++) {
         const p = pts[i], q = pts[Math.min(n, i + 1)], o = pts[Math.max(0, i - 1)], tx0 = q.x - o.x, tz0 = q.z - o.z, tl = Math.hypot(tx0, tz0) || 1, tx = tx0 / tl, tz = tz0 / tl;
@@ -182,13 +210,6 @@ export class World {
     for (let i = 0; i < 14; i++) lines.push(new THREE.PlaneGeometry(0.15, 5.5).rotateX(-Math.PI / 2).translate(-40 + i * 3, Y + 0.06, -58));
     add(mergeGeometries(lines), lineM, 0, 0, 0, 0, false);
     // текстура-вывеска
-    const sign = (text, sub, w, h, bg) => {
-      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
-      const gr = g.createLinearGradient(0, 0, w, h); for (const [s, col] of bg) gr.addColorStop(s, col); g.fillStyle = gr; g.fillRect(0, 0, w, h);
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${Math.round(h * (sub ? 0.36 : 0.5))}px system-ui, sans-serif`; g.fillText(text, w / 2, h * (sub ? 0.4 : 0.52));
-      if (sub) { g.font = `700 ${Math.round(h * 0.16)}px system-ui, sans-serif`; g.fillText(sub, w / 2, h * 0.76); }
-      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
-    };
     const HZ = [[0, '#ff2d87'], [0.5, '#ff7a1a'], [1, '#ffd02a']];
     // сцена с большим экраном
     { const x = 0, z = 92, ry = Math.PI;
@@ -263,6 +284,66 @@ export class World {
       const d = m.userData; this.col.push({ x, z: z - (d.len || 4.6) * 0.25, r: (d.wid || 1.9) * 0.55 }, { x, z: z + (d.len || 4.6) * 0.25, r: (d.wid || 1.9) * 0.55 });
     }
   }
+
+  // ---------- испытания: метки на дороге ----------
+  at(road, t) { const r = this.roads[road], k = r.i0 + Math.min(r.n, Math.max(0, Math.round(t * r.n))); return this.rs[k]; }
+  buildEvents() {
+    const G = new THREE.Group(); this.group.add(G); this.events = [];
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1c1d22, roughness: 0.5 });
+    const mats = {}, M = (type, sub) => mats[type] || (mats[type] = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 1, side: THREE.DoubleSide,
+      emissiveMap: sign({ radar: 'РАДАР', drift: 'ДРИФТ-ЗОНА', speed: 'СКОРОСТНАЯ ЗОНА' }[type], sub, 1024, 256, { radar: [[0, '#ff6a00'], [1, '#ffb21f']], drift: [[0, '#ff2d87'], [1, '#ff7a1a']], speed: [[0, '#1f6bff'], [1, '#2ad0ff']] }[type]) }));
+    const box = (w, h, d, m, x, y, z, ry) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.y = ry; o.castShadow = true; G.add(o); return o; };
+    // арка поперёк дороги в точке p
+    const arch = (p, type, sub) => {
+      const y = this.hR(p.x, p.z), rx = -p.tz, rz = p.tx, ry = Math.atan2(p.tx, p.tz);
+      for (const s of [-1, 1]) { box(1.2, 8, 1.2, dark, p.x + rx * 13 * s, y + 4, p.z + rz * 13 * s, ry); this.col.push({ x: p.x + rx * 13 * s, z: p.z + rz * 13 * s, r: 1 }); }
+      box(27, 2.4, 0.8, dark, p.x, y + 8.4, p.z, ry);
+      for (const f of [1, -1]) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(25, 2.2), M(type, sub)); pl.position.set(p.x + p.tx * 0.45 * f, y + 8.4, p.z + p.tz * 0.45 * f); pl.rotation.y = ry + (f > 0 ? 0 : Math.PI); G.add(pl); }
+    };
+    for (const d of EVENTS) {
+      const e = { ...d };
+      if (d.type === 'radar') {
+        const p = this.at(d.road, d.t), rx = -p.tz, rz = p.tx, x = p.x + rx * 14, z = p.z + rz * 14, y = this.gH(x, z), ry = Math.atan2(p.tx, p.tz);
+        box(0.3, 6, 0.3, dark, x, y + 3, z, ry); box(1.1, 0.8, 1.6, dark, x, y + 6.2, z, ry);
+        const pl = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), M('radar', '')); pl.position.set(x, y + 4.6, z); pl.rotation.y = ry + Math.PI; G.add(pl);
+        const pl2 = pl.clone(); pl2.rotation.y = ry; pl2.position.addScaledVector(new THREE.Vector3(p.tx, 0, p.tz), 0.02); G.add(pl2);
+        this.col.push({ x, z, r: 0.6 }); Object.assign(e, { x: p.x, z: p.z, tx: p.tx, tz: p.tz });
+      } else {
+        const a = this.at(d.road, d.t0), b = this.at(d.road, d.t1);
+        arch(a, d.type, 'СТАРТ'); arch(b, d.type, 'ФИНИШ');
+        Object.assign(e, { x: a.x, z: a.z, tx: a.tx, tz: a.tz, ex: b.x, ez: b.z });
+      }
+      this.events.push(e);
+    }
+  }
+  // картинка карты мира (север вверху; запад справа нет — x идёт влево, как видит водитель, едущий на север)
+  buildMap() {
+    const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), img = g.createImageData(S, S);
+    const col = new THREE.Color(), tmp = new THREE.Color();
+    for (let pj = 0; pj < S; pj++) for (let pi = 0; pi < S; pi++) {
+      const i = Math.min(N, Math.round((S - 1 - pi) * N / (S - 1))), j = Math.min(N, Math.round((S - 1 - pj) * N / (S - 1))), k = j * NV + i, h = this.H[k];
+      const x = -HALF + i * CELL, z = -HALF + j * CELL;
+      if (h < SEA_Y) col.setHex(0x1f6f99).lerp(tmp.setHex(0x0e3d63), Math.min(1, (SEA_Y - h) / 10));
+      else {
+        col.setHex(0x6f9550).lerp(tmp.setHex(0x3f6a38), ss(0.45, 0.62, fbm(x * 0.006 + 5, z * 0.006, 3)) * zH(x, z) * 0.8);
+        col.lerp(tmp.setHex(0xd9be8c), Math.max(zD(x, z), h < SEA_Y + 3.2 ? 1 : 0));
+        col.lerp(tmp.setHex(0x8d8678), ss(40, 120, h) * 0.9); col.lerp(tmp.setHex(0xeef1f4), ss(170, 230, h));
+        const hl = this.H[j * NV + Math.max(0, i - 1)], hr = this.H[j * NV + Math.min(N, i + 1)], hd = this.H[Math.max(0, j - 1) * NV + i], hu = this.H[Math.min(N, j + 1) * NV + i];
+        const sh = Math.max(0.45, Math.min(1.3, 1 + ((hr - hl) * 0.6 + (hu - hd) * 0.8) / (2 * CELL) * 1.4));
+        col.multiplyScalar(sh);
+      }
+      const o = (pj * S + pi) * 4; img.data[o] = Math.min(255, col.r * 255); img.data[o + 1] = Math.min(255, col.g * 255); img.data[o + 2] = Math.min(255, col.b * 255); img.data[o + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const to = (x, z) => [(HALF - x) / (2 * HALF) * S, (HALF - z) / (2 * HALF) * S];
+    g.lineJoin = g.lineCap = 'round';
+    for (const [w, cl] of [[5, 'rgba(20,20,24,0.8)'], [2.6, '#f4f4f0']]) for (const L of this.lines) { g.beginPath(); for (let i = 0; i < L.pts.length; i += 2) { const [px, py] = to(L.pts[i], L.pts[i + 1]); i ? g.lineTo(px, py) : g.moveTo(px, py); } if (L.closed) g.closePath(); g.strokeStyle = cl; g.lineWidth = w; g.stroke(); }
+    { const [px, py] = to(0, 0); g.fillStyle = '#ff5a28'; g.beginPath(); g.arc(px, py, 128 / (2 * HALF) * S, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
+    this.mapImg = c; this.mapTo = (x, z, W) => [(HALF - x) / (2 * HALF) * W, (HALF - z) / (2 * HALF) * W];
+  }
+  // ближайшая точка дорог к (x, z) — для быстрого перемещения
+  nearestSample(x, z) { let b = null, bd = 1e18; for (const p of this.rs) { const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; b = p; } } return b; }
+  travel(P, p) { P.u = -p.x; P.s = p.z; P.psi = Math.atan2(p.tx, p.tz); Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0, sink: 0 }); this.lastN = null; }
 
   // ---------- растительность и камни: вблизи настоящие модели, вдали — картинки ----------
   buildDecor() {

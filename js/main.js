@@ -14,7 +14,7 @@ import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, bui
 import { Traffic } from './traffic.js';
 import { mp } from './mp.js';
 import { Ships } from './ships.js';
-import { World } from './world.js';
+import { World, EV_COL } from './world.js';
 import { launch, flyStep, flyPose } from './flight.js';
 import { newState, step, rail } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -199,7 +199,7 @@ let ring, ringAmp = 1;
 // ---------- игрок ----------
 const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if ((e.code === 'Escape' || e.code === 'KeyP') && !picking) togglePause(); if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy) { if (e.code === 'Enter') startRun(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'KeyM' && !e.repeat) { if (mapOpen) closeWorldMap(); else openWorldMap(); } if ((e.code === 'Escape' || e.code === 'KeyP') && !picking) { if (mapOpen) closeWorldMap(); else togglePause(); } if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy) { if (e.code === 'Enter') startRun(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -619,13 +619,13 @@ $('pick-back').onclick = closePicker; $('pick-go').onclick = () => startRun();
 { let sx = null; $('pick').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; sx = e.clientX; });
   $('pick').addEventListener('pointerup', e => { if (sx === null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) pickStep(d < 0 ? 1 : -1); }); }   // свайп — следующая локация
 function setRoadVis(v) { for (const g of road.chunks.values()) g.visible = v; traffic.group.visible = v; }
-function leaveWorld() { if (!WM) return; WM = null; world.show(false); setRoadVis(true); lastBiome = ''; }
+function leaveWorld() { closeWorldMap(); zone = null; setC('zn', 'on', false); if (!WM) return; WM = null; world.show(false); setRoadVis(true); lastBiome = ''; }
 // открытый мир: строится один раз (несколько секунд), старт на площади фестиваля
 function startWorld() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
   audio.init(); $('fade').classList.add('on'); if (!world.built) toast('Строю открытый мир…');
   setTimeout(() => {
-    world.build(renderer); traffic.reset(); WM = world; world.show(true); setRoadVis(false);
+    world.build(renderer); traffic.reset(); WM = world; zone = null; world.show(true); setRoadVis(false);
     wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
     Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 });
     WM.spawn(P);
@@ -865,6 +865,82 @@ function physics(dt) {
   }
   P.yaw = P.psi;
 }
+// ---------- испытания открытого мира: радары, зоны дрифта, скоростные зоны ----------
+let zone = null;
+function zoneUI() {
+  const on = !!zone; setC('zn', 'on', on); if (!on) return;
+  setC('zn', 'sp', zone.type === 'speed'); setT('zn-n', zone.name);
+  const best = save.pr?.[zone.name];
+  if (zone.type === 'drift') { setT('zn-v', fmt(Math.round(zone.acc))); setT('zn-b', best ? 'Рекорд ' + fmt(best) : 'Иди боком до финиша'); }
+  else { setT('zn-v', Math.round(zone.t > 0.3 ? zone.dist / zone.t * 3.6 : P.v * 3.6) + ' км/ч'); setT('zn-b', best ? 'Рекорд ' + best + ' км/ч' : 'Средняя скорость до финиша'); }
+}
+function worldEvents(dt) {
+  const x = -P.u, z = P.s, fx = Math.sin(P.psi), fz = Math.cos(P.psi); save.pr = save.pr || {};
+  const stars = (v, a) => '★'.repeat(a.filter(q => v >= q).length) || '☆';
+  for (const e of WM.events) {
+    const d = Math.hypot(x - e.x, z - e.z), along = (fx * e.tx + fz * e.tz) * Math.sign(P.vx || 1);
+    if (e.type === 'radar') {
+      if (d > 40) e.ready = true;
+      if (d < 15 && e.ready !== false && P.v > 5) { e.ready = false; const k = Math.round(P.v * 3.6), best = save.pr[e.name] || 0;
+        if (k > best) { save.pr[e.name] = k; persist(); }
+        run.score += k * 10 * run.mult; audio.whoosh();
+        pop(e.name + ' ' + stars(k, [150, 200, 250]), k > best ? 'hot' : 'cool', k + ' км/ч' + (k > best && best ? ' · рекорд!' : '')); }
+      continue;
+    }
+    if (!zone && d < 15 && Math.abs(along) > 0.3 && e.ready !== false) {
+      // въезд в зону: если навстречу — финиш и старт меняются местами
+      zone = { ...e, acc: 0, t: 0, dist: 0, fx: along > 0 ? e.ex : e.x, fz: along > 0 ? e.ez : e.z, src: e }; e.ready = false;
+      banner(e.name, e.type === 'drift' ? 'Набери очки дрифта до финиша' : 'Держи скорость до финиша');
+    }
+    if (d > 40) e.ready = true;
+  }
+  if (zone) {
+    zone.t += dt; zone.dist += P.v * dt;
+    if (zone.type === 'drift') { const ba = Math.atan2(Math.abs(P.vy), Math.max(1, Math.abs(P.vx))); if (P.drift && P.v > 10 && ba > 0.12) zone.acc += dt * ba * P.v * 9; }
+    const de = Math.hypot(x - zone.fx, z - zone.fz);
+    if (zone.t > 2 && de < 16) {
+      const v = zone.type === 'drift' ? Math.round(zone.acc) : Math.round(zone.dist / zone.t * 3.6), best = save.pr[zone.name] || 0;
+      if (v > best) { save.pr[zone.name] = v; persist(); }
+      run.score += zone.type === 'drift' ? v : v * 20; zone.src.ready = false;
+      const st = zone.type === 'drift' ? stars(v, [8000, 20000, 40000]) : stars(v, [130, 170, 210]);
+      pop(zone.name + ' ' + st, v > best ? 'hot' : 'cool', (zone.type === 'drift' ? fmt(v) : v + ' км/ч') + (v > best && best ? ' · рекорд!' : ''));
+      zone = null;
+    } else if (zone.t > 300 || WM.nearRoad(x, z) > 70) { note('Испытание прервано'); zone = null; }
+  }
+  zoneUI();
+}
+// ---------- большая карта мира (как на фестивале): нажатие — быстрое перемещение ----------
+let mapOpen = false;
+function drawWorldMap() {
+  const cv = $('wmap-c'), S = Math.round(Math.min(cv.clientWidth, 2000) * Math.min(2, devicePixelRatio || 1)); if (cv.width !== S) { cv.width = cv.height = S; }
+  const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.drawImage(WM.mapImg, 0, 0, S, S);
+  const k = S / 900;
+  for (const e of WM.events) {
+    const [px, py] = WM.mapTo(e.x, e.z, S); g.fillStyle = EV_COL[e.type]; g.strokeStyle = '#fff'; g.lineWidth = 2.5 * k;
+    g.beginPath(); if (e.type === 'radar') g.arc(px, py, 11 * k, 0, Math.PI * 2); else { g.moveTo(px, py - 13 * k); g.lineTo(px + 13 * k, py); g.lineTo(px, py + 13 * k); g.lineTo(px - 13 * k, py); g.closePath(); } g.fill(); g.stroke();
+    const best = save.pr?.[e.name]; if (best) { g.font = `700 ${Math.round(15 * k)}px system-ui`; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 4 * k; const tx = e.type === 'drift' ? fmt(best) : best + ' км/ч'; g.strokeText(tx, px + 16 * k, py + 5 * k); g.fillText(tx, px + 16 * k, py + 5 * k); }
+  }
+  if (mp.live && remote.active && remote.w) { const [px, py] = WM.mapTo(-remote.u, remote.s, S); g.fillStyle = '#3fd0ff'; g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(px, py, 10 * k, 0, Math.PI * 2); g.fill(); g.stroke(); }
+  // игрок: стрелка по направлению (на карте север вверху, x — влево)
+  const [px, py] = WM.mapTo(-P.u, P.s, S); g.save(); g.translate(px, py); g.rotate(-P.psi); g.scale(k, k);
+  g.beginPath(); g.moveTo(0, -20); g.lineTo(14, 15); g.lineTo(0, 8); g.lineTo(-14, 15); g.closePath(); g.fillStyle = TH.a; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke(); g.restore();
+}
+function openWorldMap() { if (!WM || !playing || paused) return; mapOpen = true; paused = true; $('wmap').hidden = false; requestAnimationFrame(drawWorldMap); }
+function closeWorldMap() { if (!mapOpen) return; mapOpen = false; paused = false; $('wmap').hidden = true; }
+$('map').addEventListener('pointerdown', e => { if (WM) { e.stopPropagation(); openWorldMap(); } });
+$('wmap-x').onclick = closeWorldMap;
+$('wmap-c').addEventListener('pointerup', e => {
+  const cv = $('wmap-c'), r = cv.getBoundingClientRect(), S = cv.width, mx = (e.clientX - r.left) / r.width * S, my = (e.clientY - r.top) / r.height * S;
+  let target = null, bd = (28 * S / 900) ** 2;
+  for (const ev of WM.events) { const [px, py] = WM.mapTo(ev.x, ev.z, S), d = (px - mx) ** 2 + (py - my) ** 2; if (d < bd) { bd = d; target = ev; } }
+  // точка карты → мир (обратно к mapTo)
+  const H = 1536, x = H - mx / S * 2 * H, z = H - my / S * 2 * H;
+  let p = target ? { x: target.x - target.tx * 60, z: target.z - target.tz * 60, tx: target.tx, tz: target.tz } : null;
+  if (p) { const q = WM.nearestSample(p.x, p.z); p = { x: q.x, z: q.z, tx: target.tx, tz: target.tz }; } else p = WM.nearestSample(x, z);
+  if (!p) return;
+  closeWorldMap(); $('fade').classList.add('on');
+  setTimeout(() => { WM.travel(P, p); zone = null; skids.reset(); snapCam = true; placePlayer.g = placePlayer.r = undefined; $('fade').classList.remove('on'); if (target) note(target.name); }, 320);
+});
 // открытый мир: бездорожье тормозит и трясёт, деревья и камни твёрдые, в воде машина вязнет
 function worldPhys(dt, f) {
   if (!f.road) { const k = f.sand > 0.5 ? 0.16 : 0.07; P.vx *= Math.exp(-dt * k * Math.min(1, P.v / 15)); shake = Math.max(shake, Math.min(0.1, P.v * 0.0025)); }
@@ -1316,7 +1392,7 @@ function frame() {
   if (!road) return;
   curL = LAT();
   if (playing && !paused) {
-    physics(dt); if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); if (WM) run.odo = (run.odo || 0) + P.v * dt;
+    physics(dt); if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); if (WM && playing) worldEvents(dt); if (WM) run.odo = (run.odo || 0) + P.v * dt;
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     if (WM) WM.update(dt, t, -P.u, P.s); else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);

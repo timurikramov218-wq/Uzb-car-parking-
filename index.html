@@ -48,6 +48,7 @@
   </div>
   <div class="total"><small>Очки</small><b id="score">0</b></div>
   <div class="drl" id="drl"><small>Дрифт</small><b id="drl-p">0</b></div>
+  <div class="zn" id="zn"><small id="zn-n"></small><b id="zn-v">0</b><span id="zn-b"></span></div>
   <div class="fr" id="fr" hidden><i></i><small>Друг</small><b id="fr-d">0 м</b><span id="fr-s">0</span></div>
   <div class="chain" id="chain"><div class="ch-top"><span>Цепочка</span><b id="mult">×1</b></div><b class="ch-pts" id="chain-pts">0</b><div class="ch-bar"><i id="chain-t"></i></div><div class="pops" id="pops"></div></div>
   <div class="loc" id="banner"><i></i><div><b id="banner-t"></b><small id="banner-s"></small></div></div>
@@ -84,6 +85,11 @@
   <header class="p-top"><button class="pb" id="pick-back"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>Гараж</button><div class="p-tag">Выбери локацию</div></header>
   <div class="p-mid"><button class="arr" id="pick-prev" aria-label="Предыдущая локация"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><button class="arr" id="pick-next" aria-label="Следующая локация"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
   <div class="p-bot"><small id="pick-n"></small><b id="pick-name"></b><div class="p-dots" id="pick-dots"></div><button class="go" id="pick-go">Поехали</button></div>
+</section>
+<section id="wmap" class="wmap" hidden>
+  <div class="wm-top"><div><b>Карта мира</b><small>Нажми на дорогу или значок — поедешь туда</small></div><button id="wmap-x">Закрыть</button></div>
+  <canvas id="wmap-c"></canvas>
+  <div class="wm-leg"><span><i style="background:#ff5a28"></i>Фестиваль</span><span><i style="background:#ff9a1f"></i>Радар</span><span><i style="background:#ff3d7f"></i>Дрифт-зона</span><span><i style="background:#2ad0ff"></i>Скоростная зона</span></div>
 </section>
 <div id="fade"></div>
 
@@ -128,6 +134,6 @@
 
 <script>/* если Safari показал старую страницу из кэша — сверяем версию с сервером и открываем свежую */
 (function(){try{fetch('index.html?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/js\/app\.js\?v=(\w+)/),c=document.querySelector('script[src*="js/app.js"]');if(m&&c&&c.src.indexOf(m[1])<0&&!sessionStorage.getItem('upd'+m[1])){sessionStorage.setItem('upd'+m[1],'1');location.replace(location.pathname+'?v='+m[1]);}}).catch(function(){})}catch(e){}})();</script>
-<script type="module" src="js/app.js?v=b2bcb25e"></script>
+<script type="module" src="js/app.js?v=c72a487d"></script>
 </body>
 </html>

@@ -226,3 +226,20 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .drl.on { opacity: 1; transform: translateX(-50%) scale(1); }
 .drl small { font: 800 10px var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: #ffb37a; }
 .drl b { font: 700 22px var(--display); font-variant-numeric: tabular-nums; }
+
+/* испытания открытого мира и большая карта */
+.zn { top: calc(max(14px, env(safe-area-inset-top)) + 66px); left: 50%; transform: translateX(-50%) scale(0.9); display: grid; justify-items: center; padding: 6px 22px 8px; background: var(--glass2); border-bottom: 3px solid #ff3d7f; opacity: 0; transition: opacity .2s, transform .2s; white-space: nowrap; }
+.zn.on { opacity: 1; transform: translateX(-50%) scale(1); }
+.zn small { font: 800 10px var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: #ffd0e0; }
+.zn b { font: 700 30px var(--display); line-height: 1.05; }
+.zn span { font: 700 11px var(--body); color: rgba(255,255,255,0.7); letter-spacing: 0.08em; }
+.zn.sp { border-bottom-color: #2ad0ff; } .zn.sp small { color: #bdefff; }
+#hud .map { pointer-events: auto; cursor: pointer; }
+.wmap { position: fixed; inset: 0; z-index: 25; background: rgba(6,8,12,0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: grid; grid-template-rows: auto 1fr auto; justify-items: center; padding: max(14px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)); gap: 10px; }
+.wm-top { width: 100%; max-width: 900px; display: flex; justify-content: space-between; align-items: center; color: #fff; }
+.wm-top b { display: block; font: 700 26px var(--display); text-transform: uppercase; }
+.wm-top small { font: 600 12px var(--body); color: rgba(255,255,255,0.7); }
+.wm-top button { padding: 10px 22px; background: #fff; color: #000; font: 800 12px var(--body); letter-spacing: 0.2em; text-transform: uppercase; }
+#wmap-c { width: min(100%, calc(100vh - 150px)); aspect-ratio: 1; touch-action: none; border: 1px solid rgba(255,255,255,0.3); }
+.wm-leg { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; font: 700 12px var(--body); color: #fff; }
+.wm-leg i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1px solid #fff; }
