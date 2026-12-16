@@ -82,7 +82,7 @@ export const BIOMES = {
   // открытый мир (не входит в ORDER): ясный день, как на фестивале Forza Horizon
   world: {
     name: 'Фестиваль', like: 'coast', clouds: [0.32, 0.4], night: false, sun: [38, 225], sunColor: 0xfff2de, sunI: 3.4, hemi: [0xd0e6ff, 0x5a5238, 0.85],
-    fog: [0xbcd3e6, 600, 4600], sky: { turbidity: 2.6, rayleigh: 1.2 }, exposure: 0.84, bloom: 0.22, gl: ['grass', 'sand', 'beach', 'rocks'],
+    fog: [0xbcd3e6, 600, 4600], sky: { turbidity: 2.6, rayleigh: 1.2 }, exposure: 0.84, bloom: 0.22, gl: ['grass', 'sand', 'beach', 'rocks'], tint: 0xd4ecb4,
     ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.7, traffic: 0, lamps: 0, rails: false, sea: true, seaColor: 0x1d6f8a,
   },
 };
