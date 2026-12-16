@@ -34,7 +34,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 9000);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 9000); camera.layers.enable(1);   // слой 1 — трава и цветы: видны в кадре, не в отражении озера
 scene.fog = new THREE.Fog(0x000000, 200, 2000);
 const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
@@ -1201,7 +1201,7 @@ function updateCamera(dt) {
 }
 
 // ---------- свет по биому ----------
-const sunDir = new THREE.Vector3();
+const sunDir = new THREE.Vector3(); const WCOL = new THREE.Color();
 const biomeW = (s, k) => { if (WM) return 0; const b = biomeAt(s, ORDER); return (b.a === k ? 1 - b.t : 0) + (b.b === k ? b.t : 0); };
 const SEA_TMP = new THREE.Color(), TUN_FOG = new THREE.Color(0x8a8072), TUN_SKY = new THREE.Color(0xfff1dc), TUN_GND = new THREE.Color(0x6a6258);
 function lighting(dt, t) {
@@ -1231,7 +1231,7 @@ function lighting(dt, t) {
   if (WM) sea.material.color.setHex(BIOMES.world.seaColor);
   else { const q = biomeAt(P.s, ORDER), ca = BIOMES[q.a].seaColor || 0x1c4a66, cb = BIOMES[q.b].seaColor || 0x1c4a66; sea.material.color.setHex(ca).lerp(SEA_TMP.setHex(cb), q.t); }
   if (WM) ships.group.visible = false; else ships.update(dt, P.s, t);
-  sea.visible = nearSea || !!WM; sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
+  sea.visible = nearSea && !WM; if (WM) WM.waterSync(t, sunDir, sun.color, sun.intensity, WCOL.copy(hemi.color).multiplyScalar(hemi.intensity * 0.42)); sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
   if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; } const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
