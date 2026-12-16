@@ -295,7 +295,7 @@ export async function loadModels(list) {
   await MeshoptDecoder.ready;
   const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
   // всем BMW нужен общий салон
-  if (list.some(([id]) => BMW_IDS.has(id)) && !MODELS.has('bmwint') && !list.some(([id]) => id === 'bmwint')) list = [...list, ['bmwint', 'models/bmwint.glb']];
+  for (const [ids, key] of [[BMW_IDS, 'bmwint'], [AMG_IDS, 'amgint']]) if (list.some(([id]) => ids.has(id)) && !MODELS.has(key) && !list.some(([id]) => id === key)) list = [...list, [key, 'models/' + key + '.glb']];
   await Promise.all(list.map(async ([id, url]) => { try { let b64 = window.__MODELS?.[id]; if (!b64 && window.__EXT?.[id]) b64 = (await (await fetch(window.__EXT[id])).text()).trim(); MODELS.set(id, (b64 ? await L.parseAsync(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer, '') : await L.loadAsync(url)).scene); } catch (e) { console.warn('model', id, e); } }));
 }
 
@@ -384,10 +384,13 @@ export function buildModelCar(id, len = 4.55) {
 // bmwint.glb: метры, центр машины-донора по x/z, земля y=0, +z вперёд; extras: size, front/rear (оси), R.
 // В машине прячем её собственный (упрощённый) интерьер — всё, что целиком внутри салона, — и ставим этот,
 // подогнав по ширине кузова, передней оси и высоте крыши.
-export const BMW_IDS = new Set(['bmw', 'm6', 'm5', 'm5cs', 'x7']);
-let intMats = null;
-function fitBMWInterior(g) {
-  const src = MODELS.get('bmwint'); if (!g || !src) return g;
+// amgint.glb — салон Mercedes-AMG GT Black Series (Tiaan Pretorius, CC BY-NC 4.0) для Mercedes, кроме Майбахов:
+// двухместный, поэтому ставится по лобовому стеклу (передняя кромка и её высота), задний ряд машины остаётся свой.
+export const BMW_IDS = new Set(['bmw', 'm6', 'm5', 'm5cs', 'x7']), AMG_IDS = new Set(['g63', 'e63', 'brabus', 'gle']);
+const intMats = {};
+const fitBMWInterior = g => fitInterior(g, 'bmwint'), fitAMGInterior = g => fitInterior(g, 'amgint');
+function fitInterior(g, key) {
+  const src = MODELS.get(key); if (!g || !src) return g;
   let node = null; src.traverse(o => { if (!node && o.userData?.size) node = o; });
   const E = node?.userData || { size: [2.077, 1.454, 4.795], front: 1.535, rear: -1.324 };
   const U = g.userData, body = U.body; g.updateMatrixWorld(true);
@@ -400,49 +403,62 @@ function fitBMWInterior(g) {
       for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(M0); if (Math.abs(v.x) < 0.45) { const j = zOf(v.z); if (v.y > roof[j]) roof[j] = v.y; } } }); }
   // 1) прячем старый салон: целые меши внутри салона — скрываем, у общих мешей (у некоторых моделей весь кузов
   //    одним мешем на материал) вырезаем только треугольники внутри салона
-  const hw = size.x / 2 * 0.84, y0 = U.R * 0.55, y1 = size.y - 0.09, z0 = rz - 0.35, z1 = fz - 0.3, t = new THREE.Box3();
-  const inCab = v => v.x > -hw && v.x < hw && v.y > y0 && v.y < y1 && v.z > z0 && v.z < z1;
+  // привязка по лобовому стеклу (для AMG): передняя нижняя кромка стёкол над капотом
+  let shZ = -9, shY = 9; if (E.shield !== undefined) { const M0 = new THREE.Matrix4(), v = new THREE.Vector3();
+    body.traverse(o => { if (!o.isMesh || !o.visible || Array.isArray(o.material) || !o.material.transparent || o.material === U.brake) return; M0.multiplyMatrices(inv, o.matrixWorld); const pa = o.geometry.attributes.position;
+      for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(M0); if (Math.abs(v.x) < 0.3 && v.y > size.y * 0.55 && v.z > shZ) { shZ = v.z; shY = v.y; } } });
+    if (shZ < -8) shZ = fz - 1.2, shY = size.y * 0.62; }
+  const k = size.x / E.size[0], ky = THREE.MathUtils.clamp(size.y / E.size[1], 0.94, 1.08);
+  const dy = E.shield !== undefined ? Math.max(0, shY - E.shieldY * ky) : Math.max(0, size.y - E.size[1] * ky) * 0.8;
+  const igz = E.shield !== undefined ? shZ - E.shield * k : fz - E.front * k;
+  const hw = size.x / 2 * 0.84, y0 = U.R * 0.55; let y1 = size.y - 0.09; const z0 = E.cutRear !== undefined ? Math.max(rz - 0.35, igz + E.cutRear * k) : rz - 0.35, z1 = fz - 0.3, t = new THREE.Box3();
+  if (E.shield !== undefined) y1 = Math.min(y1, dy + (E.cutTop ?? 1.05) * ky);   // двухместный донор: выше его сидений салон машины свой
+  const AM = E.shield !== undefined;
+  const zf = igz + ((E.eyeZ ?? 0) + 0.3) * k;   // AMG: перед водителем режем и то, что выше торпедо донора (старые панели, экраны)
+  const inCab = v => (v.x > -hw && v.x < hw && v.y > y0 && v.y < y1 && v.z > z0 && v.z < z1) || (AM && v.z > zf && v.z < shZ + 0.3 && v.y > y0 && v.y < shY + 0.22 && Math.abs(v.x) < hw * 0.85);
   const M = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   body.traverse(o => {
     if (!o.isMesh || !o.visible) return; const m = o.material;
-    if (Array.isArray(m) || U.paints.includes(m) || m === U.brake || m === U.head || m.transparent) return;
+    if (Array.isArray(m) || U.paints.includes(m) || m === U.brake || m === U.head || (m.transparent && !AM)) return;   // у AMG режем и стёкла экранов (ниже лобового)
+    const tr = m.transparent, cab = tr ? v => inCab(v) && v.y < shY - 0.02 && Math.abs(v.x) < hw * 0.8 : inCab;   // стёкла: только экраны под лобовым, не окна
     t.makeEmpty().expandByObject(o, true).applyMatrix4(inv);
-    if (t.min.x > -hw && t.max.x < hw && t.min.y > y0 && t.max.y < y1 && t.min.z > z0 && t.max.z < z1) { o.visible = false; return; }
+    if (!tr && t.min.x > -hw && t.max.x < hw && t.min.y > y0 && t.max.y < y1 && t.min.z > z0 && t.max.z < z1) { o.visible = false; return; }
     if (t.max.y < y0 || t.min.y > y1 || t.max.z < z0 || t.min.z > z1 || o.geometry.groups.length > 1) return;
     const geo = o.geometry, pa = geo.attributes.position, ix = geo.index ? geo.index.array : null, n = ix ? ix.length : pa.count, keep = [];
     M.multiplyMatrices(inv, o.matrixWorld);
     for (let i = 0; i < n; i += 3) { const i0 = ix ? ix[i] : i, i1 = ix ? ix[i + 1] : i + 1, i2 = ix ? ix[i + 2] : i + 2;
       a.fromBufferAttribute(pa, i0).applyMatrix4(M); b.fromBufferAttribute(pa, i1).applyMatrix4(M); c.fromBufferAttribute(pa, i2).applyMatrix4(M);
-      if (!inCab(a.add(b).add(c).multiplyScalar(1 / 3))) keep.push(i0, i1, i2); }
+      if (!cab(a.add(b).add(c).multiplyScalar(1 / 3))) keep.push(i0, i1, i2); }
     if (keep.length === n) return; if (!keep.length) { o.visible = false; return; }
     const g2 = geo.clone(); g2.setIndex(keep); g2.clearGroups(); o.geometry = g2;
   });
   // 2) материалы салона: у рипа Forza металличность задана числом без карты — кожа и пластик выглядят как металл
-  if (!intMats) { intMats = new Map(); src.traverse(o => { if (!o.isMesh || intMats.has(o.material)) return; const m = o.material.clone(), n = m.name;
+  const mm = intMats[key] ??= new Map(); if (!mm.size) src.traverse(o => { if (!o.isMesh || mm.has(o.material)) return; const m = o.material.clone(), n = m.name;
     // альфа в текстурах Forza — не прозрачность (маска блеска), поэтому салон непрозрачный
     if (/InteriorA/.test(n) && !/^emiss/.test(n)) { m.transparent = false; m.alphaTest = 0; m.depthWrite = true; m.metalness = 0.12; m.roughness = 0.62; }
     else if (/red_Int/.test(n)) { m.transparent = false; m.alphaTest = 0; m.metalness = 0.05; m.roughness = 0.5; }
     else if (/Carbon/.test(n)) { m.metalness = 0.2; m.roughness = 0.28; }
     else if (/Badge/.test(n)) { m.transparent = false; m.alphaTest = 0.5; }
+    else if (n === 'Interior') { m.transparent = false; m.alphaTest = 0.5; m.depthWrite = true; }   // AMG: альфа — вырезы (сетки, перфорация)
+    else if (n === 'Gloss_Carbon') { m.color.setRGB(0.04, 0.04, 0.045); m.metalness = 0.3; m.roughness = 0.25; }
     else if (/^emiss/.test(n)) { m.metalness = 0.05; m.roughness = 0.35; m.emissiveIntensity = 0.9; }
     else if (/Coloured/.test(n)) { m.metalness = 0.6; m.roughness = 0.3; }
-    m.envMapIntensity = 0.9; m.side = THREE.DoubleSide; intMats.set(o.material, m); }); }
-  const I = src.clone(true); I.traverse(o => { if (o.isMesh) { o.material = intMats.get(o.material) || o.material; o.castShadow = false; o.receiveShadow = true; } });
+    m.envMapIntensity = 0.9; m.side = THREE.DoubleSide; mm.set(o.material, m); });
+  const I = src.clone(true); I.traverse(o => { if (o.isMesh) { o.material = mm.get(o.material) || o.material; o.castShadow = false; o.receiveShadow = true; } });
   // 3) подгонка: ширина кузова, передняя ось, крыша (у X7 сиденья выше)
-  const k = size.x / E.size[0], ky = THREE.MathUtils.clamp(size.y / E.size[1], 0.94, 1.08), dy = Math.max(0, size.y - E.size[1] * ky) * 0.8;
   // потолок донора поджимаем под крышу этой машины: всё выше пояса (y > 1 м) сжимается к её потолку
   // (позиции квантованы: у узла масштаб и сдвиг — переводим в метры и обратно)
   { src.updateMatrixWorld(true); I.updateMatrixWorld(true); const hb = new THREE.Box3().setFromObject(src, true), hTop = hb.max.y, want = (size.y - 0.07 - dy) / ky, sq = Math.min(1, (want - 1) / (hTop - 1));
     if (sq < 0.999) I.traverse(o => { if (!o.isMesh) return; const e = o.matrixWorld.elements, g2 = o.geometry = o.geometry.clone(), pa = g2.attributes.position;
       for (let i = 0; i < pa.count; i++) { const y = e[5] * pa.getY(i) + e[13]; if (y > 1) pa.setY(i, (1 + (y - 1) * sq - e[13]) / e[5]); } pa.needsUpdate = true; g2.computeBoundingSphere(); g2.computeBoundingBox(); }); }
-  const ig = new THREE.Group(); ig.add(I); ig.scale.set(k, ky, k); ig.position.set(0, dy, fz - E.front * k);
+  const ig = new THREE.Group(); ig.add(I); ig.scale.set(k, ky, k); ig.position.set(0, dy, igz);
   // салон не выше крыши: треугольники, задевающие её профиль (минус толщина крыши), убираем
   I.updateMatrixWorld(true);
   I.traverse(o => { if (!o.isMesh) return; const e = o.matrixWorld.elements, geo = o.geometry, pa = geo.attributes.position, ix = geo.index.array, keep = [];
     const hit = i => { const z = ig.position.z + k * (e[10] * pa.getZ(i) + e[14]), y = dy + ky * (e[5] * pa.getY(i) + e[13]); return y > roof[zOf(z)] - 0.035; };
     for (let i = 0; i < ix.length; i += 3) if (!hit(ix[i]) && !hit(ix[i + 1]) && !hit(ix[i + 2])) keep.push(ix[i], ix[i + 1], ix[i + 2]);
     if (keep.length < ix.length) { const g2 = o.geometry = geo.clone(); g2.setIndex(keep); } });
-  ig.name = 'bmwint'; body.add(ig);
+  ig.name = key; body.add(ig);
   // точка глаз водителя (руль слева): для камеры «Салон»
   U.seat = { z: ig.position.z + (E.eyeZ ?? -0.22) * k, y: dy + (E.eyeY ?? 1.09) * ky, side: (E.eyeX ?? 0.36) * k };
   return g;
@@ -579,13 +595,13 @@ function buildDdiaz(id, len, paintHex, R) {
     else if (R.base && R.base.test(n)) { m.color.setRGB(0.015, 0.015, 0.017); }
   });
 }
-export const buildG63 = (id = 'g63') => buildDdiaz(id, 4.87, 0xe9eaec, { paint: /CarPaint/, red: /^$/, glass: /Glass/, light: /Lights/ });
+export const buildG63 = (id = 'g63') => fitAMGInterior(buildDdiaz(id, 4.87, 0xe9eaec, { paint: /CarPaint/, red: /^$/, glass: /Glass/, light: /Lights/ }));
 export const buildBentayga = (id = 'bentayga') => buildDdiaz(id, 5.14, 0xe9eaec, { paint: /Paint_Geo/, red: /red_glass/i, glass: /Window/, light: /Light_Geo/, base: /Base_Geo/ });
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 
 // Mercedes-AMG GLE 63 S Coupé (2022, ceron_alex): материалы без имён — по свойствам из исходника
 export function buildGLE(id = 'gle', len = 4.94) {
-  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+  return fitAMGInterior(buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
     if (n === 'Material_2125660675') { o.material = K.paint; return; }
     if (n === 'Red_Light22') { o.material = K.brake; K.tails.push(o); return; }
     if (n === 'Material_2125656983') { o.material = K.headM; K.heads.push(o); return; }
@@ -597,7 +613,7 @@ export function buildGLE(id = 'gle', len = 4.94) {
     else if (n === 'Iron_Clean_Distorted') { m.color.setRGB(0.32, 0.32, 0.33); m.metalness = 0.9; m.roughness = 0.45; }   // тормозные диски
     else if (n === 'Material_2125641720') { m.color.setRGB(0.55, 0.04, 0.04); m.roughness = 0.35; }   // красные суппорты
     else if (m.roughness > 0.9) m.roughness = 0.6;
-  });
+  }));
 }
 
 // BMW M6 Coupé (F13, Mona x Supercars)
@@ -650,7 +666,7 @@ export function buildX7(id = 'x7', len = 5.18) {
 
 // Mercedes-AMG E 63 Brabus 800 (материалы без осмысленных имён — по свойствам из исходника)
 export function buildE63(id = 'e63', len = 5.0) {
-  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+  return fitAMGInterior(buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
     if (n === 'body') { o.material = K.paint; return; }
     if (n === 'plasticRoughrearviewmirror_a_10') { o.material = K.brake; K.tails.push(o); return; }
     if (/^lbk_CH3Lite|^gls_CH1_Custom/.test(n)) { o.material = K.headM; K.heads.push(o); return; }
@@ -658,7 +674,7 @@ export function buildE63(id = 'e63', len = 5.0) {
     if (m.transparent && m.color.r < 0.05) { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.opacity = Math.max(0.35, m.opacity); m.depthWrite = false; m.envMapIntensity = 1.6; }
     else if (n === 'Carbonblack_coat') { m.roughness = 0.25; }
     else if (m.roughness > 0.9) m.roughness = 0.6;
-  });
+  }));
 }
 
 // Mercedes-Maybach S-Class (2021)
@@ -676,7 +692,7 @@ export function buildSMaybach(id = 'smaybach', len = 5.47) {
 
 // Brabus 800 (S 63 Coupé)
 export function buildBrabus(id = 'brabus', len = 5.03) {
-  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+  return fitAMGInterior(buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
     if (/^(s63amg21|S63_Carbon1)$/.test(n)) { o.material = K.paint; return; }   // кузовные панели модели — «карбоновые» (_cf)
     if (/taillight|S63_Light$/.test(n)) { o.material = K.brake; K.tails.push(o); return; }
     if (/s63amg21_headlight|runninglight\.001/.test(n)) { o.material = K.headM; K.heads.push(o); return; }
@@ -686,7 +702,7 @@ export function buildBrabus(id = 'brabus', len = 5.03) {
     else if (/brabus_black/.test(n)) { m.roughness = 0.18; m.metalness = 0.9; }
     else if (/amdb11_brake/.test(n)) { m.metalness = 0.85; m.roughness = 0.38; }
     else if (m.roughness > 0.9) m.roughness = 0.6;
-  });
+  }));
 }
 
 // Mercedes-Maybach GLS 600: много хрома, тёмный лак
