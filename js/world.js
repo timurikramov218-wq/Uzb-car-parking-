@@ -135,7 +135,8 @@ function roadDefs() {
     { pts: [[-1700, 300], [-1850, -100], [-1950, -500], [-1880, -1000], [-1775, -1560]], name: 'Лесная дорога' },
     { pts: serp, name: 'Перевал Шашкихорн' },
     { pts: [[-3330, -2795], [-3000, -2775], [-2470, -2775], [-1600, -2810], [-800, -2785], [40, -2765], [800, -2795], [1600, -2815], [2520, -2775], [3000, -2775], [3330, -2790]], name: 'Прибрежное шоссе' },
-    { pts: [[3000, -2775], [3005, -2300], [2985, -1900], [2960, -1500], [2935, -800], [2900, -100], [2930, 350], [2990, 700], [2975, 1100], [2950, 1700], [2880, 2200], [2780, 2550], [2620, 2730], [2300, 2880], [2000, 2950], [1650, 2950], [1330, 2930]], name: 'Трасса Шашки' },
+    { pts: [[3000, -2775], [3005, -2300], [2985, -1900], [2960, -1500], [2935, -800], [2900, -100], [2930, 350]], name: 'Автобан А1', w: 16 },   // автобан: 3 + 3 полосы, разделитель, отбойники
+    { pts: [[2930, 350], [2990, 700], [2975, 1100], [2950, 1700], [2880, 2200], [2780, 2550], [2620, 2730], [2300, 2880], [2000, 2950], [1650, 2950], [1330, 2930]], name: 'Трасса Шашки' },
     { pts: [[-3000, -2775], [-3005, -2300], [-2950, -2000], [-2960, -1400], [-2920, -700], [-2900, 200], [-2925, 800], [-2930, 1250], [-2850, 1750], [-2750, 2100]], name: 'Осенняя дорога' },
     { pts: [[2990, 700], [3120, 706], [3260, 700]], name: 'Кирхгассе' },
     { pts: [[2930, 350], [3080, 362], [3210, 335]], name: 'Марктштрассе' },
@@ -199,6 +200,26 @@ const clockTex = () => cTex(256, 256, (g, W) => { g.fillStyle = '#f2ece0'; g.fil
   g.lineCap = 'round'; g.strokeStyle = '#e3c26a'; g.lineWidth = 9; g.beginPath(); g.moveTo(0, 0); g.lineTo(38, -42); g.stroke(); g.lineWidth = 6; g.beginPath(); g.moveTo(0, 0); g.lineTo(-10, -84); g.stroke(); }, false);
 // полосатая ткань зонтика
 const stripeTex = col => cTex(256, 32, (g, W, H) => { for (let i = 0; i < 12; i++) { g.fillStyle = i % 2 ? '#f5f2ea' : col; g.fillRect(i * W / 12, 0, W / 12 + 1, H); } }, false);
+// автобан: поперёк 32 м (32 px/м), вдоль 18 м — период пунктира 6 м штрих / 12 м разрыв; посередине — полоса под разделителем
+function mwayTex() {
+  const W = 1024, H = 576, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), im = g.createImageData(W, H), d = im.data, X = m => 512 + m * 32;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = (j * W + i) * 4, m = Math.abs((i - 512) / 32), r = Math.random();
+    let v = 46 + (r - 0.5) * 16 + (r > 0.94 ? 10 + Math.random() * 20 : 0) - (r < 0.03 ? 10 : 0);
+    if (m < 1.2) v += 26; else if (m > 12.3) v += 6;   // светлее бетон у разделителя, обочина — другой асфальт
+    for (const lc of [3, 6.6, 10.2]) for (const t of [-0.9, 0.9]) { const q = Math.abs(m - lc - t); if (q < 0.35) v -= 7 * (1 - q / 0.35); }   // накатанная колея
+    d[k] = v; d[k + 1] = v + 1; d[k + 2] = v + 3; d[k + 3] = 255; }
+  g.putImageData(im, 0, 0);
+  for (let k = 0; k < 30; k++) { const x = Math.random() * W, y = Math.random() * H, r = 30 + Math.random() * 90, gr = g.createRadialGradient(x, y, 0, x, y, r), a = Math.random() < 0.5 ? 'rgba(10,10,12,' : 'rgba(90,90,86,';
+    gr.addColorStop(0, a + '0.09)'); gr.addColorStop(1, a + '0)'); g.fillStyle = gr; for (const oy of [-H, 0, H]) g.fillRect(x - r, y - r + oy, r * 2, r * 2); }
+  const paint = (x0, x1, y0, y1) => { g.fillStyle = 'rgba(236,236,230,0.92)'; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.fillStyle = 'rgba(40,40,40,0.18)'; for (let i = 0; i < (x1 - x0) * (y1 - y0) / 40; i++) g.fillRect(x0 + Math.random() * (x1 - x0), y0 + Math.random() * (y1 - y0), 1.5, 1.5); };
+  for (const sd of [-1, 1]) {
+    const L = (a, b) => [Math.min(X(a * sd), X(b * sd)), Math.max(X(a * sd), X(b * sd))];
+    { const [a, b] = L(1.2, 1.45); paint(a, b, 0, H); }      // сплошная у разделителя
+    { const [a, b] = L(12.0, 12.3); paint(a, b, 0, H); }     // сплошная у обочины (широкая)
+    for (const m of [4.8, 8.4]) { const [a, b] = L(m - 0.08, m + 0.08); paint(a, b, 0, H / 3); }   // пунктир 6 м
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
 // асфальт съездов: тон как у дорожного полотна, зерно и щебень, плитка 8 × 8 м
 function linkTex() {
   const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S), d = im.data;
@@ -282,7 +303,7 @@ export class World {
   nearRoad(x, z) {
     const G = this.rg, C = 24, gi = Math.floor((x + HALF) / C), gj = Math.floor((z + HALF) / C), L = G.get(gj * 1000 + gi);
     let best = 1e9; if (!L) return best;
-    for (const k of L) { const p = this.rs[k], dx = x - p.x, dz = z - p.z, along = dx * p.tx + dz * p.tz; const d = Math.abs(along) < 2 ? Math.abs(dx * p.tz - dz * p.tx) : Math.hypot(dx, dz); if (d < best) best = d; }
+    for (const k of L) { const p = this.rs[k], dx = x - p.x, dz = z - p.z, along = dx * p.tx + dz * p.tz; const d = (Math.abs(along) < 2 ? Math.abs(dx * p.tz - dz * p.tx) : Math.hypot(dx, dz)) - (p.w - RW); if (d < best) best = d; }   // у широкой дороги — от края, приведённого к обычной ширине
     return best;
   }
   // поверхность под точкой: высота и тип (дорога / гравий / трава / вода)
@@ -319,6 +340,7 @@ export class World {
     this.events = [];
     this.buildSites();
     this.buildExtra();
+    this.buildMotorway();
     this.buildFields();
     this.buildFalls();
     this.buildDecor();
@@ -329,29 +351,32 @@ export class World {
     this.ms = performance.now() - t0;
   }
   buildRoads() {
-    const M = this.road.M, ribbons = [], links = []; this.rs = []; this.rg = new Map(); this.lines = [];
+    const M = this.road.M, ribbons = [], links = [], mways = []; this.rs = []; this.rg = new Map(); this.lines = [];
     this.roads = [];
     roadDefs().forEach((def, ri) => {
       const curve = new THREE.CatmullRomCurve3(def.pts.map(([x, z]) => new THREE.Vector3(x, 0, z)), !!def.closed, 'centripetal');
       const len = curve.getLength(), n = Math.max(8, Math.round(len / 3)), pts = curve.getSpacedPoints(n);
-      this.roads.push({ i0: this.rs.length, n, closed: !!def.closed, name: def.name, len, step: len / n, link: !!def.link });
-      const pos = [], uv = [], lsp = [], idx = [], line = [], W = def.link ? 8 : RW;
+      this.roads.push({ i0: this.rs.length, n, closed: !!def.closed, name: def.name, len, step: len / n, link: !!def.link, w: def.w || 0 });
+      const pos = [], uv = [], lsp = [], idx = [], line = [], W0 = def.link ? 8 : RW;
+      // ширина: у автобана к концам сужается до обычной дороги (полосы «уходят», разметка обрезается, а не сжимается)
+      const wAt = i => def.w ? RW + (def.w - RW) * ss(30, 170, Math.min(i, n - i) * len / n) : W0;
       // высота ленты над землёй: основные дороги сверху, концы примыканий (Т-перекрёстки) чуть ниже, съезды — ещё ниже
       const lift = i => def.link ? 0.015 : !def.closed && Math.min(i, n - i) * len / n < 30 ? 0.03 : 0.045;
       for (let i = 0; i <= n; i++) {
         const p = pts[i], q = pts[Math.min(n, i + 1)], o = pts[Math.max(0, i - 1)], tx0 = q.x - o.x, tz0 = q.z - o.z, tl = Math.hypot(tx0, tz0) || 1, tx = tx0 / tl, tz = tz0 / tl;
         const rx = -tz, rz = tx;      // вправо, как у трассы
-        for (const [u, tu] of [[-W, 0], [W, 1]]) { const x = p.x + rx * u, z = p.z + rz * u; pos.push(x, this.hR(x, z) + lift(i), z); if (def.link) uv.push(x / 8, z / 8); else uv.push(tu, i * 3 / 24); lsp.push(0); }   // съезды — под основной дорогой, без разметки
+        const W = wAt(i);
+        for (const [u, tu] of [[-W, 0], [W, 1]]) { const x = p.x + rx * u, z = p.z + rz * u; pos.push(x, this.hR(x, z) + lift(i), z); if (def.link) uv.push(x / 8, z / 8); else if (def.w) uv.push(0.5 + u / 32, i * len / n / 18); else uv.push(tu, i * 3 / 24); lsp.push(0); }   // съезды — под основной дорогой, без разметки
         if (i) { const k = (i - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-        const s = { x: p.x, z: p.z, tx, tz, ri, y: this.hR(p.x, p.z) + lift(i) }; const k = this.rs.length; this.rs.push(s);
+        const s = { x: p.x, z: p.z, tx, tz, ri, y: this.hR(p.x, p.z) + lift(i), w: def.link ? RW : W }; const k = this.rs.length; this.rs.push(s);
         if (i % 4 === 0) line.push(p.x, p.z);
-        for (let gx = Math.floor((p.x - 16 + HALF) / 24); gx <= Math.floor((p.x + 16 + HALF) / 24); gx++) for (let gz = Math.floor((p.z - 16 + HALF) / 24); gz <= Math.floor((p.z + 16 + HALF) / 24); gz++) { const key = gz * 1000 + gx; let L = this.rg.get(key); if (!L) this.rg.set(key, L = []); L.push(k); }
+        const gr = 16 + s.w - RW; for (let gx = Math.floor((p.x - gr + HALF) / 24); gx <= Math.floor((p.x + gr + HALF) / 24); gx++) for (let gz = Math.floor((p.z - gr + HALF) / 24); gz <= Math.floor((p.z + gr + HALF) / 24); gz++) { const key = gz * 1000 + gx; let L = this.rg.get(key); if (!L) this.rg.set(key, L = []); L.push(k); }
       }
       // кривизна: на сколько повернула дорога за ±30 м
       const r0 = this.roads[ri];
       for (let i = 0; i <= n; i++) { const a = this.rs[r0.i0 + Math.max(0, i - 10)], b = this.rs[r0.i0 + Math.min(n, i + 10)]; this.rs[r0.i0 + i].k = (a.tx * b.tz - a.tz * b.tx); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('lampSp', new THREE.Float32BufferAttribute(lsp, 1)); g.setIndex(idx); g.computeVertexNormals();
-      (def.link ? links : ribbons).push(g); this.lines.push({ pts: line, closed: !!def.closed, name: def.name });
+      (def.link ? links : def.w ? mways : ribbons).push(g); this.lines.push({ pts: line, closed: !!def.closed, name: def.name, mw: !!def.w });
     });
     // земля под дорогой на 2 см ниже асфальта: сдвиг глубины, чтобы вдали асфальт не «мерцал» сквозь землю
     const rm = M.road.clone(); rm.onBeforeCompile = M.road.onBeforeCompile; rm.customProgramCacheKey = () => 'wroad'; rm.polygonOffset = true; rm.polygonOffsetFactor = -1; rm.polygonOffsetUnits = -4; rm.userData = M.road.userData;
@@ -360,17 +385,20 @@ export class World {
     if (links.length) { const lt = linkTex(); lt.wrapS = lt.wrapT = THREE.RepeatWrapping;
       const lm = new THREE.MeshStandardMaterial({ map: lt, roughness: 0.93, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.3, 0.3), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
       lm.onBeforeCompile = sh => fogHook(sh); const lk = new THREE.Mesh(mergeGeometries(links.map(g => { g.deleteAttribute('lampSp'); return g; })), lm); lk.receiveShadow = true; this.group.add(lk); }
+    // автобан: своя разметка (3 полосы в каждую сторону, сплошные по краям, пунктир 6 / 12 м)
+    if (mways.length) { const mt = mwayTex(); mt.wrapT = THREE.RepeatWrapping; mt.wrapS = THREE.ClampToEdgeWrapping;
+      const mm = new THREE.MeshStandardMaterial({ map: mt, roughness: 0.9, normalMap: TEX.noiseN, normalScale: new THREE.Vector2(0.25, 0.25), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+      mm.onBeforeCompile = sh => fogHook(sh); const mk = new THREE.Mesh(mergeGeometries(mways.map(g => { g.deleteAttribute('lampSp'); return g; })), mm); mk.receiveShadow = true; this.group.add(mk); }
   }
   buildTerrain() {
     // расстояние каждой вершины до ближайшей дороги
-    const dist = new Float32Array(NV * NV).fill(1e9), R = 56, rc = Math.ceil(R / CELL);
+    const dist = new Float32Array(NV * NV).fill(1e9), R = 56;
     for (const p of this.rs) {
-      const ci = Math.round((p.x + HALF) / CELL), cj = Math.round((p.z + HALF) / CELL);
+      const ex = p.w - RW, rc = Math.ceil((R + ex) / CELL), ci = Math.round((p.x + HALF) / CELL), cj = Math.round((p.z + HALF) / CELL);
       for (let j = Math.max(0, cj - rc); j <= Math.min(N, cj + rc); j++) for (let i = Math.max(0, ci - rc); i <= Math.min(N, ci + rc); i++) {
-        const dx = -HALF + i * CELL - p.x, dz = -HALF + j * CELL - p.z, d = dx * dx + dz * dz, k = j * NV + i; if (d < dist[k]) dist[k] = d;
+        const dx = -HALF + i * CELL - p.x, dz = -HALF + j * CELL - p.z, k = j * NV + i, d = Math.sqrt(dx * dx + dz * dz) - ex; if (d < dist[k]) dist[k] = d;
       }
     }
-    for (let k = 0; k < dist.length; k++) dist[k] = Math.sqrt(dist[k]);
     // высоты: у дороги земля вровень с асфальтом (на 2 см ниже), дальше плавный откос к природному рельефу
     const H = this.H = new Float32Array(NV * NV), pad = new Float32Array(NV * NV);
     for (let j = 0; j < NV; j++) for (let i = 0; i < NV; i++) {
@@ -531,7 +559,7 @@ export class World {
     const near = (x, z) => { let b = null, bd = 1e18; for (const p of this.rs) { if (this.roads[p.ri].link) continue; const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; b = p; } } return b; };
     const put = (kind, p, off, far = 1500, extra = 4) => {
       const D = this.dims(kind); if (!D) return false;
-      const back = D.max.z - D.min.z, wid = D.max.x - D.min.x, sgn = Math.sign(off), o = (RW + extra + back / 2) * sgn + (off - sgn), [x, z] = this.side(p, o), r = Math.hypot(back, wid) / 2;
+      const back = D.max.z - D.min.z, wid = D.max.x - D.min.x, sgn = Math.sign(off), o = (p.w + extra + back / 2) * sgn + (off - sgn), [x, z] = this.side(p, o), r = Math.hypot(back, wid) / 2;
       if (!this.free(x, z, Math.min(back, wid) / 2) || !this.occFree(x, z, r) || lakeE(x, z) < 1.2) return false;
       const ry = Math.atan2(sgn * p.tz, -sgn * p.tx), y = this.hR(x, z);   // фасад (+z модели) к дороге
       S.houses.push({ kind, x, z, y, ry, far }); this.addPad(x, z, wid + 2, back + 2, ry, y, false, 10); this.occ.push({ x, z, r }); return { x, z, y, ry, back, sgn };
@@ -573,8 +601,8 @@ export class World {
     for (let x = 430; x < 1350; x += 8.5) { if (rnd() < 0.38) continue; const z = coastZ(x) + 42 + rr(-5, 5), h = nat(x, z); if (h > SEA_Y + 4.5 || h < SEA_Y + 0.5 || this.nearRoad(x, z) < 30) continue;
       X.umb.push({ x, z, col: Math.floor(rnd() * 5) }); for (const sd of [-1, 1]) X.loung.push({ x: x + sd * 1.2, z: z - 1.9, ry: rr(-0.15, 0.15) }); }
     // заправки: на трассе в обе стороны и на побережье
-    for (const [rn, t0, sd] of [['Трасса Шашки', 0.2, 1], ['Трасса Шашки', 0.62, -1], ['Прибрежное шоссе', 0.37, 1]]) { const ri = this.rid(rn); if (ri < 0) continue;
-      for (let tr = 0; tr < 16; tr++) { const p = this.at(ri, t0 + tr * 0.005); if (Math.abs(p.k) > 0.06) continue; const [fx, fz] = this.side(p, (RW + 9) * sd); if (!this.occFree(fx, fz, 20)) continue;
+    for (const [rn, t0, sd] of [['Автобан А1', 0.3, 1], ['Автобан А1', 0.62, -1], ['Трасса Шашки', 0.45, -1], ['Прибрежное шоссе', 0.37, 1]]) { const ri = this.rid(rn); if (ri < 0) continue;
+      for (let tr = 0; tr < 16; tr++) { const p = this.at(ri, t0 + tr * 0.005); if (Math.abs(p.k) > 0.06) continue; const [fx, fz] = this.side(p, (p.w + 9) * sd); if (!this.occFree(fx, fz, 20)) continue;
         const h = put('gasstation', p, sd, 1800, 18); if (!h) continue; const ry = Math.atan2(-p.tz, p.tx); this.addPad(fx, fz, 44, 16, ry, this.hR(fx, fz) + 0.1, true, 8); this.occ.push({ x: fx, z: fz, r: 22 });
         X.plazas.push({ x: fx, z: fz, w: 44, d: 16, ry, kind: 'asphalt' }); for (const a of [-12, 4]) X.park.push({ x: fx + p.tx * a, z: fz + p.tz * a, ry: Math.atan2(p.tx, p.tz), y: this.hR(fx, fz) + 0.1 }); break; } }
     // остановки у центров деревень
@@ -590,25 +618,25 @@ export class World {
             const u = rnd(), kind = v.town ? (u < 0.5 ? 'townhouse' : u < 0.68 ? 'chalet' : u < 0.86 ? 'house_brick' : 'modern') : v.resort ? (u < 0.68 ? 'chalet' : u < 0.8 ? 'gasthaus' : 'house_wood')
               : v.coast ? (u < 0.3 ? 'chalet' : u < 0.58 ? 'house_brick' : u < 0.82 ? 'modern' : 'house_wood') : (u < 0.5 ? 'chalet' : u < 0.75 ? 'house_wood' : 'house_brick'), h = put(kind, p, sd ? 1 : -1, kind === 'gasthaus' || kind === 'townhouse' ? 2000 : 1500);
             if (h) {
-              if (rnd() < (v.town || v.resort || v.coast ? 0 : 0.45)) { const [bx, bz] = this.side(p, (RW + 8 + h.back + 10) * h.sgn); if (this.free(bx, bz, 7) && this.occFree(bx, bz, 8) && lakeE(bx, bz) > 1.2) { const by = this.hR(bx, bz), br = h.ry + rr(-0.3, 0.3); S.barns.push({ x: bx, z: bz, y: by, ry: br }); this.addPad(bx, bz, 13, 13, br, by, false, 8); this.occ.push({ x: bx, z: bz, r: 8 });
+              if (rnd() < (v.town || v.resort || v.coast ? 0 : 0.45)) { const [bx, bz] = this.side(p, (p.w + 8 + h.back + 10) * h.sgn); if (this.free(bx, bz, 7) && this.occFree(bx, bz, 8) && lakeE(bx, bz) > 1.2) { const by = this.hR(bx, bz), br = h.ry + rr(-0.3, 0.3); S.barns.push({ x: bx, z: bz, y: by, ry: br }); this.addPad(bx, bz, 13, 13, br, by, false, 8); this.occ.push({ x: bx, z: bz, r: 8 });
                 for (let k = 0; k < 3; k++) { const a = rnd() * 6.28; S.props.push({ kind: rnd() < 0.6 ? 'barrel' : 'crate', x: bx + Math.cos(a) * 8.5, z: bz + Math.sin(a) * 8.5, ry: rnd() * 6.28 }); } } }
-              if (rnd() < 0.35) { const [x, z] = this.side(p, (RW + 3) * h.sgn); S.benches.push({ x, z, ry: h.ry + Math.PI }); }
+              if (rnd() < 0.35) { const [x, z] = this.side(p, (p.w + 3) * h.sgn); S.benches.push({ x, z, ry: h.ry + Math.PI }); }
             }
           }
         }
         // фонари вдоль улиц
         let la = 10, sd = 1;
         for (let i = 0; i <= R.n; i++) { const p = this.rs[R.i0 + i]; if (Math.hypot(p.x - v.x, p.z - v.z) > v.r * 0.85) continue; la -= R.step; if (la > 0) continue; la = 36; sd = -sd;
-          const [x, z] = this.side(p, (RW + 1.6) * sd); if (this.nearRoad(x, z) < RW + 1.2) continue; S.lamps.push({ x, z, ry: Math.atan2(sd * p.tz, -sd * p.tx) }); }
+          const [x, z] = this.side(p, (p.w + 1.6) * sd); if (this.nearRoad(x, z) < RW + 1.2) continue; S.lamps.push({ x, z, ry: Math.atan2(sd * p.tz, -sd * p.tx) }); }
       });
     }
     // ---- поля: пшеница, рапс, пашня, всходы — лоскутами вдоль южных долин ----
     S.fields = [];
-    for (const rn of ['Луговая', 'Южное шоссе', 'Обердорфская', 'Прибрежное шоссе', 'Трасса Шашки']) {
+    for (const rn of ['Луговая', 'Южное шоссе', 'Обердорфская', 'Прибрежное шоссе', 'Трасса Шашки', 'Автобан А1']) {
       const ri = this.rid(rn), R = this.roads[ri]; let sd = 1;
       for (let d = 220; d < R.len - 150; d += rr(120, 200)) {
         const p = this.at(ri, d / R.len); sd = -sd; if (Math.abs(p.k) > 0.12) continue;
-        const w = rr(110, 170), dd = rr(60, 95), [x, z] = this.side(p, (RW + 7 + dd / 2) * sd), r = Math.hypot(w, dd) / 2;
+        const w = rr(110, 170), dd = rr(60, 95), [x, z] = this.side(p, (p.w + 7 + dd / 2) * sd), r = Math.hypot(w, dd) / 2;
         if (Math.hypot(x, z) < 400 || vilW(x, z) > 0.2) continue;
         let ok = this.occFree(x, z, r * 0.9), lo = 1e9, hi = -1e9;
         for (let a = -1; a <= 1; a += 0.25) for (let b = -1; b <= 1; b += 0.5) { const cx = x + p.tx * a * w / 2 - p.tz * b * dd / 2 * sd, cz = z + p.tz * a * w / 2 + p.tx * b * dd / 2 * sd, h = nat(cx, cz); lo = Math.min(lo, h); hi = Math.max(hi, h); if (Math.abs(b) === 1 && this.nearRoad(cx, cz) < RW + 3) ok = false; }
@@ -618,11 +646,11 @@ export class World {
       }
     }
     // ---- пастбища вдоль долин: забор, коровы, рулоны сена ----
-    for (const rn of ['Южное шоссе', 'Восточная долина', 'Западная долина', 'Обердорфская', 'Луговая', 'Озёрное кольцо', 'Лесная дорога', 'Осенняя дорога', 'Трасса Шашки']) {
+    for (const rn of ['Южное шоссе', 'Восточная долина', 'Западная долина', 'Обердорфская', 'Луговая', 'Озёрное кольцо', 'Лесная дорога', 'Осенняя дорога', 'Трасса Шашки', 'Автобан А1']) {
       const ri = this.rid(rn), R = this.roads[ri]; let sd = 1;
       for (let d = 160; d < R.len - 120; d += rr(170, 300)) {
         const p = this.at(ri, d / R.len); sd = -sd; if (Math.abs(p.k) > 0.15) continue;
-        const w = rr(60, 90), dd = rr(38, 56), [x, z] = this.side(p, (RW + 9 + dd / 2) * sd), r = Math.hypot(w, dd) / 2;
+        const w = rr(60, 90), dd = rr(38, 56), [x, z] = this.side(p, (p.w + 9 + dd / 2) * sd), r = Math.hypot(w, dd) / 2;
         if (Math.hypot(x - LAKE.x, z - LAKE.z) < 200 || lakeE(x, z) < 1.3 || Math.hypot(x - BR.x, z - BR.z) < 240 || Math.hypot(x, z) < 260) continue;
         let ok = this.occFree(x, z, r) && this.flat(x, z, r * 0.8);
         for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 1], [0, -1]]) { const cx = x + p.tx * a * w / 2 - p.tz * b * dd / 2 * sd, cz = z + p.tz * a * w / 2 + p.tx * b * dd / 2 * sd; if (this.nearRoad(cx, cz) < RW + 4) ok = false; }
@@ -634,7 +662,7 @@ export class World {
     for (const [x, z] of [[-185, 70], [-215, 95], [150, 40], [175, 66]]) if (lakeE(x, z) > 1.12 && this.nearRoad(x, z) > RW + 6) S.picnic.push({ x, z, ry: rnd() * 6.28 });
     { const R = this.roads[this.rid('Перевал Шашкихорн')]; let ti = R.i0 + 4; for (let i = R.i0 + 4; i <= R.i0 + R.n; i++) if (this.rs[i].y > this.rs[ti].y) ti = i;   // верхняя точка перевала
       const e = this.rs[ti], q = this.rs[ti - 4];
-      for (const [kind, f, o] of [['chalet', 1, 18], ['picnic', 0, 9], ['firepit', 0, 14]]) { const [x, z] = this.side(e, (RW + o) * (f ? 1 : -1)); if (kind === 'chalet') { const y = this.hR(x, z), ry = Math.atan2(q.tz, -q.tx); S.houses.push({ kind, x, z, y, ry, far: 2600 }); this.addPad(x, z, 18, 17, ry, y, false, 10); this.occ.push({ x, z, r: 12 }); } else S.picnic.push({ x, z, ry: rnd() * 6.28, kind }); }
+      for (const [kind, f, o] of [['chalet', 1, 18], ['picnic', 0, 9], ['firepit', 0, 14]]) { const [x, z] = this.side(e, (e.w + o) * (f ? 1 : -1)); if (kind === 'chalet') { const y = this.hR(x, z), ry = Math.atan2(q.tz, -q.tx); S.houses.push({ kind, x, z, y, ry, far: 2600 }); this.addPad(x, z, 18, 17, ry, y, false, 10); this.occ.push({ x, z, r: 12 }); } else S.picnic.push({ x, z, ry: rnd() * 6.28, kind }); }
       this.passTop = { x: e.x, z: e.z }; }
     // ---- акведук: без деревьев вокруг опор ----
     this.noDecor.push({ x: BR.x, z: BR.z, r: 95 });
@@ -702,6 +730,38 @@ export class World {
       pos.push(px, this.gH(px, pz) + dy, pz); uv.push(px / uvs, pz / uvs); if (i && j) { const k = j * (nu + 1) + i; idx.push(k - nu - 2, k - 1, k - nu - 1, k - nu - 1, k - 1, k); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; this.group.add(m); return m;
+  }
+  // ---- автобан: бетонный разделитель посередине и отбойники по краям (с разрывами у съездов и заправок) ----
+  buildMotorway() {
+    const ri = this.roads.findIndex(r => r.w > 0); if (ri < 0) return; const R = this.roads[ri]; this.mwRi = ri;
+    const nearOther = (x, z, r) => { const gi = Math.floor((x + HALF) / 24), gj = Math.floor((z + HALF) / 24), n = Math.ceil(r / 24);
+      for (let j = gj - n; j <= gj + n; j++) for (let i = gi - n; i <= gi + n; i++) { const L = this.rg.get(j * 1000 + i); if (!L) continue; for (const k of L) { const p = this.rs[k]; if (p.ri !== ri && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) return true; } } return false; };
+    const padNear = (x, z, r) => this.pads.some(p => p.hard && (p.x - x) ** 2 + (p.z - z) ** 2 < (r + Math.hypot(p.w, p.d) / 2) ** 2);
+    const S = this.rs.slice(R.i0, R.i0 + R.n + 1);
+    for (const p of S) { p.med = p.w > 13.5 && !nearOther(p.x, p.z, p.w + 24);
+      for (const sd of [1, -1]) { const [x, z] = this.side(p, (p.w - 0.7) * sd); p[sd > 0 ? 'gR' : 'gL'] = p.w > 14.5 && !nearOther(x, z, RW + 16) && !padNear(x, z, 8); } }
+    // короткие куски (< 30 м) убираем — иначе торчат обрубки
+    for (const key of ['med', 'gR', 'gL']) { let a = 0; for (let i = 0; i <= S.length; i++) { if (i < S.length && S[i][key]) continue; if (i - a < 10) for (let k = a; k < i; k++) S[k][key] = false; a = i + 1; } }
+    // протяжка профиля вдоль отрезков, где flag включён: prof — [поперёк наружу, высота]
+    const sweep = (key, off, sd, prof, yOf) => { const pos = [], idx = [], np = prof.length; let run = 0;
+      for (let i = 0; i < S.length; i++) { const p = S[i]; if (!p[key]) { run = 0; continue; }
+        const [bx, bz] = this.side(p, off(p) * sd), y = yOf(p, bx, bz), rx = -p.tz * sd, rz = p.tx * sd, v0 = pos.length / 3;
+        for (const [a, h] of prof) pos.push(bx + rx * a, y + h, bz + rz * a);
+        if (run) for (let k = 0; k < np - 1; k++) { const A = v0 - np + k, B = v0 + k; idx.push(A, B, A + 1, A + 1, B, B + 1); }
+        run++; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g; };
+    const jersey = [[-0.3, 0], [-0.22, 0.1], [-0.1, 0.28], [-0.08, 0.82], [0.08, 0.82], [0.1, 0.28], [0.22, 0.1], [0.3, 0]];
+    const conc = new THREE.MeshStandardMaterial({ color: 0xb9b5ab, roughness: 0.93 }); conc.onBeforeCompile = sh => fogHook(sh);
+    const bar = new THREE.Mesh(sweep('med', () => 0, 1, jersey, p => p.y - 0.02), conc); bar.castShadow = true; this.group.add(bar);
+    // отбойник: W-профиль из оцинковки на стойках через 4 м
+    const beam = [[-0.06, 0.52], [0, 0.58], [-0.05, 0.65], [0, 0.72], [-0.06, 0.78]];
+    const steel = new THREE.MeshStandardMaterial({ color: 0xc4c9ce, metalness: 0.75, roughness: 0.38, side: THREE.DoubleSide }); steel.onBeforeCompile = sh => fogHook(sh);
+    const yG = (p, x, z) => this.hR(x, z) + 0.03, posts = [];
+    for (const [key, sd] of [['gR', 1], ['gL', -1]]) { const m = new THREE.Mesh(sweep(key, p => p.w - 0.7, sd, beam, yG), steel); m.castShadow = true; this.group.add(m);
+      let acc = 0; for (const p of S) { if (!p[key]) continue; acc -= R.step; if (acc > 0) continue; acc = 4; const [x, z] = this.side(p, (p.w - 0.58) * sd); posts.push({ x, z, y: this.hR(x, z), ry: Math.atan2(p.tx, p.tz) }); } }
+    const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.82, 0.14).translate(0, 0.41, 0), new THREE.MeshStandardMaterial({ color: 0x8e949a, metalness: 0.6, roughness: 0.45 }), posts.length);
+    const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    posts.forEach((o, i) => pm.setMatrixAt(i, M4.compose(V.set(o.x, o.y, o.z), Q.setFromEuler(E.set(0, o.ry, 0)), one))); pm.frustumCulled = true; pm.computeBoundingSphere(); this.group.add(pm);
   }
   buildExtra() {
     const X = this.extra; if (!X) return;
@@ -1103,7 +1163,7 @@ export class World {
   // подписи на карте: деревни, озеро, перевал, акведук
   get labels() {
     return [...VIL.map(v => ({ name: v.name, x: v.x, z: v.z, kind: 'vil' })), { name: 'Озеро Шашкизее', x: LAKE.x, z: LAKE.z + 40, kind: 'lake' },
-      ...(this.passTop ? [{ name: 'Перевал Шашкихорн', x: this.passTop.x, z: this.passTop.z, kind: 'peak' }] : []), { name: 'Акведук', x: BR.x, z: BR.z, kind: 'poi' }, ...(this.falls ? [{ name: 'Водопад', x: this.falls.x, z: this.falls.z, kind: 'poi' }] : []), ...(this.extra?.lh ? [{ name: 'Маяк', x: this.extra.lh.x, z: this.extra.lh.z, kind: 'poi' }] : []), { name: 'Пляж', x: 880, z: coastZ(880) + 30, kind: 'poi' }, { name: 'Подъёмники', x: 1290, z: 3150, kind: 'poi' }, ...(this.sites?.houses || []).filter(h => h.kind === 'gasstation').map(h => ({ name: 'Заправка', x: h.x, z: h.z, kind: 'poi' })), { name: 'Осенний лес', x: -2700, z: 600, kind: 'poi' }, { name: 'Море', x: 0, z: -3250, kind: 'lake' }];
+      ...(this.passTop ? [{ name: 'Перевал Шашкихорн', x: this.passTop.x, z: this.passTop.z, kind: 'peak' }] : []), { name: 'Акведук', x: BR.x, z: BR.z, kind: 'poi' }, ...(this.falls ? [{ name: 'Водопад', x: this.falls.x, z: this.falls.z, kind: 'poi' }] : []), ...(this.extra?.lh ? [{ name: 'Маяк', x: this.extra.lh.x, z: this.extra.lh.z, kind: 'poi' }] : []), { name: 'Пляж', x: 880, z: coastZ(880) + 30, kind: 'poi' }, { name: 'Подъёмники', x: 1290, z: 3150, kind: 'poi' }, ...(this.sites?.houses || []).filter(h => h.kind === 'gasstation').map(h => ({ name: 'Заправка', x: h.x, z: h.z, kind: 'poi' })), { name: 'Осенний лес', x: -2700, z: 600, kind: 'poi' }, { name: 'Автобан А1', x: 2780, z: -1150, kind: 'poi' }, { name: 'Море', x: 0, z: -3250, kind: 'lake' }];
   }
   // картинка карты мира (север вверху; x — влево, как видит водитель, едущий на север)
   buildMap() {
@@ -1127,7 +1187,7 @@ export class World {
     g.putImageData(img, 0, 0);
     const to = (x, z) => [(HALF - x) / (2 * HALF) * S, (HALF - z) / (2 * HALF) * S];
     g.lineJoin = g.lineCap = 'round';
-    for (const [w, cl] of [[5, 'rgba(20,20,24,0.8)'], [2.6, '#f4f4f0']]) for (const L of this.lines) { g.beginPath(); for (let i = 0; i < L.pts.length; i += 2) { const [px, py] = to(L.pts[i], L.pts[i + 1]); i ? g.lineTo(px, py) : g.moveTo(px, py); } if (L.closed) g.closePath(); g.strokeStyle = cl; g.lineWidth = w; g.stroke(); }
+    for (const [w0, cl0] of [[5, 'rgba(20,20,24,0.8)'], [2.6, '#f4f4f0']]) for (const L of this.lines) { const w = L.mw ? (w0 > 3 ? 8 : 4.4) : w0, cl = L.mw && w0 < 3 ? '#f0c14b' : cl0; g.beginPath(); for (let i = 0; i < L.pts.length; i += 2) { const [px, py] = to(L.pts[i], L.pts[i + 1]); i ? g.lineTo(px, py) : g.moveTo(px, py); } if (L.closed) g.closePath(); g.strokeStyle = cl; g.lineWidth = w; g.stroke(); }
     g.fillStyle = '#3b3b40';
     for (const h of [...this.sites.houses, ...this.sites.barns]) { const [px, py] = to(h.x, h.z); g.fillRect(px - 1.6, py - 1.6, 3.2, 3.2); }
     { const [px, py] = to(this.marina.x, this.marina.z); g.fillStyle = '#ff5a28'; g.beginPath(); g.arc(px, py, 6, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
@@ -1310,7 +1370,8 @@ export class World {
       if (R.link || Math.hypot(p.x - px, p.z - pz) < (far ? 330 : 80)) continue;
       if (this.npcs.some(o => o !== c && o.ri === p.ri && Math.abs(o.k - k) * R.step < 60)) continue;
       const pass = R.name === 'Перевал Шашкихорн';
-      Object.assign(c, { ri: p.ri, k, dir: rnd() < 0.5 ? 1 : -1, vmax: pass ? rr(9, 13) : rr(16, 25), lane: pass || rnd() < 0.7 ? 5.25 : 1.75, stop: 0 }); c.v = c.vmax; c.mesh.visible = true; return true;
+      const mw = R.w > 0, ln = rnd();
+      Object.assign(c, { ri: p.ri, k, dir: rnd() < 0.5 ? 1 : -1, vmax: pass ? rr(9, 13) : mw ? (ln < 0.4 ? rr(22, 27) : ln < 0.75 ? rr(28, 34) : rr(35, 44)) : rr(16, 25), lane: mw ? (ln < 0.4 ? 10.2 : ln < 0.75 ? 6.6 : 3.0) : pass || rnd() < 0.7 ? 5.25 : 1.75, stop: 0 }); c.v = c.vmax; c.mesh.visible = true; return true;
     }
     c.mesh.visible = false; c.ri = -1; return false;
   }
@@ -1377,6 +1438,11 @@ export class World {
       for (const c of this.npcs) { if (c.ri < 0) continue; const m = c.mesh, d0 = m.userData, ux = Math.sin(m.rotation.y), uz = Math.cos(m.rotation.y), cl = (d0.len || 4.6) * 0.27, r = (d0.wid || 1.9) * 0.5;
         for (const s of [cl, -cl]) { const ex = m.position.x + ux * s, ez = m.position.z + uz * s, dx = cx - ex, dz = cz - ez, d = Math.hypot(dx, dz), mm = r + rad; if (d < mm && d > 1e-3) { const h0 = hit; push(dx / d, dz / d, mm - d); if (hit > h0 + 1) { c.stop = 4; c.v *= 0.3; } } } }
     }
+    // автобан: разделитель и отбойники — линии вдоль дороги, считаем по боковому смещению от оси
+    if (this.mwRi !== undefined) for (const off of [len * 0.3, -len * 0.3]) { const cx = x + fx * off, cz = z + fz * off, q = this.nearestSampleFast(cx, cz); if (!q || q.ri !== this.mwRi) continue;
+      const nx = -q.tz, nz = q.tx, lat = (cx - q.x) * nx + (cz - q.z) * nz, al = Math.abs(lat), sg = lat < 0 ? -1 : 1, e = q.w - 0.7;
+      if (q.med && al < 0.3 + rad) push(nx * sg, nz * sg, 0.3 + rad - al);
+      if ((sg > 0 ? q.gR : q.gL) && al > e - rad && al < e + 1.5) push(-nx * sg, -nz * sg, al - (e - rad)); }
     const B = HALF - 40;
     if (x > B) push(-1, 0, x - B); if (x < -B) push(1, 0, -B - x); if (z > B) push(0, -1, z - B); if (z < -B) push(0, 1, -B - z);
     if (hit) { P.u = -x; P.s = z; P.vx = Vx * fx + Vz * fz; P.vy = Vx * Math.cos(P.psi) - Vz * Math.sin(P.psi); P.r *= 0.5; }
