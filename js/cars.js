@@ -294,6 +294,8 @@ export async function loadModels(list) {
   const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
   await MeshoptDecoder.ready;
   const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+  // всем BMW нужен общий салон
+  if (list.some(([id]) => BMW_IDS.has(id)) && !MODELS.has('bmwint') && !list.some(([id]) => id === 'bmwint')) list = [...list, ['bmwint', 'models/bmwint.glb']];
   await Promise.all(list.map(async ([id, url]) => { try { let b64 = window.__MODELS?.[id]; if (!b64 && window.__EXT?.[id]) b64 = (await (await fetch(window.__EXT[id])).text()).trim(); MODELS.set(id, (b64 ? await L.parseAsync(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer, '') : await L.loadAsync(url)).scene); } catch (e) { console.warn('model', id, e); } }));
 }
 
@@ -378,6 +380,74 @@ export function buildModelCar(id, len = 4.55) {
   return g;
 }
 
+// ----- салон BMW M3 CS Touring (Ddiaz Design, CC BY-NC-SA 4.0) — общий для всех BMW -----
+// bmwint.glb: метры, центр машины-донора по x/z, земля y=0, +z вперёд; extras: size, front/rear (оси), R.
+// В машине прячем её собственный (упрощённый) интерьер — всё, что целиком внутри салона, — и ставим этот,
+// подогнав по ширине кузова, передней оси и высоте крыши.
+export const BMW_IDS = new Set(['bmw', 'm6', 'm5', 'm5cs', 'x7']);
+let intMats = null;
+function fitBMWInterior(g) {
+  const src = MODELS.get('bmwint'); if (!g || !src) return g;
+  let node = null; src.traverse(o => { if (!node && o.userData?.size) node = o; });
+  const E = node?.userData || { size: [2.077, 1.454, 4.795], front: 1.535, rear: -1.324 };
+  const U = g.userData, body = U.body; g.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), size = visBox(g).getSize(new THREE.Vector3());
+  const fr = U.wheels.filter(w => w.front), rr = U.wheels.filter(w => !w.front);
+  const fz = fr.reduce((a, w) => a + w.m.position.z, 0) / fr.length, rz = rr.reduce((a, w) => a + w.m.position.z, 0) / rr.length;
+  // 0) профиль крыши этой машины (макс. высота кузова и стёкол над салоном по длине) — чтобы салон-донор не торчал сквозь купе
+  const BIN = 0.05, nb = Math.ceil(size.z / BIN) + 2, roof = new Float32Array(nb).fill(-1), zOf = z => Math.max(0, Math.min(nb - 1, Math.round((z + size.z / 2) / BIN)));
+  { const M0 = new THREE.Matrix4(), v = new THREE.Vector3(); body.traverse(o => { if (!o.isMesh || !o.visible) return; M0.multiplyMatrices(inv, o.matrixWorld); const pa = o.geometry.attributes.position;
+      for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(M0); if (Math.abs(v.x) < 0.45) { const j = zOf(v.z); if (v.y > roof[j]) roof[j] = v.y; } } }); }
+  // 1) прячем старый салон: целые меши внутри салона — скрываем, у общих мешей (у некоторых моделей весь кузов
+  //    одним мешем на материал) вырезаем только треугольники внутри салона
+  const hw = size.x / 2 * 0.84, y0 = U.R * 0.55, y1 = size.y - 0.09, z0 = rz - 0.35, z1 = fz - 0.3, t = new THREE.Box3();
+  const inCab = v => v.x > -hw && v.x < hw && v.y > y0 && v.y < y1 && v.z > z0 && v.z < z1;
+  const M = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  body.traverse(o => {
+    if (!o.isMesh || !o.visible) return; const m = o.material;
+    if (Array.isArray(m) || U.paints.includes(m) || m === U.brake || m === U.head || m.transparent) return;
+    t.makeEmpty().expandByObject(o, true).applyMatrix4(inv);
+    if (t.min.x > -hw && t.max.x < hw && t.min.y > y0 && t.max.y < y1 && t.min.z > z0 && t.max.z < z1) { o.visible = false; return; }
+    if (t.max.y < y0 || t.min.y > y1 || t.max.z < z0 || t.min.z > z1 || o.geometry.groups.length > 1) return;
+    const geo = o.geometry, pa = geo.attributes.position, ix = geo.index ? geo.index.array : null, n = ix ? ix.length : pa.count, keep = [];
+    M.multiplyMatrices(inv, o.matrixWorld);
+    for (let i = 0; i < n; i += 3) { const i0 = ix ? ix[i] : i, i1 = ix ? ix[i + 1] : i + 1, i2 = ix ? ix[i + 2] : i + 2;
+      a.fromBufferAttribute(pa, i0).applyMatrix4(M); b.fromBufferAttribute(pa, i1).applyMatrix4(M); c.fromBufferAttribute(pa, i2).applyMatrix4(M);
+      if (!inCab(a.add(b).add(c).multiplyScalar(1 / 3))) keep.push(i0, i1, i2); }
+    if (keep.length === n) return; if (!keep.length) { o.visible = false; return; }
+    const g2 = geo.clone(); g2.setIndex(keep); g2.clearGroups(); o.geometry = g2;
+  });
+  // 2) материалы салона: у рипа Forza металличность задана числом без карты — кожа и пластик выглядят как металл
+  if (!intMats) { intMats = new Map(); src.traverse(o => { if (!o.isMesh || intMats.has(o.material)) return; const m = o.material.clone(), n = m.name;
+    // альфа в текстурах Forza — не прозрачность (маска блеска), поэтому салон непрозрачный
+    if (/InteriorA/.test(n) && !/^emiss/.test(n)) { m.transparent = false; m.alphaTest = 0; m.depthWrite = true; m.metalness = 0.12; m.roughness = 0.62; }
+    else if (/red_Int/.test(n)) { m.transparent = false; m.alphaTest = 0; m.metalness = 0.05; m.roughness = 0.5; }
+    else if (/Carbon/.test(n)) { m.metalness = 0.2; m.roughness = 0.28; }
+    else if (/Badge/.test(n)) { m.transparent = false; m.alphaTest = 0.5; }
+    else if (/^emiss/.test(n)) { m.metalness = 0.05; m.roughness = 0.35; m.emissiveIntensity = 0.9; }
+    else if (/Coloured/.test(n)) { m.metalness = 0.6; m.roughness = 0.3; }
+    m.envMapIntensity = 0.9; m.side = THREE.DoubleSide; intMats.set(o.material, m); }); }
+  const I = src.clone(true); I.traverse(o => { if (o.isMesh) { o.material = intMats.get(o.material) || o.material; o.castShadow = false; o.receiveShadow = true; } });
+  // 3) подгонка: ширина кузова, передняя ось, крыша (у X7 сиденья выше)
+  const k = size.x / E.size[0], ky = THREE.MathUtils.clamp(size.y / E.size[1], 0.94, 1.08), dy = Math.max(0, size.y - E.size[1] * ky) * 0.8;
+  // потолок донора поджимаем под крышу этой машины: всё выше пояса (y > 1 м) сжимается к её потолку
+  // (позиции квантованы: у узла масштаб и сдвиг — переводим в метры и обратно)
+  { src.updateMatrixWorld(true); I.updateMatrixWorld(true); const hb = new THREE.Box3().setFromObject(src, true), hTop = hb.max.y, want = (size.y - 0.07 - dy) / ky, sq = Math.min(1, (want - 1) / (hTop - 1));
+    if (sq < 0.999) I.traverse(o => { if (!o.isMesh) return; const e = o.matrixWorld.elements, g2 = o.geometry = o.geometry.clone(), pa = g2.attributes.position;
+      for (let i = 0; i < pa.count; i++) { const y = e[5] * pa.getY(i) + e[13]; if (y > 1) pa.setY(i, (1 + (y - 1) * sq - e[13]) / e[5]); } pa.needsUpdate = true; g2.computeBoundingSphere(); g2.computeBoundingBox(); }); }
+  const ig = new THREE.Group(); ig.add(I); ig.scale.set(k, ky, k); ig.position.set(0, dy, fz - E.front * k);
+  // салон не выше крыши: треугольники, задевающие её профиль (минус толщина крыши), убираем
+  I.updateMatrixWorld(true);
+  I.traverse(o => { if (!o.isMesh) return; const e = o.matrixWorld.elements, geo = o.geometry, pa = geo.attributes.position, ix = geo.index.array, keep = [];
+    const hit = i => { const z = ig.position.z + k * (e[10] * pa.getZ(i) + e[14]), y = dy + ky * (e[5] * pa.getY(i) + e[13]); return y > roof[zOf(z)] - 0.035; };
+    for (let i = 0; i < ix.length; i += 3) if (!hit(ix[i]) && !hit(ix[i + 1]) && !hit(ix[i + 2])) keep.push(ix[i], ix[i + 1], ix[i + 2]);
+    if (keep.length < ix.length) { const g2 = o.geometry = geo.clone(); g2.setIndex(keep); } });
+  ig.name = 'bmwint'; body.add(ig);
+  // точка глаз водителя (руль слева): для камеры «Салон»
+  U.seat = { z: ig.position.z + (E.eyeZ ?? -0.22) * k, y: dy + (E.eyeY ?? 1.09) * ky, side: (E.eyeX ?? 0.36) * k };
+  return g;
+}
+
 // ----- BMW M3 G80 (Drifter Models, CC BY 4.0): у модели из Sketchfab почти все материалы матовые (roughness≈0.96) —
 // чиним по именам узлов: лак с прозрачным слоем, хром, стекло, шины, диски; фары и стоп-сигналы — свои материалы.
 export function buildBMW(id = 'bmw', len = 4.79) {
@@ -432,7 +502,7 @@ export function buildBMW(id = 'bmw', len = 4.79) {
   }
   const blurMat = wheelBlur(out, R, g);
   g.userData = { paints: [paint], len: size.z, wid: size.x * 0.96, wheels: out, brake, head: headM, body, R, model: true, tailBox: tailBox.isEmpty() ? null : tailBox, headBox: headBox.isEmpty() ? null : headBox, blurMat };
-  return g;
+  return fitBMWInterior(g);
 }
 
 // ----- машины, у которых колёса и суппорты заранее собраны в группы WHEEL_xx / CAL_xx (tools: prep_*.mjs) -----
@@ -532,7 +602,7 @@ export function buildGLE(id = 'gle', len = 4.94) {
 
 // BMW M6 Coupé (F13, Mona x Supercars)
 export function buildM6(id = 'm6', len = 4.9) {
-  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+  return fitBMWInterior(buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
     if (n === 'Meshesuntitledbootok0021Mtl') { o.material = K.paint; return; }
     if (n === 'Meshesuntitledbootok0051Mtl') { o.material = K.brake; K.tails.push(o); return; }
     if (n === 'Meshesuntitledday0011Mtl') { o.material = K.headM; K.heads.push(o); return; }
@@ -541,15 +611,15 @@ export function buildM6(id = 'm6', len = 4.9) {
     else if (n === 'Meshesuntitledlight0881Mtl') { m.roughness = 0.1; K.lights.push(o); }
     else if (n === 'Meshescoloured0151Mtl') { m.color.setRGB(0.04, 0.16, 0.75); m.metalness = 0.3; m.roughness = 0.35; }   // синие суппорты M
     else if (n === 'Mesheswheel1Mtl') { m.envMapIntensity = 1.3; }
-  });
+  }));
 }
 
 // BMW M5 (G90, 2025) — Ddiaz Design
-export const buildM5 = (id = 'm5') => buildDdiaz(id, 5.10, 0xe9eaec, { paint: /Paint_Material/, red: /red_glass/, glass: /Window_Material/, light: /LightA_Material/, base: /Base_Material/ });
+export const buildM5 = (id = 'm5') => fitBMWInterior(buildDdiaz(id, 5.10, 0xe9eaec, { paint: /Paint_Material/, red: /red_glass/, glass: /Window_Material/, light: /LightA_Material/, base: /Base_Material/ }));
 
 // BMW M5 CS (F90, Es-star kings): материалы TEX.0xx — по свойствам из исходника
 export function buildM5CS(id = 'm5cs', len = 4.98) {
-  return buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
+  return fitBMWInterior(buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
     if (n === 'TEX.005') { o.material = K.paint; return; }
     if (n === 'TEX.010') { o.material = K.brake; K.tails.push(o); return; }
     if (n === 'TEX.013') { o.material = K.headM; K.heads.push(o); return; }
@@ -559,12 +629,12 @@ export function buildM5CS(id = 'm5cs', len = 4.98) {
     else if (n === 'TEX.012') { m.color.setRGB(0.35, 0.02, 0.02); m.metalness = 0; m.roughness = 0.05; }
     else if (n === 'TEX.003') { m.color.setRGB(0.75, 0.5, 0.08); m.metalness = 0.4; m.roughness = 0.35; }   // золотые суппорты CS
     else if (m.roughness > 0.9) m.roughness = 0.6;
-  });
+  }));
 }
 
 // BMW X7 M60i (rexrain studio)
 export function buildX7(id = 'x7', len = 5.18) {
-  return buildGroupedCar(id, len, 0x111216, (o, n, K) => {
+  return fitBMWInterior(buildGroupedCar(id, len, 0x111216, (o, n, K) => {
     if (n === 'inmx7m60i_body') { o.material = K.paint; return; }
     if (n === 'inmx7m60i_taillight') { o.material = K.brake; K.tails.push(o); return; }
     if (n === 'inmx7m60i_running_r') { o.material = K.headM; K.heads.push(o); return; }
@@ -575,7 +645,7 @@ export function buildX7(id = 'x7', len = 5.18) {
     else if (n === 'inmx7m60i_black') { m.roughness = 0.3; m.metalness = 0.3; }
     else if (/^mm_tire/.test(n)) { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
     else if (m.roughness > 0.9) m.roughness = 0.6;
-  });
+  }));
 }
 
 // Mercedes-AMG E 63 Brabus 800 (материалы без осмысленных имён — по свойствам из исходника)
