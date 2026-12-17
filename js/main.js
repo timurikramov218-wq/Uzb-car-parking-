@@ -678,6 +678,10 @@ function togglePause() { if (!playing) return; paused = !paused; $('pause').hidd
 function toMenu() { leaveWorld(); playing = false; paused = false; $('pause').hidden = true; $('over').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('menu').hidden = false; garage.scene.add(car); pickBiome(BIOMES[save.start] ? save.start : randBiome()); showBest(); }
 function showBest() { $('best').innerHTML = save.best ? `Рекорд<b>${fmt(save.best)}</b>` : ''; }
 for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });
+// iPad: двойной тап (быстрые нажатия газа и руля) и щипок не приближают страницу
+{ let lastTap = 0;
+  document.addEventListener('touchend', e => { const now = performance.now(); if (now - lastTap < 350 && !e.target.closest('summary, a, input, select, textarea')) e.preventDefault(); lastTap = now; }, { passive: false });
+  for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, e => e.preventDefault(), { passive: false }); }
 // кнопка звука: перечёркнута, если звук выключен или браузер его ещё не разрешил (тогда касание её включает)
 function updSnd() { const b = $('btn-snd'); if (!b) return; const off = audio.muted || (audio.ctx && audio.ctx.state !== 'running'); b.classList.toggle('off', !!off); }
 $('btn-snd').onclick = e => { e.stopPropagation(); audio.init(); const c = audio.ctx; if (c && c.state !== 'running') { audio.unlock(); if (audio.muted) audio.setMute(false); } else audio.setMute(!audio.muted); setTimeout(updSnd, 300); updSnd(); };
