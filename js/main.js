@@ -930,54 +930,62 @@ function dragProps(sL, dist) {
   const wetT = canvasT(128, 128, (g, w, h) => { const rg = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w * 0.5); rg.addColorStop(0, 'rgba(5,6,8,0.55)'); rg.addColorStop(1, 'rgba(5,6,8,0)'); g.fillStyle = rg; g.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 2 + Math.random() * 8, 0, 7); g.fill(); } });
   for (const u of [1.75, 5.25]) strip(sL - 12, new THREE.MeshStandardMaterial({ map: wetT, transparent: true, depthWrite: false, roughness: 0.4, ...po }), 8, u, 2.8, 0.03);
   // ферма-арка: две башни и ригель, на нём светодиодный экран, смотрит на машины
-  const gantry = (s, label, h = 6.8) => {
+  // ферма-арка на всю ширину дороги: две башни за обочинами, двойной ригель
+  const uL = ROAD.left - 1.3, uR = ROAD.right + 1.4, uC = (uL + uR) / 2, H6 = 6.8;
+  const gantry = (s) => {
     const f = road.frame(s, frD), A = new THREE.Group(); A.position.set(f.x, f.y, f.z); A.rotation.y = f.h; G.add(A);
-    const span = 13.6, x0 = 0.9;   // от u=-0.9 до u=12.7 (локальный x = -u)
-    const tower = trussGeo(h).rotateZ(Math.PI / 2);
-    for (const u of [-x0, span - x0]) { const t = new THREE.Mesh(tower, alu); t.position.set(-u, 0, 0); t.castShadow = true; A.add(t);
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.8), dark); base.position.set(-u, 0.04, 0); A.add(base); }
-    const beam = new THREE.Mesh(trussGeo(span + 0.4), alu); beam.position.set(x0 + 0.2, h + 0.2, 0); beam.rotation.y = Math.PI; beam.castShadow = true; A.add(beam);
-    const beam2 = beam.clone(); beam2.position.y = h - 0.75; A.add(beam2);
+    const tower = trussGeo(H6 + 0.4).rotateZ(Math.PI / 2);
+    for (const u of [uL, uR]) { const t = new THREE.Mesh(tower, alu); t.position.set(-u, 0, 0); t.castShadow = true; A.add(t);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.9), dark); base.position.set(-u, 0.05, 0); A.add(base); }
+    const bg = trussGeo(uR - uL + 0.4);
+    for (const y of [H6 + 0.2, H6 - 0.8]) { const beam = new THREE.Mesh(bg, alu); beam.position.set(-uR - 0.2, y, 0); beam.castShadow = true; A.add(beam); }
     return A;
   };
-  // старт: экран «ШАШКОМАНИЯ · СТАРТ»
-  const SA = gantry(sL - 0.6, 'СТАРТ');
-  const stT = canvasT(1024, 128, (g, w, h) => { g.fillStyle = '#060709'; g.fillRect(0, 0, w, h); const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#d2151b'); gr.addColorStop(1, '#ff6a00'); g.fillStyle = gr; g.fillRect(0, 0, 300, h);
-    g.fillStyle = '#fff'; g.font = 'italic 900 64px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText('СТАРТ', 150, 68); g.font = 'italic 900 58px system-ui, sans-serif'; g.fillText('ШАШКОМАНИЯ · DRAG', 660, 68); ledGrid(g, w, h); });
-  const scr = new THREE.Mesh(new THREE.BoxGeometry(9, 1.12, 0.14), [dark, dark, dark, dark, ledMat(stT), ledMat(stT)]); scr.position.set(-5.9, 6.6, 0); SA.add(scr);
-  // финиш: клетчатый баннер и два табло — над каждой полосой
-  const FA = gantry(sL + dist, 'ФИНИШ');
-  const fnT = canvasT(1024, 128, (g, w, h) => { for (let i = 0; i < 64; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? '#0c0c0c' : '#fff'; g.fillRect(i * 16, j * 16, 16, 16); g.fillRect(i * 16, 96 + j * 16, 16, 16); }
-    g.fillStyle = '#0c0c0c'; g.fillRect(0, 32, w, 64); g.fillStyle = '#fff'; g.font = 'italic 900 58px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Ф И Н И Ш', w / 2, 66); });
-  const fb = new THREE.Mesh(new THREE.BoxGeometry(13, 0.9, 0.1), [dark, dark, dark, dark, ledMat(fnT), ledMat(fnT)]); fb.position.set(-5.9, 7.45, 0.3); FA.add(fb);
+  // старт: экраны слева и справа от «ёлки», «ёлка» висит на ферме посередине между полосами
+  const gS = sL + 14, SA = gantry(gS), uT = 3.5, TW = 1.25;   // стартовая ферма чуть впереди — «ёлку» видно из-за машины
+  const banner = (A, u0, u1, y, hgt, draw, z = 0.3) => { const w = u1 - u0, t = canvasT(Math.round(1024 * Math.min(2, w / 8)), 128, draw); const m = new THREE.Mesh(new THREE.BoxGeometry(w, hgt, 0.14), [dark, dark, dark, dark, ledMat(t), ledMat(t)]); m.position.set(-(u0 + u1) / 2, y, z); A.add(m); return m; };
+  banner(SA, uL + 0.5, uT - TW / 2 - 0.25, H6 - 0.3, 1.05, (g, w, h) => { g.fillStyle = '#060709'; g.fillRect(0, 0, w, h); const gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0, '#ff6a00'); gr.addColorStop(1, '#d2151b'); g.fillStyle = gr; g.fillRect(w - 420, 0, 420, h);
+    g.fillStyle = '#fff'; g.font = 'italic 900 66px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText('СТАРТ', w - 210, 68); g.font = 'italic 800 54px system-ui, sans-serif'; g.fillText('ШАШКОМАНИЯ', (w - 420) / 2, 68); ledGrid(g, w, h); });
+  banner(SA, uT + TW / 2 + 0.25, uR - 0.5, H6 - 0.3, 1.05, (g, w, h) => { g.fillStyle = '#060709'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'italic 900 66px system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText('DRAG RACE', w / 2, 68);
+    g.fillStyle = '#d2151b'; g.fillRect(0, 0, w, 10); g.fillRect(0, h - 10, w, 10); ledGrid(g, w, h); });
+  // финиш: клетчатый баннер во всю ферму и два табло — над каждой полосой
+  const FA = gantry(sL + dist);
+  banner(FA, uL + 0.5, uR - 0.5, H6 + 0.75, 0.9, (g, w, h) => { for (let i = 0; i < w / 16; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? '#0c0c0c' : '#fff'; g.fillRect(i * 16, j * 16, 16, 16); g.fillRect(i * 16, 96 + j * 16, 16, 16); }
+    g.fillStyle = '#0c0c0c'; g.fillRect(0, 32, w, 64); g.fillStyle = '#fff'; g.font = 'italic 900 58px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Ф И Н И Ш', w / 2, 66); }, 0.3);
   const boards = {};
   for (const [k, u] of [['O', 1.75], ['P', 5.25]]) { const t = canvasT(512, 192, boardDraw(null, null)); const m = ledMat(t);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.2, 0.18), [dark, dark, dark, dark, m, m]); b.position.set(-u, 5.55, 0); FA.add(b); boards[k] = t;
-    // лампа победителя над табло
-    const wl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10), new THREE.MeshBasicMaterial({ color: 0x0b2a12, toneMapped: false })); wl.position.set(-u, 6.35, -0.05); FA.add(wl); boards[k + 'w'] = wl.material; }
-  // «ёлка»: стойка на опорной плите между полосами, корпус с козырьками у каждой лампы
-  const ft = road.frame(sL + 0.8, frD), tree = new THREE.Group(); tree.position.set(ft.x + ft.rx * 3.5, ft.y, ft.z + ft.rz * 3.5); tree.rotation.y = ft.h; G.add(tree);
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 0.6), dark); plate.position.y = 0.03; tree.add(plate);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.25, 12), alu); pole.position.y = 0.62; tree.add(pole);
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.72, 0.2), new THREE.MeshStandardMaterial({ color: 0x0d0e11, roughness: 0.45, metalness: 0.3 })); box.position.y = 2.1; tree.add(box);
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.26), alu); cap.position.y = 2.98; tree.add(cap);
-  const lampG = new THREE.CircleGeometry(0.075, 20).rotateY(Math.PI), hoodG = new THREE.CylinderGeometry(0.095, 0.095, 0.09, 16, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2), lamps = [];
-  const hoods = [];
-  const cols = [0x3fa0ff, 0xffa514, 0xffa514, 0xffa514, 0x22ff66];
-  // пре-стейдж: маленькие белые лампы, горят всегда
-  for (const x of [-0.13, 0.13]) for (const dx of [-0.05, 0.05]) { const l = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12).rotateY(Math.PI), new THREE.MeshBasicMaterial({ color: 0xfff3c8, toneMapped: false })); l.position.set(x + dx, 2.83, -0.105); tree.add(l); }
-  cols.forEach((c, r) => { const row = []; for (const x of [-0.13, 0.13]) { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(0.12), toneMapped: false }); const l = new THREE.Mesh(lampG, m); const y = 2.62 - r * 0.25; l.position.set(x, y, -0.105); tree.add(l); row.push(m);
-    const hg = hoodG.clone(); hg.translate(x, y, -0.15); hoods.push(hg); } lamps.push({ c, row }); });
-  // красные лампы фальстарта (не горят)
-  for (const x of [-0.13, 0.13]) { const l = new THREE.Mesh(lampG, new THREE.MeshBasicMaterial({ color: 0x2a0505, toneMapped: false })); l.position.set(x, 2.62 - 5 * 0.25, -0.105); tree.add(l); const hg = hoodG.clone(); hg.translate(x, 2.62 - 5 * 0.25, -0.15); hoods.push(hg); }
-  tree.add(new THREE.Mesh(mergeGeometries(hoods), new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.5, side: THREE.DoubleSide })));
+    const b = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.2, 0.18), [dark, dark, dark, dark, m, m]); b.position.set(-u, 5.35, -0.1); FA.add(b); boards[k] = t;
+    const wl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10), new THREE.MeshBasicMaterial({ color: 0x0b2a12, toneMapped: false })); wl.position.set(-u, 6.25, -0.15); FA.add(wl); boards[k + 'w'] = wl.material; }
+  // «ёлка» (Christmas tree): корпус на кронштейнах под фермой, две колонки ламп — по одной на полосу;
+  // сверху вниз: пре-стейдж, стейдж, три жёлтых, зелёная, красная; у каждой лампы хромовый ободок и козырёк
+  const tree = new THREE.Group(); tree.position.set(-uT, H6 + 0.15, -0.5); tree.scale.setScalar(1.35); SA.add(tree);
+  const body = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.42, metalness: 0.35 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xdfe3e8, metalness: 1, roughness: 0.18 });
+  const TH = 2.75, box = new THREE.Mesh(new THREE.BoxGeometry(TW, TH, 0.32), body); box.position.y = -TH / 2; box.castShadow = true; tree.add(box);
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(TW + 0.06, 0.06, 0.36), chrome); trim.position.y = 0.0; tree.add(trim); const trim2 = trim.clone(); trim2.position.y = -TH; tree.add(trim2);
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.05, TH - 0.2, 0.02), chrome); spine.position.set(0, -TH / 2, -0.17); tree.add(spine);
+  for (const x of [-0.42, 0.42]) { const br = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.55), alu); br.position.set(x, 0.04, 0.28); tree.add(br); const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8), alu); rod.position.set(x, 0.45, 0.5); tree.add(rod); }
+  const lamps = [], hoods = [], rings = [], X = [-0.3, 0.3];
+  const lamp = (x, y, r, col, on) => { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(on ? 3 : 0.14), toneMapped: false }); const l = new THREE.Mesh(new THREE.CircleGeometry(r, 28).rotateY(Math.PI), m); l.position.set(x, y, -0.165); tree.add(l);
+    const rg = new THREE.TorusGeometry(r + 0.012, 0.014, 6, 28); rg.translate(x, y, -0.168); rings.push(rg);
+    const hd = new THREE.CylinderGeometry(r + 0.03, r + 0.03, r * 1.1, 24, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2); hd.translate(x, y, -0.165 - r * 0.55); hoods.push(hd); return m; };
+  // пре-стейдж: пары маленьких ламп, горят всегда
+  for (const x of X) for (const dx of [-0.09, 0.09]) lamp(x + dx, -0.24, 0.055, 0xfff1c4, true);
+  const ROWS = [[0xfff1c4, -0.5, 0.055, true], [0xffa514, -0.9, 0.15], [0xffa514, -1.3, 0.15], [0xffa514, -1.7, 0.15], [0x22ff66, -2.1, 0.15]];
+  ROWS.forEach(([c, y, r, pair]) => { const row = []; for (const x of X) { if (pair) for (const dx of [-0.09, 0.09]) row.push(lamp(x + dx, y, r, c, false)); else row.push(lamp(x, y, r, c, false)); } lamps.push({ c, row }); });
+  for (const x of X) lamp(x, -2.5, 0.15, 0xff2a2a, false);   // красная — фальстарт
+  tree.add(new THREE.Mesh(mergeGeometries(rings), chrome));
+  tree.add(new THREE.Mesh(mergeGeometries(hoods), new THREE.MeshStandardMaterial({ color: 0x08090b, roughness: 0.55, side: THREE.DoubleSide })));
+  // номера полос на корпусе
+  const lab = canvasT(256, 64, (g, w, h) => { g.fillStyle = '#0c0d10'; g.fillRect(0, 0, w, h); g.fillStyle = '#e8e8e8'; g.font = '900 44px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('1', w * 0.25, h / 2 + 2); g.fillText('2', w * 0.75, h / 2 + 2); });
+  const lp = new THREE.Mesh(new THREE.PlaneGeometry(TW * 0.9, 0.22).rotateY(Math.PI), new THREE.MeshStandardMaterial({ map: lab, roughness: 0.5 })); lp.position.set(0, -TH + 0.15, -0.165); tree.add(lp);
   // бетонные блоки вдоль полос у старта и у финиша, стенка из шин в конце зоны торможения
   const bl = []; const BL = 1.56;
   for (const [a, b] of [[sL - 34, sL + 70], [sL + dist - 40, sL + dist + 50]]) for (let s = a; s < b; s += BL + 0.04) { bl.push([s, -1.1, Math.PI / 2]); bl.push([s, 11.6, Math.PI / 2]); }
   kitPlace(G, 'barrier', bl);
   const ty = [], stack = (s, u, n) => { for (let k = 0; k < n; k++) ty.push([s, u, k * 0.7, k * 0.165]); };
-  for (const s of [sL - 0.6, sL + dist]) for (const u of [-1.9, 13.7]) for (const ds of [-0.62, 0, 0.62]) stack(s + ds, u, 4);   // шины у основания ферм
-  for (let u = -1.2; u <= 11.8; u += 0.62) stack(sL + dist + 170, u, 3);   // стенка в конце
+  for (const s of [gS, sL + dist]) for (const u of [uL - 0.95, uR + 0.95]) for (const ds of [-0.62, 0, 0.62]) stack(s + ds, u, 4);   // шины у основания ферм
+  for (let u = uL; u <= uR; u += 0.62) stack(sL + dist + 170, u, 3);   // стенка в конце
   kitPlace(G, 'tyre', ty);
   // у старта: прожекторы на стойках, генератор, электрощит
   kitPlace(G, 'flood', [[sL - 6, 13.4, -Math.PI / 2 - 0.5], [sL + 9, 13.4, -Math.PI / 2 + 0.4], [sL + dist - 4, 13.4, -Math.PI / 2]], 1.25);
@@ -1023,6 +1031,7 @@ function startDrag() {
   dragLamps(0);
   run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
   skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0; road.prime(P.s);
+  $('dg-msg').className = 'dg-msg'; drag.msgT = 0;
   playing = true; paused = false; lastBiome = ''; scene.add(car); runAt = performance.now();
   $('hud').hidden = false; $('hud').classList.add('drag'); $('dg-hud').hidden = false; $('touch').hidden = !isTouch; $('touch').classList.add('drag'); $('touch').classList.toggle('man', P.manual);
   $('dg-len').textContent = dist + ' м'; $('dg-gap').textContent = ''; $('dg-gap').className = ''; $('over').querySelector('h2').textContent = 'Драг-рейс';
