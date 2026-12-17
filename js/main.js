@@ -97,7 +97,7 @@ const grade = new ShaderPass({
 });
 composer.addPass(grade);
 // тон каждого биома: [насыщенность, контраст, оттенок]
-const GRADE = { city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]], nightway: [1.1, 1.1, [0.95, 0.98, 1.07]], steppe: [1.06, 1.06, [1.05, 1.01, 0.92]], autumn: [1.14, 1.08, [1.07, 0.99, 0.9]], rain: [0.82, 1.04, [0.95, 1.0, 1.05]], cityday: [1.08, 1.07, [1.0, 1.0, 1.0]], tropics: [1.16, 1.07, [1.0, 1.03, 0.97]], ocean: [1.1, 1.06, [0.98, 1.0, 1.04]], world: [1.12, 1.07, [1.03, 1.01, 0.96]] };
+const GRADE = { city: [1.12, 1.1, [0.96, 0.98, 1.06]], desert: [1.06, 1.08, [1.06, 1.0, 0.92]], canyon: [1.1, 1.1, [1.07, 0.99, 0.9]], mountains: [1.0, 1.06, [0.97, 1.0, 1.04]], pass: [1.04, 1.08, [1.0, 1.0, 1.02]], forest: [1.08, 1.06, [0.98, 1.03, 0.96]], snow: [0.96, 1.05, [0.95, 0.99, 1.07]], coast: [1.14, 1.06, [1.07, 1.0, 0.94]], nightway: [1.1, 1.1, [0.95, 0.98, 1.07]], steppe: [1.06, 1.06, [1.05, 1.01, 0.92]], autumn: [1.14, 1.08, [1.07, 0.99, 0.9]], rain: [0.82, 1.04, [0.95, 1.0, 1.05]], cityday: [1.08, 1.07, [1.0, 1.0, 1.0]], tropics: [1.16, 1.07, [1.0, 1.03, 0.97]], savanna: [1.12, 1.08, [1.08, 1.0, 0.88]], volcano: [1.14, 1.1, [1.06, 0.97, 0.92]], ocean: [1.1, 1.06, [0.98, 1.0, 1.04]], world: [1.12, 1.07, [1.03, 1.01, 0.96]] };
 function applyGfx() {
   // 4K: рендер ~3840×2160 пикселей (8.3 Мп) независимо от экрана — сверхчёткая картинка, но тяжело для GPU
   const uhd = save.gfx === '4k', ultra = save.gfx === 'ultra' || uhd;
@@ -1179,7 +1179,7 @@ function lighting(dt, t) {
   const M = road.M; M.facade.emissiveIntensity = L.night * 0.75; for (const m of road.fm || []) m.emissiveIntensity = L.night * 0.85; for (const m of road.bm || []) m.emissiveIntensity = L.night; if (road.M.steel) road.M.steel.emissiveIntensity = L.night * 0.9; if (road.M.bridgeLit) road.M.bridgeLit.emissiveIntensity = L.night * 0.22; if (road.M.balc) road.M.balc.emissiveIntensity = L.night * 0.45; if (road.M.stInt) { road.M.stInt.emissiveIntensity = 0.55 + L.night * 0.45; road.M.stSign.emissiveIntensity = 0.35 + L.night * 0.6; } M.shop.emissiveIntensity = 0.1 + L.night * 0.85; M.hGlassLit.emissiveIntensity = L.night * 1.4 + (L.sunEl < 8 ? 0.15 : 0); WIND.value = t; M.lampOn.emissiveIntensity = L.night * 5; M.pool.opacity = L.night * (0.38 + L.wet * 0.22); LAMP.value = L.night * 1.2; NIGHT.value = L.night;
   M.road.userData.wet.value = L.wet; M.catEye.emissiveIntensity = M.catEyeY.emissiveIntensity = 0.08 + L.night * 0.45 + lighting.tun * 0.4;
   sky.position.copy(camera.position);
-  const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: Math.max(0.05, 1 - 0.65 * biomeW(P.s, 'coast') - 0.95 * L.rain), skyI: 1 - 0.5 * L.rain, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
+  const skyChanged = skySys.update({ sun: sunDir, ray: 0.75 + L.rayleigh * 0.2, mie: 0.5 + L.turbidity * 0.22, glow: Math.max(0.05, 1 - 0.65 * (biomeW(P.s, 'coast') + biomeW(P.s, 'savanna')) - 0.95 * L.rain), skyI: 1 - 0.5 * L.rain, night: L.night, cover: L.cover, cirrus: L.cirrus, fog: skyFog.setHex(L.fogColor), pollution: skyPol.setHex(L.pollution), dark, time: t });
   rain.visible = L.rain > 0.01 && (lighting.tun || 0) < 0.5; rain.material.uniforms.uO.value = L.rain * 0.55; rain.material.uniforms.uT.value = t % 1000; rain.position.set(camera.position.x, camera.position.y - 14, camera.position.z);
   snow.material.opacity = L.snow * 0.9; snow.position.set(camera.position.x, camera.position.y - 10, camera.position.z);
   if (L.snow > 0.01) { const p = snow.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - dt * 4; if (y < 0) y += 40; p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(t + i) * dt * 0.4); } p.needsUpdate = true; }
@@ -1189,7 +1189,7 @@ function lighting(dt, t) {
   else { const q = biomeAt(P.s, ORDER), ca = BIOMES[q.a].seaColor || 0x1c4a66, cb = BIOMES[q.b].seaColor || 0x1c4a66; sea.material.color.setHex(ca).lerp(SEA_TMP.setHex(cb), q.t); }
   if (WM) ships.group.visible = false; else ships.update(dt, P.s, t);
   sea.visible = nearSea && !WM; if (WM) WM.waterSync(t, sunDir, sun.color, sun.intensity, WCOL.copy(hemi.color).multiplyScalar(hemi.intensity * 0.42)); sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
-  if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9 * WHALF / 2560; ring.material.userData.clipZ.value = -WHALF + 300; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; ring.material.userData.clipZ.value = -1e9; } const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25 }[L.key] || 1;
+  if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9 * WHALF / 2560; ring.material.userData.clipZ.value = -WHALF + 300; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; ring.material.userData.clipZ.value = -1e9; } const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25, savanna: 0.5, volcano: 1.4 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
   const tunK = Math.round((lighting.tun || 0) * 4); if (t - envT > 3 || (skyChanged && t - envT > 0.5) || (tunK !== lighting.tunK && t - envT > 0.25)) { envT = t; lighting.tunK = tunK; updateEnv(L.night); }
@@ -1199,7 +1199,7 @@ function lighting(dt, t) {
     u.uSat.value += (G[0] * (film ? 0.8 : 1) - u.uSat.value) * k; u.uCon.value += (G[1] * (film ? 0.95 : 1) - u.uCon.value) * k;
     u.uVig.value += ((film ? 0.5 : 0.35) - u.uVig.value) * k; u.uGrain.value += ((film ? 0.032 : 0.02) - u.uGrain.value) * k; u.uTint.value.lerp(new THREE.Color(...G[2]), k); u.uTime.value = t % 100;
     { const sp = V1.copy(camera.position).addScaledVector(sunDir, 3000).project(camera), front = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3 ? 1 : 0;
-      u.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.uSunI.value += (front * Math.max(0, 1 - 0.55 * biomeW(P.s, 'coast') - L.rain) * (1 - L.night) * (1 - (lighting.tun || 0)) * (sunDir.y > -0.02 ? 1 : 0) - u.uSunI.value) * Math.min(1, dt * 6); }
+      u.uSun.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.uSunI.value += (front * Math.max(0, 1 - 0.55 * (biomeW(P.s, 'coast') + biomeW(P.s, 'savanna')) - L.rain) * (1 - L.night) * (1 - (lighting.tun || 0)) * (sunDir.y > -0.02 ? 1 : 0) - u.uSunI.value) * Math.min(1, dt * 6); }
     u.uStreak.value = 0.3 + L.night * 0.6 + (lighting.tun || 0) * 0.2;
     u.uBars.value += (cineBars() - u.uBars.value) * (1 - Math.exp(-dt * 3));
     u.uBlur.value += ((playing ? (film ? Math.min(1.8, Math.max(0, P.v / 36 - 0.35) * 1.25) : Math.max(0, P.v / 80 - 0.45) * 1.6) + (input.nitro && P.nitroOK && P.thr > 0.5 ? 0.6 : 0) : 0) - u.uBlur.value) * (1 - Math.exp(-dt * 4)); }
@@ -1585,7 +1585,7 @@ const bootUI = (() => {
   traffic = new Traffic(scene, road);
   // для гаража нужна только выбранная машина — её и ждём; весь мир качается параллельно и не держит заставку
   const sel = CARS[save.car] ? save.car : DEF_CAR;
-  const WORLD = [['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb'], ['palm', 'models/palm.glb']];
+  const WORLD = [['npc', 'models/npc.glb'], ['trees', 'models/trees.glb'], ['nature', 'models/nature.glb'], ['buildings', 'models/buildings.glb'], ['props', 'models/props.glb'], ['npc2', 'models/npc2.glb'], ['palm', 'models/palm.glb'], ['savanna', 'models/savanna.glb']];
   bootUI.step(0.05, 'Загрузка машины');
   const heroP = loadModels([[sel, CARS[sel].url]]);
   let wDone = 0; const wN = WORLD.length + 1, runBtn = $('btn-run'), runLbl = runBtn.textContent;

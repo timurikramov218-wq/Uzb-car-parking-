@@ -32,7 +32,7 @@ const LAT = 48;          // дальше этого от дороги дерев
 // вокруг неё кусками по 120 м собираются дорога, рельеф, отбойники, фонари, тоннели, мосты и декор биома.
 const STEP = 2, CH = 120, AHEAD = 1700, BEHIND = 320;
 export const SEA_Y = -1.5;
-const BASE_Y = { city: 0, nightway: 10, desert: 14, canyon: 40, steppe: 30, mountains: 120, pass: 140, autumn: 70, forest: 36, rain: 45, snow: 150, cityday: 20, coast: 5, tropics: 5, ocean: 9 };
+const BASE_Y = { city: 0, nightway: 10, desert: 14, canyon: 40, steppe: 30, mountains: 120, pass: 140, autumn: 70, forest: 36, rain: 45, snow: 150, cityday: 20, coast: 5, tropics: 5, ocean: 9, savanna: 12, volcano: 30 };
 
 // детерминированный шум
 function h2(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -228,6 +228,16 @@ export class Road {
   sideH(key, s, d, side, pt) {
     const BK = BIOMES[key];
     if (BK?.ocean && pt.br) return Math.max(SEA_Y - 8 - pt.y, this.isle(s, d, side, 260) - pt.y);   // открытый океан, вдали — острова
+    if (BK?.savanna) {   // саванна: ровная равнина, пологие увалы, вдали — плосковерхие столовые горы
+      const n = fbm(s * 0.004 + side * 13, d * 0.008, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
+      return -0.3 + sstep(18, 160, d) * (n * 10 - 3) + n2 * 1.2 * sstep(6, 20, d) + sstep(380, 620, d) * 95 * sstep(0.5, 0.56, n);
+    }
+    if (BK?.volcano) {   // вулкан: чёрные базальтовые холмы; справа — конус вулкана с кратером
+      const n = fbm(s * 0.006 + side * 13, d * 0.012, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
+      let h = -0.4 + sstep(10, 50, d) * (n * (side > 0 ? 14 : 30) + n2 * 9) + sstep(120, 400, d) * (side > 0 ? 12 : 70) * n;   // справа ниже — конус виден издалека
+      if (side > 0) { const r = this.coneR(s, d); if (r < 600) { const k = 1 - r / 600; let c = 430 * Math.pow(k, 1.45); if (r < 80) c -= 55 * (1 - (r / 80) ** 2); h = Math.max(h, c + n2 * 6 * k); } }
+      return h;
+    }
     if (BK?.tropic && side < 0 && !pt.br) return Math.max(SEA_Y - 4 - pt.y, -0.4 - sstep(6, 40, d) * (pt.y - SEA_Y + 3), this.isle(s, d, side, 110) - pt.y);   // лагуна с островами
     key = baseKey(key);
     const n = fbm(s * 0.006 + side * 13, d * 0.012, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
@@ -252,6 +262,9 @@ export class Road {
     }
     return 0;
   }
+  // расстояние (в координатах s, d) до оси конуса вулкана: конус — в середине каждого участка «Вулкан», в 640 м справа
+  coneS(s) { const bi = biomeAt(s, this.order); return s - bi.f + bi.L * 0.55; }
+  coneR(s, d) { return Math.hypot((s - this.coneS(s)) * 0.9, d - 640); }
   // абсолютная высота острова в море (ниже воды — острова нет): пятна шума, пологий пляж и холм с пальмами
   isle(s, d, side, d0) {
     const m = fbm(s * 0.0028 + side * 31 + 5, d * 0.0042, 3), k = sstep(0.56, 0.7, m) * sstep(d0, d0 + 70, d);
@@ -261,6 +274,13 @@ export class Road {
   }
   // веса слоёв фототекстур в цвете вершины: r — доп. скала, g — третий слой (снег/пляж/камни), b — второй слой
   groundMix(key, h, d, n, side, f) {
+    const BK = BIOMES[key];
+    if (BK?.savanna) { const m = fbm(d * 0.03 + side * 3, (f.x + f.z) * 0.004, 2); return [sstep(6, 22, h) * 0.7, sstep(0.52, 0.68, m) * 0.75 + (1 - sstep(3, 7, d)) * 0.5, sstep(0.3, 0.62, n) * sstep(4, 14, d)]; }
+    if (BK?.volcano) {   // g — лава: реки в низинах (вдали от дороги) и потоки по склону конуса
+      const v = fbm((f.x + f.z) * 0.005 + side * 7, d * 0.009, 3), riv = (1 - sstep(0.035, 0.075, Math.abs(v - 0.5))) * sstep(16, 32, d) * (1 - sstep(10, 30, h));
+      const cone = side > 0 ? sstep(0.62, 0.72, fbm((f.x + f.z) * 0.02, d * 0.004 + 3, 2)) * sstep(90, 160, d) * sstep(40, 120, h) : 0;
+      return [sstep(6, 26, h) * 0.6, Math.min(1, riv + cone), sstep(0.4, 0.62, n) * 0.6];
+    }
     key = baseKey(key);
     const m = fbm(d * 0.05 + side * 3, h * 0.1 + (f.x + f.z) * 0.01, 2);
     switch (key) {
@@ -291,7 +311,8 @@ export class Road {
       fogHook(sh); Object.assign(sh.uniforms, U);
       sh.uniforms.uLamp = LAMP;
       sh.vertexShader = 'varying vec3 vWP; varying vec3 vON;\n' + (key === 'world' ? 'attribute vec3 aExt; varying vec3 vExt;\n' : '') + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vON = normal;' + (key === 'world' ? ' vExt = aExt;' : ''));
-      sh.fragmentShader = LAMP_GLSL + (key === 'world' ? 'uniform sampler2D tS, nS, tL, nL; varying vec3 vExt;\n' : '') + `uniform sampler2D tB, tC, tR, nB, nC, nR, macro; uniform vec4 uS; varying vec3 vWP; varying vec3 vON;
+      if (BIOMES[key].volcano) sh.uniforms.uWind = WIND;
+      sh.fragmentShader = LAMP_GLSL + (BIOMES[key].volcano ? 'uniform float uWind; vec3 lavaE = vec3(0.0);\n' : '') + (key === 'world' ? 'uniform sampler2D tS, nS, tL, nL; varying vec3 vExt;\n' : '') + `uniform sampler2D tB, tC, tR, nB, nC, nR, macro; uniform vec4 uS; varying vec3 vWP; varying vec3 vON;
         float wR, wC, wB; vec2 G;
         vec3 tri(sampler2D t, float s) { vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= (w.x + w.y + w.z); return texture2D(t, vWP.zy * s).rgb * w.x + texture2D(t, vWP.xz * s).rgb * w.y + texture2D(t, vWP.xy * s).rgb * w.z; }
         vec3 anti(sampler2D t, float s) { float k = smoothstep(0.35, 0.65, texture2D(macro, G * 0.004).r); return mix(texture2D(t, G * s).rgb, texture2D(t, G * s * 0.37 + 0.31).rgb, k); }
@@ -312,16 +333,22 @@ export class Road {
             gc = mix(gc, av, fd * 0.85);
             vec3 TT = vec3(${new THREE.Color(BIOMES[key].tint || 0xffffff).toArray().map(v => v.toFixed(3)).join(', ')});
             gc *= mix(TT, vec3(1.0), max(max(wC, wR * 0.7), max(wS, max(wL, vExt.z * 0.85)))); }` : ''}   // тон травы — только траве: снег белый, скалы серые
+          ${BIOMES[key].volcano ? `{ // лава: тёмная корка с трещинами, сквозь которые светится расплав; медленно течёт
+            float lm = wC, cr = texture2D(macro, vWP.xz * 0.05).r, fl = texture2D(macro, vWP.xz * 0.013 + vec2(uWind * 0.0035, uWind * 0.002)).r;
+            float hot = smoothstep(0.35, 0.75, lm + (cr - 0.5) * 0.9) * lm;
+            vec3 lc = mix(vec3(0.95, 0.16, 0.02), vec3(1.0, 0.66, 0.16), smoothstep(0.35, 0.8, fl));
+            gc = mix(gc, vec3(0.03, 0.026, 0.024), lm);
+            lavaE = lc * hot * (0.7 + 1.8 * smoothstep(0.45, 0.85, fl)); }` : ''}
           diffuseColor.rgb *= gc;`)
         .replace('#include <color_fragment>', '')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * 1.6 * streetLight(G.y, G.x, ${(BIOMES[key].lamps || 0).toFixed(1)});`)
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * 1.6 * streetLight(G.y, G.x, ${(BIOMES[key].lamps || 0).toFixed(1)});${BIOMES[key].volcano ? '\n totalEmissiveRadiance += lavaE * 2.4;' : ''}`)
         .replace('#include <normal_fragment_maps>', `vec3 mapN = mix(mix(mix(texture2D(normalMap, G * uS.x).xyz, texture2D(nB, G * uS.y).xyz, wB), texture2D(nC, G * uS.z).xyz, wC), texture2D(nR, G * uS.w).xyz, wR) * 2.0 - 1.0;
           ${key === 'world' ? 'mapN = mix(mapN, texture2D(nL, G * 0.16).xyz * 2.0 - 1.0, wL); mapN = mix(mapN, texture2D(nS, G * 0.038).xyz * 2.0 - 1.0, wS);' : ''}
           mapN.xy *= normalScale; normal = normalize(tbn * mapN);`);
     };
     if (BIOMES[key].tint && key !== 'world') m.color.setHex(BIOMES[key].tint);
-    m.customProgramCacheKey = () => 'ground-photo-' + (BIOMES[key].lamps || 0) + (key === 'world' ? '-w' : '');
+    m.customProgramCacheKey = () => 'ground-photo-' + (BIOMES[key].lamps || 0) + (key === 'world' ? '-w' : '') + (BIOMES[key].volcano ? '-v' : '');
     return (this.gm[key] = m);
   }
   groundColor(key, h, d, n, c) {
@@ -740,7 +767,10 @@ export class Road {
       m.customProgramCacheKey = () => snow === 'autumn' ? 'sway-aut' : snow ? 'sway-snow' : 'sway';
     };
     const T = {};
-    for (const name of ['oakA', 'oakB', 'ash', 'birch', 'pineA', 'pineB', 'pineC', 'bush']) {
+    // свой набор саванны (акации-зонтики и баобабы, EZ-Tree) — в отдельном файле
+    const SRC = [[root, ['oakA', 'oakB', 'ash', 'birch', 'pineA', 'pineB', 'pineC', 'bush']], [MODELS.get('savanna'), ['acaciaA', 'acaciaB', 'acaciaC', 'baobabA', 'baobabB']]];
+    for (const [root, names] of SRC) for (const name of names) {
+      if (!root) continue;
       const bark = root.getObjectByName(name + '_bark'), leaf = root.getObjectByName(name + '_leaf'), imp = root.getObjectByName('imp_' + name);
       if (!bark || !leaf || !imp) continue;
       // сжатые (квантованные) вершины → обычные float, с учётом масштаба узла
@@ -1131,19 +1161,20 @@ export class Road {
     if (key === 'city') this.cityProps(s0, s1, F, add, put);
     // фотосканы: name, точка, поворот, высота в метрах, утопить в землю (доля высоты), снег
     const RK = this.rockKit();
-    const rock = (name, p, ry, hgt, sink = 0.2, snow = false, d = 0) => {
+    const rock = (name, p, ry, hgt, sink = 0.2, snow = false, d = 0, col = null) => {
       const r = RK?.[name]; if (!r) return false;
       let sc = hgt / r.size.y;
       // скала не должна залезать на дорогу: половина её ширины меньше расстояния до края полотна
       if (d > 0) { const half = Math.max(r.size.x, r.size.z) * 0.5 * sc, room = d - 1.2; if (half > room) { if (room < 0.6) return false; sc *= room / half; hgt *= room / half; } }
       const y = p.y - hgt * sink;
       const hi = snow ? r.snowHi : r.hi, lo = snow ? r.snowLo : r.lo;
-      if (d > LAT) { tag = 'imp'; for (const [g, m] of lo) put(g, m, p.x, y, p.z, ry, sc); tag = ''; return true; }
-      tag = 'near'; for (const [g, m] of hi) put(g, m, p.x, y, p.z, ry, sc);
-      tag = 'far'; for (const [g, m] of lo) put(g, m, p.x, y, p.z, ry, sc); tag = ''; return true;
+      if (d > LAT) { tag = 'imp'; for (const [g, m] of lo) put(g, m, p.x, y, p.z, ry, sc, sc, sc, col); tag = ''; return true; }
+      tag = 'near'; for (const [g, m] of hi) put(g, m, p.x, y, p.z, ry, sc, sc, sc, col);
+      tag = 'far'; for (const [g, m] of lo) put(g, m, p.x, y, p.z, ry, sc, sc, sc, col); tag = ''; return true;
     };
     const face = (p, side) => Math.atan2(-side * p.f.rx, -side * p.f.rz) + (rnd() - 0.5) * 0.7;
-    if (RK && !tun) {
+    const exotic = BK.savanna || BK.volcano;
+    if (RK && !tun && !exotic) {
       const RN = { desert: 6, canyon: 9, mountains: 8, pass: 8, forest: 3, snow: 5, coast: 5 }[key] || 0;
       for (let i = 0; i < RN; i++) {
         const s = rr(s0, s1); let side = rnd() < 0.5 ? -1 : 1;
@@ -1162,7 +1193,8 @@ export class Road {
         }
       }
     }
-    const dens = BK.dens ?? ({ desert: 10, canyon: 8, mountains: 30, pass: 26, forest: 110, snow: 46, coast: 22 }[key] || 0);
+    if (exotic && !tun) this.decorExotic(group, BK, s0, s1, F, spot, put, tree, rock, pick, TK, RK);
+    const dens = exotic ? 0 : BK.dens ?? ({ desert: 10, canyon: 8, mountains: 30, pass: 26, forest: 110, snow: 46, coast: 22 }[key] || 0);
     for (let i = 0; i < dens; i++) {
       const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, d = key === 'forest' ? 6 + Math.pow(rnd(), 1.5) * 134 : 8 + Math.pow(rnd(), 1.3) * 152, p = spot(s, side, d);
       if (!p || p.f.tun || p.f.br) continue;
@@ -1213,6 +1245,76 @@ export class Road {
       m.castShadow = tg !== 'imp' && tg !== 'far'; m.receiveShadow = true; m.computeBoundingSphere(); group.add(m);
       if (tg === 'near') group.userData.near.push(m); else if (tg === 'far') { group.userData.far.push(m); m.visible = false; }
     }
+  }
+
+  // саванна и вулкан: свой декор
+  decorExotic(group, BK, s0, s1, F, spot, put, tree, rock, pick, TK, RK) {
+    if (BK.savanna) {
+      for (let i = 0; i < BK.dens; i++) {
+        const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, d = 9 + Math.pow(rnd(), 1.35) * 300, p = spot(s, side, d); if (!p || p.f.br) continue;
+        const ry = rnd() * 6.28, r = rnd();
+        if (TK?.acaciaA && r < 0.6) tree(pick(['acaciaA', 'acaciaB', 'acaciaC']), false, p, ry, rr(0.8, 1.25), d);
+        else if (TK?.baobabA && r < 0.72 && d > 24) tree(pick(['baobabA', 'baobabB']), false, p, ry, rr(0.8, 1.2), d);
+        else if (TK && r < 0.88) { if (d < LAT) tree('bush', false, p, ry, rr(0.6, 1.3), d); }
+        else if (RK) rock(pick(['namaqualand_boulder_02', 'namaqualand_boulder_05']), p, ry, rr(1.2, 4.5), 0.2, false, d);
+      }
+      // стада вдали: жирафы, слоны, зебры
+      const AK = this.animalKit();
+      for (let hh = 0; hh < 3; hh++) {
+        if (rnd() < 0.45) continue;
+        const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, d = rr(55, 340), kind = pick(['giraffe', 'elephant', 'zebra', 'zebra']), n = kind === 'elephant' ? 2 + Math.floor(rnd() * 4) : 3 + Math.floor(rnd() * 6), dir = rnd() * 6.28;
+        for (let k = 0; k < n; k++) { const p = spot(s + rr(-22, 22), side, d + rr(-18, 18)); if (!p) continue; const sc = k === n - 1 && n > 2 ? 0.6 : rr(0.88, 1.1); for (const [g, m] of AK[kind]) put(g, m, p.x, p.y - 0.05, p.z, dir + rr(-0.6, 0.6), sc); }
+      }
+      return;
+    }
+    // вулкан: тёмные глыбы и скалы, сухие стволы, пар из трещин, дым и зарево над кратером
+    const dark = new THREE.Color(0x4e4846);
+    for (let i = 0; i < 26; i++) {
+      const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, big = rnd() < 0.4, d = big ? rr(12, 60) : rr(5, 120), p = spot(s, side, d); if (!p || p.f.br) continue;
+      const ry = rnd() * 6.28;
+      if (big) rock(pick(['rock_face_01', 'mountainside', 'namaqualand_cliff_01']), p, Math.atan2(-side * p.f.rx, -side * p.f.rz) + (rnd() - 0.5) * 0.7, rr(6, 16), 0.4, false, d, dark);
+      else if (rnd() < 0.12) rock('dead_tree_trunk_02', p, ry, rr(1.5, 3), 0.1, false, d, new THREE.Color(0x3a3634));
+      else rock(pick(['namaqualand_boulder_02', 'namaqualand_boulder_05', 'coast_rocks_05']), p, ry, rr(0.7, 3.2), 0.2, false, d, dark);
+    }
+    const SM = this.smokeMats();
+    for (let i = 0; i < 2; i++) { const s = rr(s0, s1), side = rnd() < 0.5 ? -1 : 1, d = rr(20, 90), p = spot(s, side, d); if (!p) continue;
+      for (let k = 0; k < 3; k++) { const sp = new THREE.Sprite(SM.steam); const sc = rr(10, 16) * (1 + k * 0.7); sp.scale.set(sc, sc, 1); sp.position.set(p.x + k * 1.5, p.y + 2 + k * 5, p.z); sp.material.rotation = rnd() * 6; group.add(sp); } }
+    const sc = this.coneS(s0);
+    if (sc >= s0 && sc < s1) {
+      const f = F(sc), u = ROAD.right + 640, x = f.x + f.rx * u, z = f.z + f.rz * u, y = f.y + this.landH(sc, 640, 1, f) - 20;
+      const glow = new THREE.Sprite(SM.glow); glow.scale.set(190, 80, 1); glow.position.set(x, y + 18, z); group.add(glow);
+      for (let k = 0; k < 11; k++) { const sp = new THREE.Sprite(k < 3 ? SM.ashHot : SM.ash), w = 110 + k * 38; sp.scale.set(w, w, 1); sp.position.set(x + k * k * 2.6, y + 60 + k * 62, z - k * k * 1.2); group.add(sp); }
+    }
+  }
+  smokeMats() {
+    if (this.sm) return this.sm;
+    const tex = (inner, outer, soft) => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+      for (let k = 0; k < 7; k++) { const x = 40 + Math.random() * 48, y = 40 + Math.random() * 48, r = 24 + Math.random() * 30, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, inner); gr.addColorStop(soft, inner); gr.addColorStop(1, outer); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const M = (map, o) => new THREE.SpriteMaterial({ map, depthWrite: false, fog: true, ...o });
+    this.sm = { ash: M(tex('rgba(44,38,35,0.8)', 'rgba(44,38,35,0)', 0.35)), ashHot: M(tex('rgba(150,70,40,0.55)', 'rgba(90,50,40,0)', 0.3)),
+      steam: M(tex('rgba(120,112,106,0.13)', 'rgba(120,112,106,0)', 0.05)), glow: M(tex('rgba(255,120,40,0.9)', 'rgba(255,60,10,0)', 0.1), { blending: THREE.AdditiveBlending, fog: false }) };
+    return this.sm;
+  }
+  // животные саванны из простых форм (видны издалека): жираф, слон, зебра; морда — по +z
+  animalKit() {
+    if (this.ak) return this.ak;
+    const cv = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+    const spots = cv(256, 256, (g, W, H) => { g.fillStyle = '#e3c48a'; g.fillRect(0, 0, W, H); for (let i = 0; i < 46; i++) { const x = Math.random() * W, y = Math.random() * H, r = 9 + Math.random() * 13; g.fillStyle = `rgb(${120 + Math.random() * 30},${62 + Math.random() * 20},${26})`; g.beginPath(); for (let a = 0; a < 7; a++) { const q = a / 7 * 6.283, rr2 = r * (0.75 + Math.random() * 0.4); g.lineTo(x + Math.cos(q) * rr2, y + Math.sin(q) * rr2); } g.fill(); } });
+    spots.repeat.set(3, 3);
+    const stripes = cv(256, 128, (g, W, H) => { g.fillStyle = '#ece8e0'; g.fillRect(0, 0, W, H); g.fillStyle = '#1b1a1a'; for (let x = 0; x < W; x += 16) { g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + 6, H * 0.3, x - 6, H * 0.7, x + 3, H); g.lineTo(x + 9, H); g.bezierCurveTo(x, H * 0.7, x + 12, H * 0.3, x + 7, 0); g.fill(); } });
+    const skin = cv(128, 128, (g, W, H) => { g.fillStyle = '#7a726c'; g.fillRect(0, 0, W, H); for (let i = 0; i < 400; i++) { g.strokeStyle = `rgba(${Math.random() < 0.5 ? '40,36,34' : '150,142,136'},0.35)`; g.beginPath(); const x = Math.random() * W, y = Math.random() * H; g.moveTo(x, y); g.lineTo(x + Math.random() * 14 - 7, y + Math.random() * 3); g.stroke(); } });
+    const mat = (map, rough = 0.9) => { const m = new THREE.MeshStandardMaterial({ map, roughness: rough }); m.onBeforeCompile = sh => fogHook(sh); return m; };
+    const X = (g, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) => g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz)), new THREE.Vector3(sx, sy, sz)));
+    const sph = (...a) => X(new THREE.SphereGeometry(1, 14, 10), ...a), cyl = (r0, r1, h, x, y, z, rx = 0, rz = 0) => X(new THREE.CylinderGeometry(r1, r0, h, 8, 1), x, y, z, 1, 1, 1, rx, rz);
+    const legs = (r, h, w, l) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => cyl(r, r * 0.8, h, a * w, h / 2, b * l));
+    const giraffe = mergeGeometries([sph(0, 2.55, 0, 0.5, 0.62, 1.05), ...legs(0.09, 2.2, 0.3, 0.62), cyl(0.2, 0.12, 2.5, 0, 3.75, 0.95, 0.5), sph(0, 4.85, 1.55, 0.17, 0.2, 0.42, 0.25), cyl(0.04, 0.03, 0.9, 0, 2.3, -1.1, -0.35)]);
+    const ele = mergeGeometries([sph(0, 2.05, 0, 1.15, 1.2, 1.75), ...legs(0.36, 1.45, 0.62, 0.95), sph(0, 2.45, 1.7, 0.75, 0.8, 0.7), sph(0.78, 2.45, 1.45, 0.08, 0.75, 0.62), sph(-0.78, 2.45, 1.45, 0.08, 0.75, 0.62),
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, 2.25, 2.25), new THREE.Vector3(0, 1.4, 2.6), new THREE.Vector3(0, 0.45, 2.45), new THREE.Vector3(0, 0.25, 2.6)]), 10, 0.15, 6)]);
+    const tusk = mergeGeometries([-1, 1].map(a => X(new THREE.ConeGeometry(0.07, 0.8, 6), a * 0.32, 1.65, 2.25, 1, 1, 1, 1.9)));
+    const zebra = mergeGeometries([sph(0, 1.2, 0, 0.36, 0.45, 0.85), ...legs(0.06, 0.95, 0.2, 0.5), cyl(0.15, 0.1, 0.8, 0, 1.55, 0.78, 0.75), sph(0, 1.75, 1.12, 0.12, 0.14, 0.32, 0.6)]);
+    for (const g of [giraffe, ele, tusk, zebra]) { g.computeBoundingSphere(); this.shared?.add?.(g); }
+    return (this.ak = { giraffe: [[giraffe, mat(spots)]], elephant: [[ele, mat(skin, 0.95)], [tusk, mat(null, 0.5)]], zebra: [[zebra, mat(stripes)]] });
   }
 
   // ночной город: башни с уступами, межэтажными карнизами, витринами и козырьками на первом этаже,
@@ -1383,7 +1485,7 @@ export class Road {
     this.extend(sPlayer + AHEAD + 300);
     const c0 = Math.floor((sPlayer - BEHIND) / CH), c1 = Math.floor((sPlayer + AHEAD) / CH);
     for (const [ci, g] of this.chunks) if (ci < c0 || ci > c1) { this.scene.remove(g); g.traverse(o => { if (o.isInstancedMesh) o.dispose();   // буферы матриц экземпляров на GPU (иначе память копится и iPad теряет WebGL)
-      if (o.geometry && o.geometry !== this.catGeo && !this.shared.has(o.geometry) && !Object.values(this.proto).includes(o.geometry)) o.geometry.dispose(); }); this.chunks.delete(ci); }
+      if (o.geometry && !o.isSprite && o.geometry !== this.catGeo && !this.shared.has(o.geometry) && !Object.values(this.proto).includes(o.geometry)) o.geometry.dispose(); }); this.chunks.delete(ci); }
     // уровень детализации деревьев: полные модели только в ближних кусках
     for (const [ci, g] of this.chunks) {
       const near = Math.abs(ci * CH + CH / 2 - sPlayer) < this.lodNear, u = g.userData;

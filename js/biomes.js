@@ -79,6 +79,16 @@ export const BIOMES = {
     fog: [0x9dbdd8, 400, 4200], sky: { turbidity: 2.2, rayleigh: 1.3 }, exposure: 0.82, bloom: 0.22,
     ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.6, curve: 0.0016, grade: 0.008, traffic: 1.0, lamps: 36, rails: true, sea: true, seaColor: 0x0b3a62, len: 3200,
   },
+  savanna: {
+    name: 'Саванна на закате', like: 'forest', savanna: true, dens: 52, gl: ['dryground', 'grass', 'redsoil', 'rocks'], tint: 0xf4d494, clouds: [0.3, 0.65], night: false, sun: [7, 255], sunColor: 0xff9448, sunI: 2.4, hemi: [0xffc08c, 0x6a4626, 0.78],
+    fog: [0xeba673, 320, 3400], sky: { turbidity: 7, rayleigh: 2.6 }, exposure: 0.78, bloom: 0.3,
+    ground: [0xb88a4a, 0xa87a3a, 0x9a5a30], wet: 0.85, curve: 0.0018, grade: 0.008, traffic: 0.7, lamps: 0, rails: false,
+  },
+  volcano: {
+    name: 'Вулкан', like: 'canyon', volcano: true, gl: ['rocks', 'cliff', 'rockface', 'rockface'], tint: 0x6a625e, clouds: [0.9, 0.12], pollution: 0x2a0e04, night: false, sun: [3, 225], sunColor: 0xff6a38, sunI: 1.5, hemi: [0xa47c6a, 0x3a1a10, 0.72],
+    fog: [0x5e4036, 160, 2000], sky: { turbidity: 10, rayleigh: 0.9 }, exposure: 0.95, bloom: 0.5,
+    ground: [0x2a2624, 0x3a3430, 0x1e1a18], wet: 0.7, curve: 0.0022, grade: 0.025, traffic: 0.6, lamps: 0, rails: true, len: 2800,
+  },
   // открытый мир (не входит в ORDER): Альпы, ясный летний день
   world: {
     name: 'Альпы', like: 'coast', clouds: [0.3, 0.42], night: false, sun: [40, 215], sunColor: 0xfff4e2, sunI: 3.4, hemi: [0xd4e8ff, 0x4f5a3a, 0.85],
@@ -86,7 +96,7 @@ export const BIOMES = {
     ground: [0xd8c39b, 0x7f9a52, 0xc9b28a], wet: 0.7, traffic: 0, lamps: 0, rails: false, sea: true, seaColor: 0x2a8796,
   },
 };
-export const ORDER = ['city', 'nightway', 'desert', 'canyon', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'cityday', 'coast', 'tropics', 'ocean'];
+export const ORDER = ['city', 'nightway', 'desert', 'savanna', 'canyon', 'volcano', 'steppe', 'mountains', 'pass', 'autumn', 'forest', 'rain', 'snow', 'cityday', 'coast', 'tropics', 'ocean'];
 export const baseKey = k => BIOMES[k]?.like || k;
 export const BIOME_LEN = 2400, BLEND = 320;          // обычная длина биома и зона перехода, м
 export const blen = k => (BIOMES[k]?.len || BIOME_LEN);
