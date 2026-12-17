@@ -96,16 +96,21 @@
   <div class="p-bot"><small id="pick-n"></small><b id="pick-name"></b><div class="p-dots" id="pick-dots"></div><button class="go" id="pick-go">Поехали</button></div>
 </section>
 <!-- Драг-рейс: соперник, дистанция, коробка, место -->
-<section id="dragm" class="screen sheet" hidden>
-  <div class="card dgc"><span class="c-tag">Драг-рейс</span><h2>Кто быстрее по прямой</h2>
-    <div class="dg-opp"><button class="arr" id="dg-prev" aria-label="Предыдущий соперник"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
-      <div><small>Соперник</small><b id="dg-name"></b><span id="dg-sub"></span><em id="dg-vs"></em></div>
-      <button class="arr" id="dg-next" aria-label="Следующий соперник"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
-    <div class="dg-row"><small>Дистанция</small><div class="chips" id="dg-dist"></div></div>
-    <div class="dg-row"><small>Коробка</small><div class="chips" id="dg-box"></div></div>
-    <div class="dg-row"><small>Место</small><div class="chips"><button class="chip" id="dg-lp">‹</button><b id="dg-loc"></b><button class="chip" id="dg-ln">›</button></div></div>
-    <p class="dg-hint">До зелёного света держи стрелку оборотов в зелёной зоне — газом. На ручной коробке жми «Передача», когда полоска дойдёт до зелёной зоны справа.</p>
-    <div class="row"><button class="btn primary" id="dg-go"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>На старт</button><button class="btn" id="dg-back"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>Назад</button></div>
+<section id="dragm" class="screen dgs" hidden>
+  <header class="p-top"><button class="pb" id="dg-back"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>Локации</button><div class="p-tag">Драг-рейс · один на один</div></header>
+  <div class="dg-panel">
+    <div class="dg-match">
+      <div class="dg-side me"><small>Ты</small><b id="dg-my"></b><span id="dg-mys"></span></div>
+      <div class="dg-vsb"><i>VS</i><em id="dg-vs"></em></div>
+      <div class="dg-side op"><small>Соперник</small><div class="dg-pick"><button class="arr" id="dg-prev" aria-label="Предыдущий соперник"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><b id="dg-name"></b><button class="arr" id="dg-next" aria-label="Следующий соперник"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div><span id="dg-sub"></span></div>
+    </div>
+    <div class="dg-tape" id="dg-tape"></div>
+    <div class="dg-set">
+      <div class="dg-f"><small>Дистанция</small><div class="seg" id="dg-dist"></div></div>
+      <div class="dg-f"><small>Коробка</small><div class="seg" id="dg-box"></div></div>
+      <div class="dg-f"><small>Место</small><div class="seg sloc"><button id="dg-lp" aria-label="Предыдущее место"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><b id="dg-loc"></b><button id="dg-ln" aria-label="Следующее место"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div>
+    </div>
+    <div class="dg-foot"><div class="dg-rec"><small>Твой рекорд</small><b id="dg-rec">—</b></div><p class="dg-hint" id="dg-hint"></p><button class="go" id="dg-go">На старт</button></div>
   </div>
 </section>
 <!-- Трассы -->
@@ -173,6 +178,6 @@
 
 <script>/* если Safari показал старую страницу из кэша — сверяем версию с сервером и открываем свежую */
 (function(){try{fetch('index.html?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/js\/app\.js\?v=(\w+)/),c=document.querySelector('script[src*="js/app.js"]');if(m&&c&&c.src.indexOf(m[1])<0&&!sessionStorage.getItem('upd'+m[1])){sessionStorage.setItem('upd'+m[1],'1');location.replace(location.pathname+'?v='+m[1]);}}).catch(function(){})}catch(e){}})();</script>
-<script type="module" src="js/app.js?v=1c06c51d"></script>
+<script type="module" src="js/app.js?v=270774e4"></script>
 </body>
 </html>

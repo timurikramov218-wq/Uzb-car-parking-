@@ -202,7 +202,7 @@ let ring, ringAmp = 1;
 // ---------- игрок ----------
 const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'KeyM' && !e.repeat) { if (mapOpen) closeWorldMap(); else openWorldMap(); } if ((e.code === 'Escape' || e.code === 'KeyP') && !picking) { if (mapOpen) closeWorldMap(); else togglePause(); } if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy) { if (e.code === 'Enter') pickOk(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'KeyM' && !e.repeat) { if (mapOpen) closeWorldMap(); else openWorldMap(); } if ((e.code === 'Escape' || e.code === 'KeyP') && !picking) { if (mapOpen) closeWorldMap(); else togglePause(); } if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy && !$('dragm').hidden) { if (e.code === 'Enter') startDrag(); if (e.code === 'Escape') $('dg-back').click(); } else if (picking && !pickBusy) { if (e.code === 'Enter') pickOk(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -594,7 +594,7 @@ function pickGo(key) {
   }
   pick.tu = P.u; pick.a = 0; road.prime(P.s); snapCam = true; pickShow(key);
 }
-function pickOk() { if (pickKey === 'drag') { pickPropsClear(); picking = false; $('pick').hidden = true; openDrag(); } else startRun(); }
+function pickOk() { if (pickKey === 'drag') openDrag(); else startRun(); }
 function openPicker(at) {
   leaveWorld();
   if (!garage || !worldReady || document.getElementById('boot')) return;
@@ -819,26 +819,39 @@ function dragOpts() {
   if (!BIOMES[D.loc]) D.loc = 'desert';
   return D;
 }
+const shortName = n => n.replace(/^(Mercedes-AMG|Mercedes-Benz|Mercedes-Maybach|Ferrari|Bentley|BMW|Porsche)\s/, '');
 function dragMenuUI() {
   const D = dragOpts(), C = CAR_SPECS[D.opp], me = CAR_SPECS[save.car] || CAR_SPECS.porsche;
-  $('dg-name').textContent = CARS[D.opp].name;
-  $('dg-sub').textContent = `${C.hp} л.с. · ${C.m} кг · ${C.awd ? 'полный привод' : 'задний привод'} · 0–100 за ${String(C.t100).replace('.', ',')} с`;
+  const spec = c => `${c.awd ? 'Полный привод' : 'Задний привод'} · ${c.m} кг`;
+  $('dg-my').textContent = shortName(CARS[save.car].name); $('dg-mys').textContent = spec(me);
+  $('dg-name').textContent = shortName(CARS[D.opp].name); $('dg-sub').textContent = spec(C);
   const d = C.t100 - me.t100, vs = $('dg-vs');
-  vs.textContent = D.opp === save.car ? 'Такая же машина' : d < -0.2 ? 'Соперник быстрее' : d > 0.2 ? 'Ты быстрее' : 'Равные силы'; vs.className = d < -0.2 ? 'f' : d > 0.2 ? 's' : '';
-  const chips = (id, list, cur, set) => { const box = $(id); box.innerHTML = ''; list.forEach((t, i) => { const b = document.createElement('button'); b.className = 'chip' + (i === cur ? ' on' : ''); b.textContent = t; b.onclick = () => { set(i); persist(); dragMenuUI(); }; box.append(b); }); };
-  chips('dg-dist', DRAG_DN, D.dist, i => (D.dist = i));
-  chips('dg-box', ['Ручная', 'Автомат'], D.man ? 0 : 1, i => (D.man = i ? 0 : 1));
+  vs.textContent = D.opp === save.car ? 'Зеркальная дуэль' : d < -0.2 ? 'Соперник быстрее' : d > 0.2 ? 'Ты быстрее' : 'Равные силы'; vs.className = d < -0.2 ? 'f' : d > 0.2 ? 's' : '';
+  // сравнение характеристик: полоски растут от центра, лучший показатель — белым
+  const rows = [['Мощность', 'hp', ' л.с.', 1], ['Крутящий момент', 'nm', ' Н·м', 1], ['0–100 км/ч', 't100', ' с', -1], ['Макс. скорость', 'vmax', ' км/ч', 1], ['Масса', 'm', ' кг', -1]];
+  $('dg-tape').innerHTML = rows.map(([t, k, u, dir]) => { const a = me[k], b = C[k], mx = Math.max(a, b), mn = Math.min(a, b);
+    const w = v => dir > 0 ? v / mx : mn / v, fmt = v => (k === 't100' ? String(v.toFixed(2)).replace('.', ',') : Math.round(v)) + u;
+    const wa = (a - b) * dir > 0, wb = (b - a) * dir > 0;
+    return `<div class="dg-tr"><div class="dg-v l${wa ? ' win' : ''}"><b>${fmt(a)}</b><i style="--w:${(w(a) * 100).toFixed(1)}%"></i></div><small>${t}</small><div class="dg-v r${wb ? ' win' : ''}"><i style="--w:${(w(b) * 100).toFixed(1)}%"></i><b>${fmt(b)}</b></div></div>`; }).join('');
+  const seg = (id, list, cur, set) => { const box = $(id); box.innerHTML = ''; list.forEach(([t, sub], i) => { const b = document.createElement('button'); if (i === cur) b.className = 'on'; b.innerHTML = `<b>${t}</b>` + (sub ? `<small>${sub}</small>` : ''); b.onclick = () => { if (i === cur) return; set(i); persist(); dragMenuUI(); }; box.append(b); }); };
+  seg('dg-dist', [['¼ мили', '402 м'], ['½ мили', '804 м'], ['Миля', '1609 м']], D.dist, i => { D.dist = i; dragPreview(); });
+  seg('dg-box', [['Ручная', 'ты переключаешь'], ['Автомат', 'сама']], D.man ? 0 : 1, i => (D.man = i ? 0 : 1));
   $('dg-loc').textContent = BIOMES[D.loc].name;
+  const key = save.car + '_' + D.dist, r = D.best[key]; $('dg-rec').textContent = r ? fmtT(r) + ' с' : '—';
+  $('dg-hint').textContent = D.man ? 'До зелёного держи стрелку оборотов в зелёной зоне. Передачу включай, когда полоска дойдёт до зелёной зоны справа.' : 'До зелёного держи стрелку оборотов в зелёной зоне — коробка переключит сама.';
 }
+// стрип на заднем плане перестраивается под выбранную дистанцию и место
+function dragPreview() { if (!picking || pickBusy) return; pickBusy = true; $('fade').classList.add('on'); setTimeout(() => { pickGo('drag'); setTimeout(() => { $('fade').classList.remove('on'); pickBusy = false; }, 120); }, 300); }
 function openDrag() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
-  dragMenuUI(); $('menu').hidden = true; $('over').hidden = true; $('dragm').hidden = false;
+  if (!picking || pickKey !== 'drag') { openPicker('drag'); }   // экран дуэли всегда поверх живого стрипа
+  dragMenuUI(); $('menu').hidden = true; $('over').hidden = true; $('pick').hidden = true; $('dragm').hidden = false;
 }
 { const stepOpp = d => { const L = dragCars(), D = dragOpts(); D.opp = L[(L.indexOf(D.opp) + d + L.length) % L.length]; persist(); dragMenuUI(); };
-  const stepLoc = d => { const D = dragOpts(); D.loc = ORDER[(ORDER.indexOf(D.loc) + d + ORDER.length) % ORDER.length]; persist(); dragMenuUI(); };
+  const stepLoc = d => { if (pickBusy) return; const D = dragOpts(); D.loc = ORDER[(ORDER.indexOf(D.loc) + d + ORDER.length) % ORDER.length]; persist(); dragMenuUI(); dragPreview(); };
   $('dg-prev').onclick = () => stepOpp(-1); $('dg-next').onclick = () => stepOpp(1);
   $('dg-lp').onclick = () => stepLoc(-1); $('dg-ln').onclick = () => stepLoc(1);
-  $('dg-back').onclick = () => { $('dragm').hidden = true; openPicker('drag'); };
+  $('dg-back').onclick = () => { $('dragm').hidden = true; if (picking) { $('pick').hidden = false; pickShow('drag'); } else openPicker('drag'); };
   $('dg-go').onclick = () => startDrag();
   $('btn-opp').onclick = () => { toMenu(); $('menu').hidden = true; openDrag(); };
   const up = $('dg-up'); up.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); up.classList.add('on'); dragShift(); });
@@ -996,7 +1009,7 @@ function startDrag() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
   const D = dragOpts(), opp = D.opp;
   if (!MODELS.has('dragkit')) { if (startDrag.busy) return; startDrag.busy = true; loadModels([['dragkit', 'models/dragkit.glb']]).finally(() => { startDrag.busy = false; if (MODELS.has('dragkit')) startDrag(); }); return; }
-  if (!MODELS.has(opp)) { if (startDrag.busy) return; startDrag.busy = true; $('dg-go').textContent = 'Загружаю соперника…'; loadModels([[opp, CARS[opp].url]]).finally(() => { startDrag.busy = false; $('dg-go').innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>На старт'; startDrag(); }); return; }
+  if (!MODELS.has(opp)) { if (startDrag.busy) return; startDrag.busy = true; $('dg-go').textContent = 'Загружаю соперника…'; loadModels([[opp, CARS[opp].url]]).finally(() => { startDrag.busy = false; $('dg-go').textContent = 'На старт'; startDrag(); }); return; }
   leaveWorld(); audio.init(); wreck = 0; slowT = 0; timeScale = 1; picking = false;
   for (const id of ['pick', 'dragm', 'menu', 'over', 'pause']) $(id).hidden = true;
   const dist = DRAG_D[D.dist], sL = dragSpot(D.loc, dist), mesh = dragMesh(opp), lp = car.userData.len || 4.7, lo = mesh.userData.len || 4.7;
