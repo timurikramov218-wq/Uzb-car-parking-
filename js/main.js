@@ -788,7 +788,7 @@ function lapStep(dt) {
     else setT('lp-d', '');
   } else setT('lp-t', fmtLap(0));
 }
-$('btn-track').onclick = openTracks;
+$('btn-track') && ($('btn-track').onclick = openTracks);
 $('tk-back').onclick = () => { $('trkm').hidden = true; $('menu').hidden = false; };
 $('tk-go').onclick = () => startTrack('hot');
 
