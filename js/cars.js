@@ -515,6 +515,7 @@ function buildDdiaz(id, len, paintHex, R) {
 export const buildG63 = (id = 'g63') => fitAMGInterior(buildDdiaz(id, 4.87, 0xe9eaec, { paint: /CarPaint/, red: /^$/, glass: /Glass/, light: /Lights/ }));
 export const buildBentayga = (id = 'bentayga') => buildDdiaz(id, 5.14, 0xe9eaec, { paint: /Paint_Geo/, red: /red_glass/i, glass: /Window/, light: /Light_Geo/, base: /Base_Geo/ });
 export const buildSF90 = (id = 'sf90') => buildDdiaz(id, 4.71, 0xb0120f, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
+export const buildF812 = (id = 'f812') => buildDdiaz(id, 4.70, 0xb0120f, { paint: /Paint_Material|phong/, red: /RED_GLASS/, glass: /Window_Material/, light: /LightA/, base: /Base_Material/ });
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 
 // Mercedes-AMG GLE 63 S Coupé (2022, ceron_alex): материалы без имён — по свойствам из исходника

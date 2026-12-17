@@ -10,7 +10,7 @@ import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
-import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildGLE, buildM6, buildM5, buildM5CS, buildX7, loadModels, MODELS, NPC_HEAD } from './cars.js';
+import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, loadModels, MODELS, NPC_HEAD } from './cars.js';
 import { Traffic } from './traffic.js';
 import { mp } from './mp.js';
 import { Ships } from './ships.js';
@@ -223,7 +223,7 @@ const silentWav = () => { const n = 22050, b = new ArrayBuffer(44 + n * 2), v = 
   return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); };
 // характер машин: турбо (свист и «пшик» перепускного клапана), хлопки на сбросе, «спортивность»
 const ENG = {
-  porsche: { turbo: 0, pops: 0.8, sport: 1 }, sf90: { turbo: 1, pops: 0.9, sport: 1 }, bmw: { turbo: 1, pops: 0.7, sport: 0.9 }, e63: { turbo: 1, pops: 1, sport: 1 }, brabus: { turbo: 1, pops: 1, sport: 1 },
+  porsche: { turbo: 0, pops: 0.8, sport: 1 }, sf90: { turbo: 1, pops: 0.9, sport: 1 }, f812: { turbo: 0, pops: 1, sport: 1 }, bmw: { turbo: 1, pops: 0.7, sport: 0.9 }, e63: { turbo: 1, pops: 1, sport: 1 }, brabus: { turbo: 1, pops: 1, sport: 1 },
   g63: { turbo: 0.8, pops: 0.9, sport: 0.8 }, gle: { turbo: 1, pops: 0.8, sport: 0.9 }, m6: { turbo: 1, pops: 0.9, sport: 1 }, m5: { turbo: 1, pops: 0.8, sport: 1 }, m5cs: { turbo: 1, pops: 1, sport: 1 }, x7: { turbo: 1, pops: 0.6, sport: 0.8 }, batur: { turbo: 0.7, pops: 0.4, sport: 0.8 }, bentayga: { turbo: 0.6, pops: 0.3, sport: 0.6 },
   maybach: { turbo: 0.3, pops: 0, sport: 0.2 }, smaybach: { turbo: 0.3, pops: 0, sport: 0.2 },
 };
@@ -274,7 +274,7 @@ const audio = {
     if (!this.ctx || this.car === id) return; this.car = id; const tok = this.tok = {}, c = this.ctx;
     const get = async n => { const b64 = window.__SND?.[n]; if (b64) return Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)).buffer; const r = await fetch('sounds/' + n + '.wav'); if (!r.ok) throw 0; return r.arrayBuffer(); };
     const dec = ab => new Promise((res, rej) => c.decodeAudioData(ab, res, rej));
-    Promise.all(['lo', 'hi'].map(k => get(id + '_' + k).then(dec))).then(([lo, hi]) => {
+    Promise.all(['lo', 'hi'].map(k => get(({ f812: 'batur' }[id] || id) + '_' + k).then(dec))).then(([lo, hi]) => {
       if (this.tok !== tok) return;
       this.lay = [{ buf: lo, g: this.gLo, next: 0, rate: 1 }, { buf: hi, g: this.gHi, next: 0, rate: 1 }];
       this.rec = true;
@@ -369,7 +369,7 @@ const audio = {
 // ---------- огонь из выхлопа: хлопки на сбросе газа и при переключении, ровное пламя под нитро ----------
 // патрубки (м, в координатах машины: x — влево, y — вверх); измерены по моделям; side — боковой выхлоп (G 63)
 const EXH = {
-  porsche: { x: [0.06, -0.06], y: 0.27 }, sf90: { x: [0.23, -0.23], y: 0.62 }, bmw: { x: [0.39, 0.29, -0.29, -0.39], y: 0.275 }, m6: { x: [0.63, 0.53, -0.53, -0.63], y: 0.34 },
+  porsche: { x: [0.06, -0.06], y: 0.27 }, sf90: { x: [0.23, -0.23], y: 0.62 }, f812: { x: [0.62, 0.52, -0.52, -0.62], y: 0.3 }, bmw: { x: [0.39, 0.29, -0.29, -0.39], y: 0.275 }, m6: { x: [0.63, 0.53, -0.53, -0.63], y: 0.34 },
   m5: { x: [0.63, 0.51, -0.51, -0.62], y: 0.36 }, m5cs: { x: [0.58, 0.47, -0.47, -0.57], y: 0.33 }, x7: { x: [0.79, 0.68, -0.68, -0.79], y: 0.47 },
   maybach: { x: [0.6, -0.58], y: 0.37 }, g63: { x: [0.98, -0.98], y: 0.3, z: -0.95, side: true }, smaybach: { x: [0.61, -0.61], y: 0.37 },
   e63: { x: [0.56, -0.56], y: 0.26 }, brabus: { x: [0.68, 0.58, -0.58, -0.68], y: 0.23 }, bentayga: { x: [0.72, -0.7], y: 0.39 },
@@ -377,7 +377,7 @@ const EXH = {
 };
 // немецкие номера (с полосой ЕС, наклейкой техосмотра и печатью земли): высота центра площадки спереди/сзади (м)
 const PLATE = {
-  porsche: { f: 0.42, r: 0.48, n: { city: 'S', let: 'GT', num: '911', state: 'bw' } }, sf90: { f: 0.35, r: 0.37, n: { city: 'M', let: 'SF', num: '90', state: 'by' } }, bmw: { f: 0.44, r: 0.79, n: { city: 'M', let: 'MW', num: '3080', state: 'by' } },
+  porsche: { f: 0.42, r: 0.48, n: { city: 'S', let: 'GT', num: '911', state: 'bw' } }, sf90: { f: 0.35, r: 0.37, n: { city: 'M', let: 'SF', num: '90', state: 'by' } }, f812: { f: 0.3, r: 0.42, n: { city: 'MO', let: 'FC', num: '812', state: 'bw' } }, bmw: { f: 0.44, r: 0.79, n: { city: 'M', let: 'MW', num: '3080', state: 'by' } },
   m6: { f: 0.455, r: 0.5, n: { city: 'M', let: 'MS', num: '6013', state: 'by' } }, m5: { f: 0.45, r: 0.79, n: { city: 'M', let: 'M', num: '5090', state: 'by' } },
   m5cs: { f: 0.37, r: 0.77, n: { city: 'M', let: 'CS', num: '535', state: 'by' } }, maybach: { f: 0.52, r: 0.78, n: { city: 'S', let: 'MB', num: '600', state: 'bw' } },
   g63: { f: 0.47, r: 0.52, n: { city: 'S', let: 'G', num: '463', state: 'bw' } }, smaybach: { f: 0.4, r: 0.845, n: { city: 'S', let: 'MB', num: '680', state: 'bw' } },
@@ -1484,6 +1484,7 @@ const CARS = {
   gle: { name: 'Mercedes-AMG GLE 63 S Coupé', sub: '4.0 V8 Biturbo · 612 л.с. · 2022', url: 'models/gle.glb', build: () => buildGLE('gle') },
   x7: { name: 'BMW X7 M60i', sub: '4.4 V8 Twin-Turbo · 530 л.с.', url: 'models/x7.glb', build: () => buildX7('x7') },
   sf90: { name: 'Ferrari SF90 Spider', sub: '4.0 V8 Twin-Turbo + 3 электромотора · 1000 л.с. · 0–100 за 2,5 с', url: 'models/sf90.glb', build: () => buildSF90('sf90') },
+  f812: { name: 'Ferrari 812 Competizione', sub: '6.5 V12 атмосферный · 830 л.с. · 0–100 за 2,85 с', url: 'models/f812.glb', build: () => buildF812('f812') },
   batur: { name: 'Bentley Mulliner Batur', sub: 'W12 Twin-Turbo · 740 л.с. · всего 18 штук', url: 'models/batur.glb', build: () => buildBatur('batur') },
 };
 const DEF_CAR = 'porsche';   // машина по умолчанию (самая лёгкая модель)
