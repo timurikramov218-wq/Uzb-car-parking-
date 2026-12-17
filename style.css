@@ -317,3 +317,16 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .tn-stats s { display: block; font: 600 11px var(--body); color: var(--muted); text-decoration: none; }
 .tn-stats b.up { color: #2bff6a; }
 @media (max-width: 700px) { .tn-row { grid-template-columns: 1fr; } .tn-stats { grid-template-columns: repeat(3, 1fr); } }
+/* ---------- трассы ---------- */
+#hud.track .total, #hud.track .chain, #hud.track .drl, #hud.track .zn { display: none; }
+.lap-hud { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); min-width: 220px; padding: 6px 22px 8px; text-align: center; background: var(--glass2); pointer-events: none; }
+.lap-hud::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 3px; background: var(--grad); }
+.lap-hud small { display: block; font: 800 10px var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
+.lap-hud b { display: block; font: italic 800 34px/1.05 var(--display); font-variant-numeric: tabular-nums; }
+.lap-hud em { display: block; min-height: 15px; font: 800 13px var(--body); font-style: normal; letter-spacing: 0.06em; }
+.lap-hud em.a { color: #2bff6a; } .lap-hud em.b { color: #ff6a4a; }
+.lap-hud span { display: block; font: 700 11px var(--body); color: var(--muted); letter-spacing: 0.06em; }
+.tkc { width: min(680px, 100%); max-height: 100%; overflow: auto; }
+#tk-map { width: 100%; height: auto; background: rgba(255,255,255,0.04); }
+.tk-info { margin: 2px 0; font: 500 13px/1.45 var(--body); color: var(--muted); }
+.tk-best { margin: 0 0 4px; font: 700 13px var(--body); }
