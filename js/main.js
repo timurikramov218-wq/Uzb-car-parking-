@@ -16,7 +16,7 @@ import { mp } from './mp.js';
 import { Ships } from './ships.js';
 import { World, HALF as WHALF } from './world.js';
 import { launch, flyStep, flyPose } from './flight.js';
-import { newState, step, rail, applyCar, CAR_SPECS, SPEC } from './physics.js';
+import { newState, step, rail, applyCar, CAR_SPECS, SPEC, TUNE, perf } from './physics.js';
 import { Skids, Smoke } from './fx.js';
 import { SkySystem } from './sky.js';
 import { DEM } from './dem.js';
@@ -26,6 +26,7 @@ const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('ru-RU');
 const SAVE = 'shashki-mania-v1';
 const save = Object.assign({ best: 0, bestKm: 0, gfx: 'high', cam: 0, lights: 0, start: 'city', theme: 'blue' }, (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })());
+Object.assign(TUNE, save.tune || {}); save.tune = TUNE;   // тюнинг машин
 const persist = () => { try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch {} };
 
 // ---------- рендер: HDR, тени, ACES, свечение (bloom) ----------
@@ -692,6 +693,37 @@ $('btn-run').onclick = openPicker; $('btn-world').onclick = startWorld; $('btn-a
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
 
+// ---------- тюнинг: двигатель, шины, облегчение, коробка ----------
+const TUNE_UI = [
+  ['eng', 'Двигатель', 'мощность и момент', ['Сток', 'Stage 1 · +8%', 'Stage 2 · +17%', 'Stage 3 · +28%']],
+  ['tire', 'Шины', 'сцепление', ['Стандарт', 'Спорт', 'Полуслики', 'Драг-слики']],
+  ['wt', 'Облегчение', 'масса', ['Сток', '−45 кг', '−90 кг · карбон', '−140 кг · гоночный']],
+  ['gear', 'Коробка', 'передачи', ['Стандарт', 'Короткие · разгон', 'Длинные · скорость']],
+];
+const fmtS = x => x == null ? '—' : x.toFixed(2).replace('.', ',') + ' с';
+function tuneUI() {
+  const id = save.car, T = TUNE[id] || {}; $('tn-car').textContent = CARS[id].name;
+  const box = $('tn-rows'); box.innerHTML = '';
+  for (const [k, name, sub, opts] of TUNE_UI) {
+    const row = document.createElement('div'); row.className = 'tn-row'; row.innerHTML = `<small>${name}<i>${sub}</i></small><div class="tn-lv"></div>`;
+    opts.forEach((t, i) => { const b = document.createElement('button'); b.className = 'chip' + ((T[k] || 0) === i ? ' on' : ''); b.textContent = t; b.onclick = () => setTune(k, i); row.lastChild.append(b); });
+    box.append(row);
+  }
+  const a = perf(id, true), b = perf(id); applyCar(id);
+  const cell = (n, v, v0, better, f) => `<div><small>${n}</small><b class="${better ? 'up' : ''}">${f(v)}</b><s>сток ${f(v0)}</s></div>`;
+  $('tn-stats').innerHTML = cell('Мощность', b.hp, a.hp, b.hp > a.hp, x => x + ' л.с.') + cell('Масса', b.m, a.m, b.m < a.m, x => x + ' кг')
+    + cell('0–100', b.t100, a.t100, b.t100 < a.t100 - 0.005, fmtS) + cell('¼ мили', b.tq, a.tq, b.tq < a.tq - 0.005, fmtS) + cell('Макс.', Math.round(b.top), Math.round(a.top), b.top > a.top + 1, x => x + ' км/ч');
+}
+function setTune(k, v) {
+  const id = save.car, T = TUNE[id] = Object.assign({}, TUNE[id], { [k]: v });
+  if (!T.eng && !T.tire && !T.wt && !T.gear) delete TUNE[id];
+  persist(); applyCar(id); tuneUI();
+}
+function tuneTag() { const el = $('car-sub'); el.textContent = el.textContent.replace(/ · тюнинг$/, '') + (TUNE[save.car] ? ' · тюнинг' : ''); }
+$('btn-tune').onclick = () => { if (!garage || document.getElementById('boot')) return; tuneUI(); $('menu').hidden = true; $('tunem').hidden = false; };
+$('tn-done').onclick = () => { $('tunem').hidden = true; $('menu').hidden = false; tuneTag(); };
+$('tn-reset').onclick = () => { delete TUNE[save.car]; persist(); applyCar(save.car); tuneUI(); };
+
 // ---------- драг-рейс: двое на прямой, «ёлка», старт с прогазовкой, ручная коробка, время и скорость на финише ----------
 const DRAG_D = [402, 804, 1609], DRAG_DN = ['¼ мили · 402 м', '½ мили · 804 м', 'Миля · 1609 м'];
 const DRAG_PAINT = ['#c8102e', '#111214', '#1f4fd1', '#f2f2ee', '#ffb400', '#5a5f66', '#0e7a4a'];
@@ -795,7 +827,7 @@ function startDrag() {
   const dist = DRAG_D[D.dist], sL = dragSpot(D.loc, dist), mesh = dragMesh(opp), lp = car.userData.len || 4.7, lo = mesh.userData.len || 4.7;
   traffic.reset(); traffic.group.visible = false;
   Object.assign(P, newState(), { s: sL - lp / 2 - 0.25, u: 5.25, vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, manual: !!D.man, driveK: 1, gripK: 1, shiftReq: 0 });
-  applyCar(opp); const O = Object.assign(newState(), { s: sL - lo / 2 - 0.25, u: 1.75, manual: true, driveK: 1, gripK: 1 }); applyCar(save.car);
+  applyCar(opp, true); const O = Object.assign(newState(), { s: sL - lo / 2 - 0.25, u: 1.75, manual: true, driveK: 1, gripK: 1 }); applyCar(save.car);
   const roll = Math.random(), oq = roll < 0.6 ? [1, 1, 0] : roll < 0.92 ? [0.86, 1, 0.5] : [1, 0.65, 0.9];   // старт соперника: идеальный, хороший или с пробуксовкой
   scene.add(mesh);
   drag = Object.assign(dragProps(sL, dist), { opp, dist, sL, lp, lo, O, mesh, t: 0, green: 3.2, phase: 'stage', ln: -1, lim: 0, lt: 0, olt: 0, oq, oReact: 0.03 + Math.random() * 0.1, oShift: 0.9 + Math.random() * 0.07, shifts: [], msgT: 0,
@@ -861,7 +893,7 @@ function dragStep(dt) {
   if (!D.oGo && tg >= D.oReact) { D.oGo = true; [O.driveK, O.gripK, D.olt] = D.oq; }
   if (D.oGo) {
     D.oInp.up = D.tO == null; D.oInp.down = D.tO != null;
-    applyCar(D.opp);
+    applyCar(D.opp, true);
     if (O.shiftT <= 0 && !O.shiftReq && O.gear < SPEC.gears.length && O.rpm >= SPEC.red * D.oShift) { O.shiftReq = 0.07 + Math.random() * 0.05; D.oShift = 0.9 + Math.random() * 0.07; }
     step(O, D.oInp, { k: 0, grade: road.frame(O.s, frD).grade, mu }, dt);
     applyCar(save.car);
@@ -903,12 +935,12 @@ function dragHUD(tg, dt) {
 function dragResult() {
   const D = drag; if (!D) return;
   if (D.tO == null) {   // соперник ещё далеко — досчитываем его заезд без показа
-    const O = D.O; applyCar(D.opp); let tt = D.t - D.green;
+    const O = D.O; applyCar(D.opp, true); let tt = D.t - D.green;
     for (let i = 0; i < 6000 && O.s + D.lo / 2 - D.sL < D.dist; i++) { if (O.shiftT <= 0 && !O.shiftReq && O.gear < SPEC.gears.length && O.rpm >= SPEC.red * 0.93) O.shiftReq = 0.09; step(O, { up: true }, { k: 0, grade: 0, mu: 1.06 }, 1 / 60); tt += 1 / 60; }
     applyCar(save.car); D.tO = tt; D.vO = O.v * 3.6;
   }
   playing = false; $('hud').hidden = true; $('touch').hidden = true;
-  const diff = D.tP - D.tO, win = D.tP < D.tO, key = save.car + '_' + D.dist, Dm = dragOpts(), prev = Dm.best[key], rec = !prev || D.tP < prev;
+  const diff = D.tP - D.tO, win = D.tP < D.tO, key = save.car + '_' + D.dist + (TUNE[save.car] ? '_' + ['eng', 'tire', 'wt', 'gear'].map(k => TUNE[save.car][k] || 0).join('') : ''), Dm = dragOpts(), prev = Dm.best[key], rec = !prev || D.tP < prev;
   if (rec) { Dm.best[key] = +D.tP.toFixed(3); persist(); }
   const perf = D.shifts.filter(s => s === 'perfect').length;
   $('over-title').textContent = (win ? 'Победа' : 'Поражение') + (rec ? ' · новый рекорд' : ` · рекорд ${fmtT(prev)} с`);
@@ -1770,7 +1802,7 @@ function selectCar(id) {
   car = c; parent.add(car);
   Object.assign(HL, { spots: c.userData.hl.spots, beams: c.userData.hl.beams, glows: c.userData.hl.glows, streaks: c.userData.hl.streaks }); brakeGlow.splice(0, brakeGlow.length, ...c.userData.hl.bg); headL = HL.spots;
   save.car = id; persist();
-  $('car-name').textContent = CARS[id].name; { const C = CAR_SPECS[id]; $('car-sub').textContent = CARS[id].sub.replace(/ · 0–100 за [\d,]+ с/, '') + (C ? ` · макс. ${C.vmax} км/ч · 0–100 за ${String(C.t100).replace('.', ',')} с` : ''); }
+  $('car-name').textContent = CARS[id].name; { const C = CAR_SPECS[id]; $('car-sub').textContent = CARS[id].sub.replace(/ · 0–100 за [\d,]+ с/, '') + (C ? ` · макс. ${C.vmax} км/ч · 0–100 за ${String(C.t100).replace('.', ',')} с` : ''); tuneTag(); }
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
   setPaint(save.paint?.[id] || '#f2f2ee', false);   // по умолчанию все машины белые
   mpHello();

@@ -34,15 +34,33 @@ export const CAR_SPECS = {
   f812:     { m: 1600, hp: 830, nm: 692, vmax: 340, t100: 2.85, awd: 0, tg: 1.777 },
 };
 const RATIOS = [4.71, 3.14, 2.11, 1.67, 1.29, 1.0, 0.84, 0.67];
+// тюнинг: уровни по машинам { eng, tire, wt, gear } (0 — сток)
+export const TUNE = {};
+export const TUNE_K = {
+  eng: [1, 1.08, 1.17, 1.28],          // мощность и момент
+  tire: [1, 1.07, 1.14, 1.22],         // запас сцепления на разгоне
+  tireLat: [1, 1.04, 1.08, 1.03],      // боковое сцепление (драг-слики в повороте хуже полусликов)
+  wt: [0, 45, 90, 140],                // минус кг
+  gear: [1, 0.9, 1.08],                // передачи: стандарт / короткие / длинные
+};
 // применить характеристики: момент «полкой», передачи под реальную макс. скорость, аэродинамика под мощность
-export function applyCar(id) {
-  const C = CAR_SPECS[id] || CAR_SPECS.porsche, S = SPEC;
-  const vmax = C.vmax / 3.6, Pw = C.hp * 745.7 * S.eff;
-  S.m = C.m; S.Iz = C.m * 1.22; S.awd = C.awd; S.tg = C.tg; S.vmax = vmax; S.t100 = C.t100; S.hp = C.hp;
-  S.Tp = C.hp * 745.7 / (6300 * Math.PI / 30); S.nm = Math.max(C.nm, S.Tp);
-  S.gears = RATIOS; S.fd = (S.red * Math.PI / 30) * S.R / (RATIOS[7] * vmax * 1.05);
-  // сопротивление воздуха: машина без ограничителя упирается в свою макс. скорость
-  S.CdA = Math.max(C.m > 2300 ? 0.62 : 0.42, (Pw - S.Crr * C.m * G * vmax * 1.02) / Math.pow(vmax * 1.02, 3));
+export function applyCar(id, stock = false) {
+  const C = CAR_SPECS[id] || CAR_SPECS.porsche, S = SPEC, T = (!stock && TUNE[id]) || {}, K = TUNE_K;
+  const hk = K.eng[T.eng || 0], m = C.m - K.wt[T.wt || 0];
+  const vmax0 = C.vmax / 3.6, Pw0 = C.hp * 745.7 * S.eff;
+  // сопротивление воздуха: машина без ограничителя упирается в свою макс. скорость (по стоковой мощности — аэродинамика от тюнинга мотора не меняется)
+  S.CdA = Math.max(C.m > 2300 ? 0.62 : 0.42, (Pw0 - S.Crr * C.m * G * vmax0 * 1.02) / Math.pow(vmax0 * 1.02, 3));
+  const vmax = vmax0 * Math.cbrt(hk), hp = C.hp * hk;
+  S.m = m; S.Iz = m * 1.22; S.awd = C.awd; S.tg = C.tg * K.tire[T.tire || 0]; S.muK = K.tireLat[T.tire || 0]; S.vmax = vmax; S.t100 = C.t100; S.hp = hp;
+  S.Tp = hp * 745.7 / (6300 * Math.PI / 30); S.nm = Math.max(C.nm * hk, S.Tp);
+  S.gears = RATIOS; S.fd = (S.red * Math.PI / 30) * S.R / (RATIOS[7] * vmax * K.gear[T.gear || 0] * 1.05);
+}
+// характеристики по симуляции (полный газ, автомат): 0–100, 0–200, ¼ мили, макс. скорость
+export function perf(id, stock = false) {
+  applyCar(id, stock); const P = newState(); P.vx = 0.1; let t = 0, t100 = null, t200 = null, tq = null; const dt = 1 / 60;
+  while (t < 75) { step(P, { up: true }, { k: 0, grade: 0, mu: 1.06 }, dt); t += dt; const v = P.vx * 3.6;
+    if (t100 === null && v >= 100) t100 = t; if (t200 === null && v >= 200) t200 = t; if (tq === null && P.s >= 402.3) tq = t; }
+  return { t100, t200, tq, top: P.vx * 3.6, hp: Math.round(SPEC.hp), m: SPEC.m };
 }
 // момент двигателя: «полка» от 1900 до 4800 об/мин, дальше спад к пику мощности на 6300
 export function torque(rpm) {
@@ -92,7 +110,7 @@ export function step(P, inp, env, dt) {
 }
 
 function sub(P, inp, env, h) {
-  const S = SPEC, m = S.m, mu = env.mu, d = P.steer;
+  const S = SPEC, m = S.m, mu = env.mu * (S.muK || 1), d = P.steer;
   const vx = P.vx, vy = P.vy, r = P.r, v = Math.hypot(vx, vy);
   // нагрузка на оси с переносом веса (тормоз — на перёд, разгон — на зад)
   const ax = Math.max(-12, Math.min(8, P.ax));
