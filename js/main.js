@@ -582,7 +582,7 @@ function pickGo(key) {
 function openPicker() {
   leaveWorld();
   if (!garage || !worldReady || document.getElementById('boot')) return;
-  if (mp.live && remote.active && !remote.crashed) { if (remote.w) startWorld(); else startRun(); return; }   // друг уже едет — сразу к нему
+  if (mp.live && remote.active && !remote.crashed) { startRun(); return; }   // друг уже едет — сразу к нему
   audio.init(); picking = true; wreck = 0; slowT = 0; timeScale = 1;
   $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('pick').hidden = false;
   scene.add(car); pickGo(BIOMES[save.start] ? save.start : ORDER[0]);
@@ -1457,7 +1457,7 @@ function farMountains() {
     sh.uniforms.uHaze = haze; sh.uniforms.uClipZ = clipZ;
     sh.vertexShader = 'varying float vDist; varying float vWZ;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vDist = length(mvPosition.xyz); vWZ = (modelMatrix * vec4(transformed, 1.0)).z;');
     sh.fragmentShader = 'uniform vec3 uHaze; uniform float uClipZ; varying float vDist; varying float vWZ;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', 'if (vWZ < uClipZ) discard;   // открытый мир: на юге — открытое море до горизонта\n#include <map_fragment>\n diffuseColor.rgb = vColor * mix(vec3(1.0), diffuseColor.rgb * 2.2, 0.5);')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = vColor * mix(vec3(1.0), diffuseColor.rgb * 2.2, 0.5);')
       .replace('#include <color_fragment>', '')
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, clamp(1.0 - exp(-vDist / 2600.0), 0.0, 0.88));');
   };

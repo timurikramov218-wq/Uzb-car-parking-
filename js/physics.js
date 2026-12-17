@@ -137,7 +137,9 @@ function sub(P, inp, env, h) {
   // при малой скорости тормоз не разгоняет назад
   if (braking && Math.abs(vx) < 0.5) { Fxr = 0; Fxf = 0; P.vx *= 0.9; }
   // круг трения: продольная сила съедает запас боковой
-  const capF = Math.sqrt(Math.max(0, (mu * Fzf) ** 2 - Fxf ** 2)), capRl = Math.sqrt(Math.max(0, (mu * Fzr * (inp.hand ? 0.55 : 1)) ** 2 - Fxr ** 2));
+  const capF = Math.sqrt(Math.max(0, (mu * Fzf) ** 2 - Fxf ** 2));
+  // зад: без ручника тяга (её запас tg — «пусковые» шины и электроника) не съедает боковое сцепление целиком — от газа машину не заносит
+  const capRl = inp.hand || D ? Math.sqrt(Math.max(0, (mu * Fzr * (inp.hand ? 0.55 : 1)) ** 2 - Fxr ** 2)) : Math.max(mu * Fzr * 0.88, Math.sqrt(Math.max(0, (mu * Fzr) ** 2 - (Fxr / tg) ** 2)));
   const low = Math.min(1, v / 3);
   // задние шины шире и цепче, передние мягче по уводу — лёгкая недостаточная поворачиваемость, как у настоящей машины
   const gripR = inp.hand ? 1.12 : D ? 1.3 - 0.25 * P.thr : 1.7, Fyf = -capF * 1.5 * pac(af, 12.5) * low, Fyr = -capRl * gripR * pac(ar, 15) * low;   // зад «приклеен» — без заноса (кроме ручника)
