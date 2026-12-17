@@ -16,7 +16,7 @@ import { mp } from './mp.js';
 import { Ships } from './ships.js';
 import { World, HALF as WHALF } from './world.js';
 import { launch, flyStep, flyPose } from './flight.js';
-import { newState, step, rail, applyCar, CAR_SPECS } from './physics.js';
+import { newState, step, rail, applyCar, CAR_SPECS, SPEC } from './physics.js';
 import { Skids, Smoke } from './fx.js';
 import { SkySystem } from './sky.js';
 import { DEM } from './dem.js';
@@ -619,10 +619,11 @@ $('pick-back').onclick = closePicker; $('pick-go').onclick = () => startRun();
 { let sx = null; $('pick').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; sx = e.clientX; });
   $('pick').addEventListener('pointerup', e => { if (sx === null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50) pickStep(d < 0 ? 1 : -1); }); }   // свайп — следующая локация
 function setRoadVis(v) { for (const g of road.chunks.values()) g.visible = v; traffic.group.visible = v; }
-function leaveWorld() { closeWorldMap(); zone = null; setC('zn', 'on', false); $('score').parentElement.hidden = false; if (!WM) return; WM = null; world.show(false); setRoadVis(true); lastBiome = ''; }
+function leaveWorld() { dragClear(); closeWorldMap(); zone = null; setC('zn', 'on', false); $('score').parentElement.hidden = false; if (!WM) return; WM = null; world.show(false); setRoadVis(true); lastBiome = ''; }
 // открытый мир: строится один раз (несколько секунд), старт на пристани у озера
 function startWorld() {
   if (!garage || !worldReady || document.getElementById('boot')) return;
+  dragClear();
   audio.init(); $('fade').classList.add('on');
   if (!MODELS.has('wkit')) { if (startWorld.busy) return; startWorld.busy = true; toast('Загружаю открытый мир…'); loadModels([['wkit', 'models/wkit.glb']]).finally(() => { startWorld.busy = false; startWorld(); }); return; }
   if (!world.built) toast('Строю открытый мир…');
@@ -669,7 +670,7 @@ function endRun() {
   const km = (P.s - run.s0) / 1000, isBest = run.score > save.best;
   save.best = Math.max(save.best, Math.round(run.score)); save.bestKm = Math.max(save.bestKm, km); persist();
   $('over-title').textContent = isBest ? 'Новый рекорд!' : 'Авария';
-  $('over-score').textContent = fmt(run.score);
+  $('over-score').textContent = fmt(run.score); delete $('over-score').dataset.d;
   $('over-stats').innerHTML = `<div><small>Дистанция</small><b>${km.toFixed(2)} км</b></div><div><small>Близкие обгоны</small><b>${run.near}</b></div><div><small>Макс. множитель</small><b>×${run.best}</b></div><div><small>Рекорд</small><b>${fmt(save.best)}</b></div>`;
   setTimeout(() => setTimeout(() => { if (!playing) { $('over').hidden = false; $('hud').hidden = true; $('touch').hidden = true; } }, P.fly ? 1300 : 0), 2300);   // после полёта — дать досмотреть
   showBest();
@@ -687,9 +688,238 @@ function updSnd() { const b = $('btn-snd'); if (!b) return; const off = audio.mu
 $('btn-snd').onclick = e => { e.stopPropagation(); audio.init(); const c = audio.ctx; if (c && c.state !== 'running') { audio.unlock(); if (audio.muted) audio.setMute(false); } else audio.setMute(!audio.muted); setTimeout(updSnd, 300); updSnd(); };
 setInterval(updSnd, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx) audio.unlock(); });
-$('btn-run').onclick = openPicker; $('btn-world').onclick = startWorld; $('btn-again').onclick = () => startRun(); $('btn-restart').onclick = () => WM ? startWorld() : startRun();
+$('btn-run').onclick = openPicker; $('btn-world').onclick = startWorld; $('btn-again').onclick = () => drag ? startDrag() : startRun(); $('btn-restart').onclick = () => drag ? startDrag() : WM ? startWorld() : startRun();
 $('btn-resume').onclick = togglePause; $('btn-pause').onclick = togglePause; $('btn-menu').onclick = toMenu; $('btn-menu2').onclick = toMenu;
 $('btn-gfx').onclick = () => { save.gfx = { high: 'ultra', ultra: '4k' }[save.gfx] || 'high'; persist(); applyGfx(); };
+
+// ---------- драг-рейс: двое на прямой, «ёлка», старт с прогазовкой, ручная коробка, время и скорость на финише ----------
+const DRAG_D = [402, 804, 1609], DRAG_DN = ['¼ мили · 402 м', '½ мили · 804 м', 'Миля · 1609 м'];
+const DRAG_PAINT = ['#c8102e', '#111214', '#1f4fd1', '#f2f2ee', '#ffb400', '#5a5f66', '#0e7a4a'];
+let drag = null;
+const frD = {};
+const dragCars = () => Object.keys(CARS).filter(k => CAR_SPECS[k]);
+function dragOpts() {
+  const D = save.drag = Object.assign({ opp: null, dist: 0, man: 1, loc: 'desert', best: {} }, save.drag || {});
+  if (!CARS[D.opp]) { const me = CAR_SPECS[save.car] || CAR_SPECS.porsche; D.opp = dragCars().filter(k => k !== save.car).sort((a, b) => Math.abs(CAR_SPECS[a].t100 - me.t100) - Math.abs(CAR_SPECS[b].t100 - me.t100))[0]; }
+  if (!BIOMES[D.loc]) D.loc = 'desert';
+  return D;
+}
+function dragMenuUI() {
+  const D = dragOpts(), C = CAR_SPECS[D.opp], me = CAR_SPECS[save.car] || CAR_SPECS.porsche;
+  $('dg-name').textContent = CARS[D.opp].name;
+  $('dg-sub').textContent = `${C.hp} л.с. · ${C.m} кг · ${C.awd ? 'полный привод' : 'задний привод'} · 0–100 за ${String(C.t100).replace('.', ',')} с`;
+  const d = C.t100 - me.t100, vs = $('dg-vs');
+  vs.textContent = D.opp === save.car ? 'Такая же машина' : d < -0.2 ? 'Соперник быстрее' : d > 0.2 ? 'Ты быстрее' : 'Равные силы'; vs.className = d < -0.2 ? 'f' : d > 0.2 ? 's' : '';
+  const chips = (id, list, cur, set) => { const box = $(id); box.innerHTML = ''; list.forEach((t, i) => { const b = document.createElement('button'); b.className = 'chip' + (i === cur ? ' on' : ''); b.textContent = t; b.onclick = () => { set(i); persist(); dragMenuUI(); }; box.append(b); }); };
+  chips('dg-dist', DRAG_DN, D.dist, i => (D.dist = i));
+  chips('dg-box', ['Ручная', 'Автомат'], D.man ? 0 : 1, i => (D.man = i ? 0 : 1));
+  $('dg-loc').textContent = BIOMES[D.loc].name;
+}
+function openDrag() {
+  if (!garage || !worldReady || document.getElementById('boot')) return;
+  dragMenuUI(); $('menu').hidden = true; $('over').hidden = true; $('dragm').hidden = false;
+}
+{ const stepOpp = d => { const L = dragCars(), D = dragOpts(); D.opp = L[(L.indexOf(D.opp) + d + L.length) % L.length]; persist(); dragMenuUI(); };
+  const stepLoc = d => { const D = dragOpts(); D.loc = ORDER[(ORDER.indexOf(D.loc) + d + ORDER.length) % ORDER.length]; persist(); dragMenuUI(); };
+  $('dg-prev').onclick = () => stepOpp(-1); $('dg-next').onclick = () => stepOpp(1);
+  $('dg-lp').onclick = () => stepLoc(-1); $('dg-ln').onclick = () => stepLoc(1);
+  $('dg-back').onclick = () => { $('dragm').hidden = true; $('menu').hidden = false; };
+  $('dg-go').onclick = () => startDrag();
+  $('btn-drag').onclick = openDrag;
+  $('btn-opp').onclick = () => { toMenu(); openDrag(); };
+  const up = $('dg-up'); up.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); up.classList.add('on'); dragShift(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) up.addEventListener(ev, () => up.classList.remove('on'));
+  addEventListener('keydown', e => { if (!drag || !playing || !['Space', 'KeyE', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) return; if (!e.repeat) dragShift(); e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true }); }
+
+// самый прямой и ровный участок выбранной локации под дистанцию
+function dragSpot(key, dist) {
+  const a = startOf(key), L = blen(key), need = dist + 420; road.extend(a + Math.max(L, need) + 400);
+  let best = a + 40, bc = 1e9;
+  for (let s = a + 40; s === a + 40 || s + need < a + L - 40; s += 20) {
+    let c = 0;
+    for (let x = -60; x <= need; x += 15) { const f = road.frame(s + x, frD); c = Math.max(c, Math.abs(f.k) * 1000 + Math.abs(f.grade) * 25 + (Math.abs(f.off || 0) > 0.05 ? 4 : 0)); if (c >= bc) break; }
+    if (c < bc) { bc = c; best = s; }
+  }
+  return best;
+}
+// старт и финиш: полосы на асфальте, «ёлка» между машинами, арка с клетчатым баннером
+function dragProps(sL, dist) {
+  const G = new THREE.Group(), cv = document.createElement('canvas'); cv.width = 512; cv.height = 64; const g = cv.getContext('2d');
+  for (let i = 0; i < 32; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#f4f4f4'; g.fillRect(i * 16, j * 16, 16, 16); }
+  const chk = new THREE.CanvasTexture(cv); chk.colorSpace = THREE.SRGBColorSpace; chk.anisotropy = 8;
+  const strip = (s, mat, depth) => { const f = road.frame(s, frD); const m = new THREE.Mesh(new THREE.PlaneGeometry(10.4, depth).rotateX(-Math.PI / 2), mat); m.position.set(f.x + f.rx * 5.25, f.y + 0.035, f.z + f.rz * 5.25); m.rotation.y = f.h; G.add(m); };
+  const po = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: 0.55 };
+  strip(sL, new THREE.MeshStandardMaterial({ color: 0xf4f4f4, ...po }), 0.45);
+  strip(sL + dist, new THREE.MeshStandardMaterial({ map: chk, ...po }), 1.3);
+  // финишная арка
+  const f = road.frame(sL + dist, frD), arch = new THREE.Group(); arch.position.set(f.x, f.y, f.z); arch.rotation.y = f.h; G.add(arch);
+  const metal = new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.7, roughness: 0.35 });
+  for (const u of [-0.7, 11.9]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.4, 6.6, 0.4), metal); p.position.set(-u, 3.3, 0); arch.add(p); }
+  const bc = document.createElement('canvas'); bc.width = 1024; bc.height = 128; const b = bc.getContext('2d');
+  for (let i = 0; i < 64; i++) for (let j = 0; j < 2; j++) { b.fillStyle = (i + j) % 2 ? '#0c0c0c' : '#fff'; b.fillRect(i * 16, j * 16, 16, 16); b.fillRect(i * 16, 96 + j * 16, 16, 16); }
+  b.fillStyle = '#0c0c0c'; b.fillRect(0, 32, 1024, 64); b.fillStyle = '#fff'; b.font = 'italic 900 58px system-ui, sans-serif'; b.textAlign = 'center'; b.textBaseline = 'middle'; b.fillText('Ф И Н И Ш', 512, 66);
+  const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace; bt.anisotropy = 8;
+  const bm = new THREE.MeshStandardMaterial({ map: bt, emissive: 0xffffff, emissiveMap: bt, emissiveIntensity: 0.35, roughness: 0.6 });
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(13.4, 1.55, 0.3), [metal, metal, metal, metal, bm, bm]); beam.position.set(-5.6, 6.0, 0); arch.add(beam);
+  // «ёлка»: столбик между полосами чуть впереди линии, лампы смотрят на машины
+  const ft = road.frame(sL + 0.8, frD), tree = new THREE.Group(); tree.position.set(ft.x + ft.rx * 3.5, ft.y, ft.z + ft.rz * 3.5); tree.rotation.y = ft.h; G.add(tree);
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.0, 0.09), metal); pole.position.y = 0.5; tree.add(pole);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.3, 0.16), new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.5 })); box.position.y = 1.65; tree.add(box);
+  const lampG = new THREE.CircleGeometry(0.075, 20).rotateY(Math.PI), lamps = [];
+  const cols = [0x3fa0ff, 0xffa514, 0xffa514, 0xffa514, 0x22ff66];
+  cols.forEach((c, r) => { const row = []; for (const x of [-0.11, 0.11]) { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(0.12), toneMapped: false }); const l = new THREE.Mesh(lampG, m); l.position.set(x, 2.15 - r * 0.24, -0.085); tree.add(l); row.push(m); } lamps.push({ c, row }); });
+  scene.add(G); return { G, lamps };
+}
+function dragLamps(n) {   // n: 0 — только «стейдж», 1..3 — жёлтые, 4 — зелёный
+  const L = drag.lamps; if (drag.ln === n) return; drag.ln = n;
+  L.forEach((l, r) => { const on = r === 0 || (r <= 3 && r <= n && n < 4) || (r === 4 && n === 4); for (const m of l.row) m.color.setHex(l.c).multiplyScalar(on ? 3 : 0.12); });
+  const ii = $('dg-tree').children; for (let i = 0; i < 4; i++) ii[i].classList.toggle('on', i < 3 ? n >= i + 1 && n < 4 : n === 4);
+}
+function dragMesh(id) {
+  const c = CARS[id].build() || buildCar('coupe', '#3fd0ff'); c.rotation.order = 'YXZ';
+  const u = c.userData; if (!u.hgt) u.hgt = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;
+  addPlates(c, id);
+  const sh = new THREE.Mesh(new THREE.PlaneGeometry(u.wid * 1.5, u.len * 1.25).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
+  sh.material.alphaMap = TEX.glow; sh.position.y = 0.03; sh.renderOrder = 1; c.add(sh);
+  const p = new THREE.Color(DRAG_PAINT.filter(x => x !== (save.paint?.[save.car] || '#f2f2ee'))[Math.floor(Math.random() * 6)]);
+  (u.paints || []).forEach(m => m.color.copy(p));
+  c.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return c;
+}
+function startDrag() {
+  if (!garage || !worldReady || document.getElementById('boot')) return;
+  const D = dragOpts(), opp = D.opp;
+  if (!MODELS.has(opp)) { if (startDrag.busy) return; startDrag.busy = true; $('dg-go').textContent = 'Загружаю соперника…'; loadModels([[opp, CARS[opp].url]]).finally(() => { startDrag.busy = false; $('dg-go').innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>На старт'; startDrag(); }); return; }
+  leaveWorld(); audio.init(); wreck = 0; slowT = 0; timeScale = 1; picking = false;
+  for (const id of ['pick', 'dragm', 'menu', 'over', 'pause']) $(id).hidden = true;
+  const dist = DRAG_D[D.dist], sL = dragSpot(D.loc, dist), mesh = dragMesh(opp), lp = car.userData.len || 4.7, lo = mesh.userData.len || 4.7;
+  traffic.reset(); traffic.group.visible = false;
+  Object.assign(P, newState(), { s: sL - lp / 2 - 0.25, u: 5.25, vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, manual: !!D.man, driveK: 1, gripK: 1, shiftReq: 0 });
+  applyCar(opp); const O = Object.assign(newState(), { s: sL - lo / 2 - 0.25, u: 1.75, manual: true, driveK: 1, gripK: 1 }); applyCar(save.car);
+  const roll = Math.random(), oq = roll < 0.6 ? [1, 1, 0] : roll < 0.92 ? [0.86, 1, 0.5] : [1, 0.65, 0.9];   // старт соперника: идеальный, хороший или с пробуксовкой
+  scene.add(mesh);
+  drag = Object.assign(dragProps(sL, dist), { opp, dist, sL, lp, lo, O, mesh, t: 0, green: 3.2, phase: 'stage', ln: -1, lim: 0, lt: 0, olt: 0, oq, oReact: 0.03 + Math.random() * 0.1, oShift: 0.9 + Math.random() * 0.07, shifts: [], msgT: 0,
+    inp: { up: false, down: false, left: false, right: false, nitro: false, hand: false }, oInp: { up: false, down: false, left: false, right: false, nitro: false, hand: false } });
+  dragLamps(0);
+  run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
+  skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0; road.prime(P.s);
+  playing = true; paused = false; lastBiome = ''; scene.add(car); runAt = performance.now();
+  $('hud').hidden = false; $('hud').classList.add('drag'); $('dg-hud').hidden = false; $('touch').hidden = !isTouch; $('touch').classList.add('drag'); $('touch').classList.toggle('man', P.manual);
+  $('dg-len').textContent = dist + ' м'; $('dg-gap').textContent = ''; $('dg-gap').className = ''; $('over').querySelector('h2').textContent = 'Драг-рейс';
+  camPos.set(0, 0, 0); snapCam = true;
+}
+function dragClear() {
+  if (!drag) return;
+  scene.remove(drag.G); scene.remove(drag.mesh);
+  drag.G.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  drag = null; traffic.group.visible = true; P.manual = false; P.driveK = P.gripK = 1; P.shiftReq = 0;
+  $('hud').classList.remove('drag'); $('dg-hud').hidden = true; $('touch').classList.remove('drag', 'man'); $('btn-opp').hidden = true;
+  $('over').querySelector('h2').textContent = 'Итог заезда';
+}
+function dragMsg(text, cls, dur = 1) { const m = $('dg-msg'); m.textContent = text; m.className = 'dg-msg on ' + (cls || ''); drag.msgT = dur; }
+function dragLaunch(late) {
+  const D = drag, r = P.rpm; let q, dk = 1, gk = 1, lt = 0;
+  if (late > 0.12) { q = ['Поздний старт', 'bad']; dk = 0.9; lt = 0.3; }
+  else if (r >= 4000 && r <= 5600) q = ['Идеальный старт', 'perfect'];
+  else if (r >= 3000 && r <= 6400) { q = ['Хороший старт', 'good']; if (r < 4000) dk = 0.82; else gk = 0.8; lt = 0.6; }
+  else if (r < 3000) { q = ['Мотор задушен', 'bad']; dk = 0.5; lt = 0.9; }
+  else { q = ['Пробуксовка', 'bad']; gk = 0.55; lt = 1.1; }
+  P.driveK = dk; P.gripK = gk; D.lt = lt; D.react = Math.max(0, late); D.launchQ = q[0]; D.launchAt = D.t; D.phase = 'run'; P.gear = 1; dragMsg(q[0], q[1], 1.1);
+}
+function dragShift() {
+  const D = drag; if (!D || D.phase !== 'run' || !P.manual || P.shiftT > 0 || P.shiftReq || P.gear >= SPEC.gears.length) return;
+  const x = P.rpm / SPEC.red; let q;
+  if (D.lim > 0.2) q = ['Поздно', 'bad', 0.12];
+  else if (x >= 0.88) q = ['Идеально', 'perfect', 0.05];
+  else if (x >= 0.78) q = ['Хорошо', 'good', 0.11];
+  else q = ['Рано', 'bad', 0.2];
+  P.shiftReq = q[2]; D.shifts.push(q[1]); dragMsg(q[0], q[1], 0.6);
+}
+const fmtT = x => x.toFixed(3).replace('.', ',');
+function dragStep(dt) {
+  const D = drag, O = D.O; D.t += dt;
+  const tg = D.t - D.green, mu = 1.06 * (1 - 0.16 * curL.wet) * (1 - 0.25 * curL.snow);
+  dragLamps(tg >= 0 ? 4 : tg >= -0.5 ? 3 : tg >= -1 ? 2 : tg >= -1.5 ? 1 : 0);
+  if (D.phase === 'stage') {
+    // прогазовка на месте: газом держим обороты в зелёной зоне
+    P.thr += ((input.up ? 1 : 0) - P.thr) * Math.min(1, dt * 12);
+    P.rpm = P.thr > 0.5 ? Math.min(SPEC.red, P.rpm + 4300 * dt) : Math.max(SPEC.idle, P.rpm - 3200 * dt);
+    P.vx = P.vy = P.v = P.r = 0; P.gear = 1;
+    if (tg >= 0 && input.up) dragLaunch(tg);
+    else if (tg > 4) { dragLaunch(tg); }
+  } else {
+    D.inp.up = D.phase === 'run' && input.up; D.inp.down = D.phase !== 'run';
+    physics(dt);
+    if (D.lt > 0 && (D.lt -= dt) <= 0) P.driveK = P.gripK = 1;
+    D.lim = P.manual && P.rpm >= SPEC.red - 40 && P.shiftT <= 0 ? D.lim + dt : 0;
+    if (D.t100 == null && P.v >= 27.78) D.t100 = D.t - D.launchAt;
+    const fr = P.s + D.lp / 2 - D.sL;
+    if (D.tP == null && fr >= D.dist) { D.tP = tg - (fr - D.dist) / Math.max(1, P.vx); D.vP = P.v * 3.6; D.phase = 'done'; D.doneAt = D.t;
+      const win = D.tO == null || D.tP < D.tO; dragMsg(win ? 'Победа!' : 'Поражение', win ? 'perfect' : 'bad', 3); }
+  }
+  // соперник: стартует по зелёному со своей реакцией, переключается почти идеально
+  if (!D.oGo && tg >= D.oReact) { D.oGo = true; [O.driveK, O.gripK, D.olt] = D.oq; }
+  if (D.oGo) {
+    D.oInp.up = D.tO == null; D.oInp.down = D.tO != null;
+    applyCar(D.opp);
+    if (O.shiftT <= 0 && !O.shiftReq && O.gear < SPEC.gears.length && O.rpm >= SPEC.red * D.oShift) { O.shiftReq = 0.07 + Math.random() * 0.05; D.oShift = 0.9 + Math.random() * 0.07; }
+    step(O, D.oInp, { k: 0, grade: road.frame(O.s, frD).grade, mu }, dt);
+    applyCar(save.car);
+    if (D.olt > 0 && (D.olt -= dt) <= 0) O.driveK = O.gripK = 1;
+    O.u = 1.75; O.psi = 0; O.vy = 0; O.r = 0;
+    const fo = O.s + D.lo / 2 - D.sL;
+    if (D.tO == null && fo >= D.dist) { D.tO = tg - (fo - D.dist) / Math.max(1, O.vx); D.vO = O.v * 3.6; if (D.tP == null) dragMsg('Соперник на финише', 'bad', 1.2); }
+  } else { O.rpm = 4600 + Math.sin(D.t * 9) * 500; }
+  if (D.tP != null && !D.shown && (D.tO != null || D.t - D.doneAt > 7)) { D.shown = true; setTimeout(dragResult, 1200); }
+  dragPlaceOpp(dt); dragHUD(tg, dt);
+}
+function dragPlaceOpp(dt) {
+  const D = drag, O = D.O, m = D.mesh, u = m.userData, f = road.frame(O.s, frD);
+  m.position.set(f.x + f.rx * O.u, f.y + 0.02, f.z + f.rz * O.u);
+  m.rotation.set(-Math.atan(f.grade), f.h, 0);
+  const kk = 1 - Math.exp(-dt * 7); if (u.body) u.body.rotation.x += (Math.max(-0.045, Math.min(0.035, -O.ax * 0.004)) - u.body.rotation.x) * kk;
+  for (const w of u.wheels) w.spin.rotation.x += Math.min(0.32, O.vx * dt / u.R * (w.front ? 1 : 1 + (O.spin || 0) * 0.8));
+  if (u.blurMat) u.blurMat.opacity = Math.min(0.92, Math.max(0, (O.vx - 7) / 14));
+  const lit = Math.max(curL.night, lighting.tun || 0); if (u.brake) u.brake.emissiveIntensity = O.brk > 0.1 && O.vx > 0.5 ? 10 : D.phase === 'stage' ? 6 : 1.6 + lit * 2;
+  envFor(m, carEnvTex);
+  if ((O.spin || 0) > 0.3 && O.v < 22) for (const w of u.wheels) if (!w.front && Math.random() < 0.6) { m.localToWorld(WP.set(w.m.position.x, 0, w.m.position.z)); smoke.emit(WP, WV.set(0, 0, 0), 1.2); }
+}
+function dragHUD(tg, dt) {
+  const D = drag, O = D.O, pc = x => Math.max(0, Math.min(100, x / D.dist * 100)).toFixed(1) + '%';
+  const me = $('dg-me'), op = $('dg-op'), lm = pc(P.s + D.lp / 2 - D.sL), lo = pc(O.s + D.lo / 2 - D.sL);
+  if (me.style.left !== lm) me.style.left = lm; if (op.style.left !== lo) op.style.left = lo;
+  setT('dg-t', D.tP != null ? fmtT(D.tP) : tg < 0 ? (tg > -1.5 ? String(Math.ceil(-tg / 0.5)) : 'Внимание') : fmtT(tg));
+  if (D.phase !== 'stage') { const gap = (O.s + D.lo / 2) - (P.s + D.lp / 2), g = Math.abs(gap) < 0.5 ? 'вровень' : (gap > 0 ? '−' : '+') + Math.abs(gap).toFixed(1).replace('.', ',') + ' м'; setT('dg-gap', g); setC('dg-gap', 'a', gap < -0.5); setC('dg-gap', 'b', gap > 0.5); }
+  // полоска оборотов: на старте — зелёная зона прогазовки, в заезде — зона идеального переключения
+  const stage = D.phase === 'stage', show = stage || (P.manual && D.phase === 'run');
+  setC('dg-rev', 'off', !show); $('dg-rev').style.visibility = show ? '' : 'hidden';
+  const x = Math.min(1, P.rpm / SPEC.red), z = stage ? [4000 / SPEC.red, 5600 / SPEC.red] : [0.88, 0.995];
+  setW('dg-rf', (x * 100).toFixed(1) + '%');
+  const zl = (z[0] * 100).toFixed(1) + '%', zw = ((z[1] - z[0]) * 100).toFixed(1) + '%', ze = $('dg-z'); if (ze.style.left !== zl) { ze.style.left = zl; ze.style.width = zw; }
+  const hot = x >= z[0] && x <= z[1]; setC('dg-rev', 'hot', hot); setC('dg-rev', 'lim', !stage && D.lim > 0.05);
+  setT('dg-rl', stage ? (tg >= 0 ? 'Газ!' : hot ? 'Обороты в зоне — жди зелёный' : 'Газом держи обороты в зелёной зоне') : D.lim > 0.05 ? 'Отсечка — переключайся!' : hot ? 'Передача!' : 'Передача ' + P.gear);
+  if (D.msgT > 0 && (D.msgT -= dt) <= 0) $('dg-msg').classList.remove('on');
+}
+function dragResult() {
+  const D = drag; if (!D) return;
+  if (D.tO == null) {   // соперник ещё далеко — досчитываем его заезд без показа
+    const O = D.O; applyCar(D.opp); let tt = D.t - D.green;
+    for (let i = 0; i < 6000 && O.s + D.lo / 2 - D.sL < D.dist; i++) { if (O.shiftT <= 0 && !O.shiftReq && O.gear < SPEC.gears.length && O.rpm >= SPEC.red * 0.93) O.shiftReq = 0.09; step(O, { up: true }, { k: 0, grade: 0, mu: 1.06 }, 1 / 60); tt += 1 / 60; }
+    applyCar(save.car); D.tO = tt; D.vO = O.v * 3.6;
+  }
+  playing = false; $('hud').hidden = true; $('touch').hidden = true;
+  const diff = D.tP - D.tO, win = D.tP < D.tO, key = save.car + '_' + D.dist, Dm = dragOpts(), prev = Dm.best[key], rec = !prev || D.tP < prev;
+  if (rec) { Dm.best[key] = +D.tP.toFixed(3); persist(); }
+  const perf = D.shifts.filter(s => s === 'perfect').length;
+  $('over-title').textContent = (win ? 'Победа' : 'Поражение') + (rec ? ' · новый рекорд' : ` · рекорд ${fmtT(prev)} с`);
+  $('over-score').textContent = fmtT(D.tP) + ' с'; $('over-score').dataset.d = (diff < 0 ? '−' : '+') + fmtT(Math.abs(diff)) + ' с';
+  const stat = (a, b) => `<div><small>${a}</small><b>${b}</b></div>`;
+  $('over-stats').innerHTML = stat(CARS[D.opp].name.replace(/^(Mercedes-AMG|Mercedes-Benz|Mercedes-Maybach|Ferrari|Bentley|BMW|Porsche)\s/, ''), fmtT(D.tO) + ' с')
+    + stat('Скорость на финише', Math.round(D.vP) + ' км/ч') + stat('0–100 км/ч', D.t100 ? fmtT(D.t100).slice(0, -1) + ' с' : '—')
+    + stat(P.manual ? 'Старт · переключения' : 'Старт', D.launchQ.replace(' старт', '') + (P.manual ? ` · ${perf}/${D.shifts.length}` : '')) ;
+  $('over').querySelector('h2').textContent = `Драг-рейс · ${D.dist} м`;
+  $('btn-opp').hidden = false; $('over').hidden = false;
+}
 
 // ---------- вдвоём онлайн: машина друга, общий старт, общий поток (его считает хост) ----------
 const remote = { car: null, paint: '#f2f2ee', mesh: null, build: 0, s: 0, u: 5.25, h: 0, v: 0, ts: 0, tu: 5.25, th: 0, active: false, crashed: false, score: 0, brk: false, fly: null, seen: 0 };
@@ -858,7 +1088,7 @@ function physics(dt) {
   const f = PF(fr), L = curL;
   const mu = (WM && !f.road ? (f.sand > 0.5 ? 0.76 : 0.9) : 1.06) * (1 - 0.16 * L.wet) * (1 - 0.25 * L.snow);
   P.nitroOK = P.nitro > 0.02;
-  step(P, input, { k: f.k, grade: f.grade, mu }, dt);
+  step(P, drag ? drag.inp : input, { k: drag ? 0 : f.k, grade: f.grade, mu }, dt);   // драг: машина идёт по своей полосе
   const nitroOn = input.nitro && P.nitroOK && P.thr > 0.5;
   P.nitro = Math.max(0, Math.min(1, P.nitro + (nitroOn ? -dt / 4 : dt / 22)));
   if (WM) { worldPhys(dt, f); P.yaw = P.psi; return; }
@@ -1391,7 +1621,7 @@ function frame() {
   if (!road) return;
   curL = LAT();
   if (playing && !paused) {
-    physics(dt); if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); if (WM) run.odo = (run.odo || 0) + P.v * dt;
+    if (drag) dragStep(dt); else { physics(dt); if (!WM) { trafficStep(dt); contacts(dt); netHits(dt); } remoteContact(); if (playing) scoring(dt); } if (WM) run.odo = (run.odo || 0) + P.v * dt;
     if (NPC_HEAD.mat) { const hn = Math.max(curL.night, lighting.tun || 0); NPC_HEAD.mat.opacity = hn * 0.7; NPC_HEAD.halo.opacity = hn * 0.14; NPC_HEAD.beam.uniforms.uO.value = hn * 0.035; } if (NPC_HEAD.pool) NPC_HEAD.pool.opacity = Math.max(curL.night, lighting.tun || 0) * 0.42;
     if (!P.crashed) for (const c of traffic.cars) if (!c.passed && c.s < P.s - 30) c.passed = true;
     if (WM) WM.update(dt, t, -P.u, P.s, P); else road.update(P.s); updateBounce(dt); placePlayer(dt); updateCamera(dt); lighting(dt, t); if (window.__sm && window.__sm.dbgCam) window.__sm.dbgCam(camera, car);
@@ -1616,5 +1846,5 @@ const bootUI = (() => {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sm = { world, startWorld, mp, remote, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio, fire };
+  window.__sm = { world, startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remote, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio, fire };
 })();

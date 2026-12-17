@@ -101,6 +101,8 @@ function sub(P, inp, env, h) {
   const wheelW = Math.abs(vx) / S.R, gr = S.gears[P.gear - 1] * S.fd;
   P.rpm = Math.max(S.idle + P.thr * 1400 * Math.max(0, 1 - Math.abs(vx) / 8), wheelW * gr * 60 / (2 * Math.PI));
   if (P.shiftT > 0) P.shiftT -= h;
+  else if (P.shiftReq) { if (P.gear < S.gears.length) { P.gear++; P.shiftT = P.shiftReq; } P.shiftReq = 0; }   // ручная коробка (драг): время переключения зависит от момента
+  else if (P.manual) {}
   else if (P.rpm > S.up && P.gear < S.gears.length) { P.gear++; P.shiftT = 0.14; }
   else if (P.gear > 1 && wheelW * S.gears[P.gear - 2] * S.fd * 60 / (2 * Math.PI) < S.up - 900 && (P.rpm < S.down || (P.thr > 0.9 && P.rpm < 4200))) { P.gear--; P.shiftT = 0.1; }
   P.rpm = Math.min(S.red, P.rpm);
@@ -110,7 +112,8 @@ function sub(P, inp, env, h) {
   if (reverse) Fdrive = vx > -7 ? -4200 * P.brk : 0;
   else if (P.shiftT <= 0) {
     Fdrive = P.thr * torque(P.rpm) * gr * S.eff / S.R;
-    if (P.rpm >= S.red - 20 && P.gear === S.gears.length) Fdrive = 0;
+    if (P.rpm >= S.red - 20 && (P.gear === S.gears.length || P.manual)) Fdrive = 0;   // отсечка
+    Fdrive *= P.driveK ?? 1;   // драг: «задушенный» старт на низких оборотах
     if (S.vmax && vx > S.vmax - 0.6) Fdrive *= Math.max(0, (S.vmax + 0.3 - vx) / 0.9);     // электронный ограничитель скорости
     if (inp.nitro && P.thr > 0.5 && P.nitroOK) Fdrive += S.nitro;
   }
@@ -121,8 +124,8 @@ function sub(P, inp, env, h) {
   // трекшн-контроль «без пробуксовки»: тяга всегда ниже предела сцепления с запасом на поворот
   const latU = Math.min(0.9, Math.abs(P.ay) / (mu * G));
   const D = P.drift && !inp.hand;   // дрифт без ручника: газ срывает зад в пробуксовку
-  const tg = S.tg || 1, capR = inp.hand || D ? mu * Fzr * 1.04 : mu * (S.awd ? Math.min(Fzr / 0.6, Fzf / 0.4) : Fzr) * 0.98 * tg * Math.sqrt(1 - latU * latU);
-  if (Fdrive > capR) { if (inp.hand || D) P.spin += Math.min(1, (Fdrive - capR) / capR); Fdrive = capR; }
+  const tg = S.tg || 1, gk = P.gripK ?? 1, capR = (inp.hand || D ? mu * Fzr * 1.04 : mu * (S.awd ? Math.min(Fzr / 0.6, Fzf / 0.4) : Fzr) * 0.98 * tg * Math.sqrt(1 - latU * latU)) * gk;
+  if (Fdrive > capR) { if (inp.hand || D || gk < 1) P.spin += Math.min(1, (Fdrive - capR) / capR); Fdrive = capR; }
   // тормоза с ABS: 62% вперёд
   const braking = !reverse && P.brk > 0.02 && Math.abs(vx) > 0.3;
   // «ABS в повороте»: чем больше боковая нагрузка, тем меньше тормозной силы — шина не срывается в скольжение
