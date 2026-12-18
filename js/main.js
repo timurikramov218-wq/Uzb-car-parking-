@@ -10,7 +10,7 @@ import { makeGarage } from './garage.js';
 import { ORDER, BIOMES, lightingAt, biomeAt, blen } from './biomes.js';
 import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
-import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, loadModels, MODELS, NPC_HEAD } from './cars.js';
+import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L } from './cars.js';
 import { Traffic } from './traffic.js';
 import { mp } from './mp.js';
 import { Ships } from './ships.js';
@@ -1689,7 +1689,7 @@ function lighting(dt, t) {
 }
 
 // ---------- фары игрока: прожекторы, видимые лучи в воздухе, ореолы ламп ----------
-const HL = { spots: [], beams: [], glows: [], streaks: [], on: 0, high: 0 };
+const HL = { spots: [], beams: [], glows: [], streaks: [], fan: null, on: 0, high: 0 };
 const beamMat = new THREE.ShaderMaterial({
   uniforms: { uI: { value: 0 }, uCol: { value: new THREE.Color(0xfff0d8) } },
   vertexShader: 'varying float vT; varying vec3 vN, vV, vA; void main(){ vT = 1.0 - uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vA = normalize(normalMatrix * vec3(0.0, 0.0, 1.0)); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
@@ -1708,14 +1708,18 @@ function buildHeadlights() {
     const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.glow, color: 0xcfe0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     st.position.copy(gl.position); st.scale.set(4.2, 0.12, 1); car.add(st); HL.streaks.push(st);
   }
+  // световой след на асфальте — веер лучей от фар (сам прожектор даёт мягкий свет без резкого круга)
+  const fan = new THREE.Mesh(FAN_GEO(), new THREE.MeshBasicMaterial({ map: beamFanTex(), color: 0xfff0d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }));
+  fan.scale.set(FAN_W, 1, FAN_L); fan.position.set(0, 0.05, z - 0.3); fan.renderOrder = 1; fan.frustumCulled = false; car.add(fan); HL.fan = fan;
   headL = HL.spots;
 }
 function updateHeadlights(dt, lit) {
   const m = save.lights, want = m === 3 ? 0 : m === 0 ? (lit > 0.25 ? 1 : 0) : 1, high = m === 2 ? 1 : 0;
   const k = 1 - Math.exp(-dt * 14); HL.on += (want - HL.on) * k; HL.high += (high - HL.high) * k;
   const on = HL.on, dark = Math.max(lit, 0.08);
-  for (const sp of HL.spots) { sp.intensity = on * (320 + HL.high * 650); sp.angle = 0.5 - HL.high * 0.12; sp.distance = 140 + HL.high * 120; }
-  HL.spots.forEach((sp, i) => sp.target.position.set((i ? 1 : -1) * 1.2, HL.high * 0.9, 26 + HL.high * 50));
+  for (const sp of HL.spots) { sp.intensity = on * (260 + HL.high * 650); sp.angle = 0.44 - HL.high * 0.08; sp.penumbra = 1; sp.distance = 140 + HL.high * 120; }
+  if (HL.fan) { HL.fan.material.opacity = on * dark * (0.7 + HL.high * 0.25); HL.fan.scale.z = FAN_L * (1 + HL.high * 0.6); }
+  HL.spots.forEach((sp, i) => sp.target.position.set((i ? 1 : -1) * 1.8, 0.35 + HL.high * 0.6, 34 + HL.high * 50));   // почти горизонтально: след на асфальте — вытянутый веер, а не круг
   beamMat.uniforms.uI.value = on * dark * (0.07 + HL.high * 0.05);
   for (const b of HL.beams) { b.rotation.x = 0.05 - HL.high * 0.04; b.scale.set(1 - HL.high * 0.25, 1 - HL.high * 0.25, 1 + HL.high * 0.9); }
   // ореол и блик видны только спереди (сзади их закрывает кузов, а широкий блик торчал бы по бокам)
@@ -1998,7 +2002,7 @@ function prepCar(id) {
   c.userData.cams = carCams(c);
   addPlates(c, id);
   const prev = car, keep = { spots: HL.spots, beams: HL.beams, glows: HL.glows, streaks: HL.streaks, bg: [...brakeGlow] }; car = c;
-  HL.spots = []; HL.beams = []; HL.glows = []; HL.streaks = []; brakeGlow.length = 0;
+  HL.spots = []; HL.beams = []; HL.glows = []; HL.streaks = []; HL.fan = null; brakeGlow.length = 0;
   // свечение стоп-сигналов (ореол вокруг фонарей)
   const tb = c.userData.tailBox;
   if (tb) for (const x of [tb.min.x + 0.16, tb.max.x - 0.16]) {

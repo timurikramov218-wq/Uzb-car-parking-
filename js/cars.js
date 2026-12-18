@@ -673,6 +673,33 @@ export const NPC_SPECS = {
 const NPC2 = k => /^[PC]_/.test(k);
 const npcMats = new Map();
 export const NPC_HEAD = { mat: null };
+// Световой след фар на дороге: плоскость от бампера вперёд (z 0..1), текстура — два веера от фар.
+// Ярко у бампера, плавно гаснет вдаль, края лучей мягкие, правый луч чуть шире (как у ближнего света).
+export const FAN_W = 11, FAN_L = 30;
+export const FAN_GEO = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
+let fanTex = null;
+export function beamFanTex() {
+  if (fanTex) return fanTex;
+  const Wp = 128, Hp = 256, c = document.createElement('canvas'); c.width = Wp; c.height = Hp;
+  const x = c.getContext('2d'), img = x.createImageData(Wp, Hp), d = img.data, ss = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let r = 0; r < Hp; r++) {
+    const z = (r + 0.5) / Hp * FAN_L;                                   // метры вперёд от бампера
+    const along = ss(0.2, 2.5, z) * (1 - ss(8, FAN_L, z)) / (1 + z * 0.06);
+    for (let q = 0; q < Wp; q++) {
+      const X = ((q + 0.5) / Wp - 0.5) * FAN_W; let v = 0;
+      for (const lx of [-0.7, 0.7]) {
+        const a = Math.atan2(X - lx, z + 0.6) - 0.04;                  // угол от оси фары, лучи чуть уходят вправо
+        const half = a > 0 ? 0.36 : 0.28;
+        v += ss(half, half * 0.35, Math.abs(a)) * (0.75 + 0.25 * Math.cos(a * 9));   // мягкие полосы внутри луча
+      }
+      const k = Math.min(1, v * 0.62 * along) * 255, i = (r * Wp + q) * 4;
+      d[i] = d[i + 1] = d[i + 2] = k; d[i + 3] = 255;
+    }
+  }
+  x.putImageData(img, 0, 0);
+  fanTex = new THREE.CanvasTexture(c); fanTex.colorSpace = THREE.SRGBColorSpace;
+  return fanTex;
+}
 export function pickNPC(city = false) {
   const w = k => (NPC2(k) && !MODELS.has('npc2')) ? 0 : (city ? NPC_SPECS[k][3] ?? NPC_SPECS[k][2] : NPC_SPECS[k][2]);
   const ks = Object.keys(NPC_SPECS), tot = ks.reduce((s, k) => s + w(k), 0); let r = Math.random() * tot;
@@ -789,9 +816,9 @@ export function buildNPC(key) {
     const sd = new THREE.Sprite(mt); sd.position.set(sx * (W / 2 + 0.01), Math.min(hy, 0.85), size.z * 0.3); sd.scale.set(0.2, 0.15, 1); body.add(sd);   // повторитель на крыле
     return mt;
   });
-  // пятно света фар на асфальте (ночью)
-  if (!NPC_HEAD.pool) { NPC_HEAD.pool = new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0xffe6c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }); NPC_HEAD.poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); }
-  const pool = new THREE.Mesh(NPC_HEAD.poolGeo, NPC_HEAD.pool); pool.scale.set(W * 1.9, 1, 13); pool.position.set(0, 0.06, size.z / 2 + 6); pool.renderOrder = 1; g.add(pool);
+  // свет фар на асфальте (ночью): два расходящихся луча от фар, а не круглое пятно
+  if (!NPC_HEAD.pool) { NPC_HEAD.pool = new THREE.MeshBasicMaterial({ map: beamFanTex(), color: 0xffe6c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }); NPC_HEAD.poolGeo = FAN_GEO(); }
+  const pool = new THREE.Mesh(NPC_HEAD.poolGeo, NPC_HEAD.pool); pool.scale.set(FAN_W, 1, FAN_L); pool.position.set(0, 0.06, size.z / 2 - 0.2); pool.renderOrder = 1; g.add(pool);
   g.userData = { len: size.z, wid: size.x * 0.94, hgt: size.y, wheels, brake, sig, body, R, type: cls, key, base: Math.max(1.8, size.z * 0.6) };
   return g;
 }
