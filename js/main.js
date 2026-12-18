@@ -575,10 +575,10 @@ const fire = {
     for (const m of list) {
       const u = m.userData, U = m.material.uniforms;
       u.k = Math.max(0, u.k - dt * 11);                                   // вспышка гаснет за ~0.1 с
-      const k = on ? Math.max(u.k, this.nos * (0.5 + Math.random() * 0.25)) : 0;
+      const k = on ? Math.max(u.k, this.nos * (0.32 + Math.random() * 0.15)) : 0;   // нитро — небольшой ровный язык
       m.visible = k > 0.03;
       if (!m.visible) continue;
-      const nl = this.nos > 0.3 ? 1 : u.len, len = (0.22 + k * 0.55 + this.nos * 0.45) * nl, w = 0.08 + k * 0.08;
+      const nl = this.nos > 0.3 && u.k < 0.3 ? 0.6 : u.len, len = (0.22 + k * 0.55 + this.nos * 0.1) * nl, w = 0.07 + k * 0.08;
       m.scale.set(w * (0.9 + Math.random() * 0.2), w, len); m.rotation.z = Math.random() * 6.28;
       U.uT.value = this.t; U.uK.value = k; U.uNos.value = this.nos; U.uLen.value = 0.75 + 0.25 * Math.min(1, k);
       if (k > maxK) { maxK = k; lm = m; }
