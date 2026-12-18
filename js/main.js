@@ -267,6 +267,13 @@ const audio = {
       this.engStart();
       // турбина: свист (тон по наддуву) и «пшик» перепускного клапана
       this.tw = c.createOscillator(); this.tw.type = 'sine'; this.tw.frequency.value = 2500; this.twg = c.createGain(); this.twg.gain.value = 0; this.tw.connect(this.twg); this.twg.connect(M); this.tw.start();
+      // вой трансмиссии на торможении двигателем
+      this.gw = c.createOscillator(); this.gw.type = 'triangle'; this.gwg = c.createGain(); this.gwg.gain.value = 0; this.gw.connect(this.gwg); this.gwg.connect(M); this.gw.start();
+      // нитро: шипение закиси азота в коллекторе
+      const nn = c.createBufferSource(); nn.buffer = buf; nn.loop = true; nn.playbackRate.value = 0.93;
+      this.nHP = F('highpass', 1800, 0.7); this.nPk = F('peaking', 5200, 1.2, 7); this.ng = c.createGain(); this.ng.gain.value = 0;
+      nn.connect(this.nHP); this.nHP.connect(this.nPk); this.nPk.connect(this.ng); this.ng.connect(M); nn.start();
+      this.nos = 0; this.nosOn = false;
       this.er = 950; this.ld = 0; this.boost = 0; this.offT = 9; this.flare = 0; this.pThr = 0; this.pGear = 0; this.cut = 0;
     } catch { this.ctx = null; }
     updSnd();
@@ -279,12 +286,12 @@ const audio = {
       if (!c.audioWorklet || typeof AudioWorkletNode === 'undefined') throw 0;
       await c.audioWorklet.addModule(URL.createObjectURL(new Blob([workletSrc()], { type: 'application/javascript' })));
       node = new AudioWorkletNode(c, 'engine-synth', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-      const P = node.parameters; this.ep = { rpm: P.get('rpm'), load: P.get('load'), cut: P.get('cut'), pop: P.get('pop'), on: P.get('on') };
+      const P = node.parameters; this.ep = { rpm: P.get('rpm'), load: P.get('load'), cut: P.get('cut'), pop: P.get('pop'), on: P.get('on'), nos: P.get('nos') };
       this.ecfg = cfg => node.port.postMessage(cfg);
     } catch {
-      const dsp = new EngineDSP(c.sampleRate), st = this.eps = { rpm: 900, load: 0, cut: 0, pop: 0, on: 0 };
+      const dsp = new EngineDSP(c.sampleRate), st = this.eps = { rpm: 900, load: 0, cut: 0, pop: 0, on: 0, nos: 0 };
       node = c.createScriptProcessor(1024, 1, 2);
-      node.onaudioprocess = e => { const A = e.outputBuffer.getChannelData(0), B = e.outputBuffer.getChannelData(1); if (st.on < 0.5) { A.fill(0); B.fill(0); return; } for (let o = 0; o < A.length; o += 128) dsp.run(A.subarray(o, o + 128), B.subarray(o, o + 128), st.rpm, st.load, st.cut, st.pop); };
+      node.onaudioprocess = e => { const A = e.outputBuffer.getChannelData(0), B = e.outputBuffer.getChannelData(1); if (st.on < 0.5) { A.fill(0); B.fill(0); return; } for (let o = 0; o < A.length; o += 128) dsp.run(A.subarray(o, o + 128), B.subarray(o, o + 128), st.rpm, st.load, st.cut, st.pop, st.nos); };
       const z = c.createConstantSource ? c.createConstantSource() : null; if (z) { z.offset.value = 0; z.connect(node); z.start(); }
       this.ecfg = cfg => dsp.cfg(cfg);
     }
@@ -305,7 +312,7 @@ const audio = {
   update(P, on, dt = 1 / 60) {
     if (!this.ctx) return; const t = this.ctx.currentTime;
     if (!P || !ENGINE_SND) {
-      this.eg.gain.setTargetAtTime(0, t, 0.1); this.ig.gain.setTargetAtTime(0, t, 0.1); this.twg.gain.setTargetAtTime(0, t, 0.1);
+      this.eg.gain.setTargetAtTime(0, t, 0.1); this.ig.gain.setTargetAtTime(0, t, 0.1); this.twg.gain.setTargetAtTime(0, t, 0.1); this.ng?.gain.setTargetAtTime(0, t, 0.1); this.gwg?.gain.setTargetAtTime(0, t, 0.1); if (this.nosOn) { this.nosOn = false; this.nos = 0; }
       if (this.ep || this.eps) this.eset('on', this.eg.gain.value > 0.003 ? 1 : 0, 0.001);
       this.wg.gain.setTargetAtTime(P && on ? Math.min(0.25, P.v * P.v / 25000) : 0, t, 0.2); if (!P) this.squeal(0); return;
     }
@@ -314,12 +321,18 @@ const audio = {
     // «звуковые» обороты: мотор раскручивается и сбрасывает с инерцией; при резком газе — подхват, при переключении — провал и снова набор
     const thr = on ? P.thr : 0;
     if (thr > 0.7 && this.pThr < 0.3) this.flare = 380 * E.sport;
+    if (P.gear < this.pGear && thr < 0.4) { this.flare = 650 + 500 * E.sport; this.offT = 0; }   // переключение вниз на сбросе: перегазовка и треск
     if (P.gear > this.pGear && this.pGear) { this.cut = 0.07 + 0.04 * (1 - E.sport); if (E.sport > 0.7 && thr > 0.6) this.burst(1400, 200, 1.2, 0.08, 0.5 * E.pops + 0.1, 0, 'lowpass'); }   // переключение вверх: «брап»
     this.pGear = P.gear; this.pThr = thr;
     this.flare *= Math.exp(-dt * 5);
     const target = Math.min(7350, P.rpm + this.flare), k = target > this.er ? 14 : 9;
     this.er += (target - this.er) * Math.min(1, dt * k);
-    this.ld += (thr - this.ld) * Math.min(1, dt * (thr > this.ld ? 10 : 6));   // нагрузка
+    this.ld += (thr - this.ld) * Math.min(1, dt * (thr > this.ld ? 10 : 3.5));   // нагрузка: на сбросе спадает плавно
+    // нитро
+    const nosOn = on && input.nitro && P.nitroOK && P.thr > 0.5;
+    if (nosOn && !this.nosOn) this.burst(500, 4200, 0.9, 0.55, 0.45, 0, 'bandpass');            // «вжух» — клапан открылся
+    if (!nosOn && this.nosOn) this.burst(4200, 900, 0.7, 0.5, 0.3, 0, 'bandpass');              // сброс давления
+    this.nosOn = nosOn; this.nos += ((nosOn ? 1 : 0) - this.nos) * Math.min(1, dt * (nosOn ? 6 : 4));
     this.cut = Math.max(0, this.cut - dt);
     const rpm = this.er, ld = this.ld, r = Math.max(0, Math.min(1, (rpm - 950) / 6250));
     // отсечка на красной зоне: зажигание то пропадает, то возвращается
@@ -327,20 +340,25 @@ const audio = {
     // сброс газа: первые полторы секунды — выстрелы в выпуске
     if (thr < 0.08 && this.ld > 0.02) this.offT = 0; this.offT += dt;
     const pop = on && E.pops && thr < 0.08 && rpm > 2800 && this.offT < 1.6 ? E.pops * (1 - this.offT / 1.8) : 0;
-    if (this.ep || this.eps) {
-      this.eset('on', 1, 0.001); this.eset('rpm', rpm); this.eset('load', on ? ld : 0); this.eset('cut', this.cut > 0 || lim ? 1 : 0, 0.002); this.eset('pop', pop, 0.01);
-    }
     const inside = CAMS[save.cam]?.inside;
+    if (this.ep || this.eps) {
+      this.eset('on', 1, 0.001); this.eset('rpm', rpm); this.eset('load', on ? ld : 0); this.eset('cut', this.cut > 0 || lim ? 1 : 0, 0.002); this.eset('pop', pop, 0.01); this.eset('nos', this.nos, 0.03);
+    }
+    this.ng.gain.setTargetAtTime(on ? this.nos * (0.07 + 0.05 * r) * (inside ? 0.6 : 1) : 0, t, 0.05);
+    this.nPk.frequency.setTargetAtTime(4200 + this.nos * 1500 + r * 800, t, 0.1);
+    // трансмиссия: тихий вой, слышен на сбросе газа на скорости
+    const coast = on && thr < 0.1 ? Math.min(1, P.v / 30) * (1 - ld) : 0;
+    this.gw.frequency.setTargetAtTime(rpm / 60 * 11.3, t, 0.05); this.gwg.gain.setTargetAtTime(coast * 0.0045, t, 0.15);
     if (C) {
-      this.eMuff.frequency.setTargetAtTime(C.muff * (0.45 + 0.4 * ld + 0.25 * r), t, 0.05);
+      this.eMuff.frequency.setTargetAtTime(C.muff * (0.45 + 0.4 * ld + 0.25 * r + 0.35 * this.nos + (pop > 0 ? 0.25 : 0)), t, 0.05);
       this.eCab.frequency.setTargetAtTime(inside ? 1500 + ld * 900 : 16000, t, 0.1);
       this.iBP.frequency.setTargetAtTime(300 + rpm * 0.2, t, 0.05);
     }
-    this.eg.gain.setTargetAtTime(on ? (0.75 + ld * 0.35 + r * 0.25) * (inside ? 0.8 : 1) : 0, t, 0.04);
+    this.eg.gain.setTargetAtTime(on ? (0.75 + ld * 0.35 + r * 0.25 + this.nos * 0.15) * (inside ? 0.8 : 1) : 0, t, 0.04);
     this.ig.gain.setTargetAtTime(on ? (inside ? 1.4 : 0.6) * (0.3 + ld) : 0, t, 0.05);
     // турбина: наддув растёт на газу с оборотами, на сбросе — «пшик»
     if (E.turbo) {
-      const bt = on ? ld * Math.max(0, (rpm - 2000) / 4500) : 0, prevB = this.boost;
+      const bt = on ? Math.min(1.25, ld * Math.max(0, (rpm - 2000) / 4500) + this.nos * 0.25) : 0, prevB = this.boost;
       this.boost += (bt - this.boost) * Math.min(1, dt * (bt > this.boost ? 1.8 : 7));
       if (prevB > 0.45 && ld < 0.25 && this.bov <= 0) { this.burst(2400, 1100, 0.6, 0.4, 0.18 * E.turbo); this.bov = 1.2; }
       this.bov = (this.bov || 0) - dt;

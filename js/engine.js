@@ -51,24 +51,31 @@ export class EngineDSP {
     this.pa = new Float32Array(n); this.pn = new Float32Array(n); this.pt = new Float32Array(n).fill(1e9); this.pd = new Float32Array(n).fill(1);
     this.pipe = c.pipes.map(L => { const D = Math.max(8, Math.round(2 * L / 343 * this.sr)); return { buf: new Float32Array(D), D, i: 0, lp: 0 }; });
   }
-  fire(i, rpm, er, load, cut, pop) {
+  fire(i, rpm, er, load, cut, pop, nos) {
     const c = this.c, idle = Math.max(0, 1 - rpm / 2600);
-    let a = this.cg[i] * (0.2 + 0.8 * Math.pow(load, 0.8)) * (1 + (this.rnd() * 2 - 1) * c.jit * (0.35 + idle * 1.3)), nz = 0.22 + 0.5 * load;
+    let a = this.cg[i] * (0.2 + 0.8 * Math.pow(load, 0.8)) * (1 + 0.35 * nos) * (1 + (this.rnd() * 2 - 1) * c.jit * (0.35 + idle * 1.3)), nz = 0.22 + 0.5 * load + 0.3 * nos, len = 1;
     if (cut > 0.5) a *= 0.05;                                      // отсечка / переключение: зажигание прерывается
-    else if (load < 0.06 && rpm > 1700) {                          // сброс газа: слабые вспышки и редкие выстрелы в выпуске
-      a = this.cg[i] * (0.16 + 0.06 * this.rnd()); nz = 0.6;
-      if (pop > 0 && this.rnd() < pop * 0.05) { a = 1.2 + this.rnd() * 1.4; nz = 1.6; }
+    else if (load < 0.06 && rpm > 1500) {
+      // сброс газа: топливо почти не подаётся — вспышки слабые, часть пропадает («бульканье»),
+      // а несгоревшая смесь догорает в выпуске: нерегулярный треск и редкие громкие выстрелы
+      const hi = Math.min(1, (rpm - 1500) / 3000);
+      a = this.rnd() < 0.22 + 0.2 * hi ? 0.03 : this.cg[i] * (0.17 + 0.1 * this.rnd()); nz = 0.75; len = 1.3;
+      const rate = er / 120 * this.n;                              // вспышек в секунду
+      if (pop > 0 && this.rnd() < pop * 11 / rate) {
+        if (this.rnd() < 0.2) { a = 1.8 + this.rnd(); nz = 1.9; len = 2.4; }   // «выстрел»
+        else { a = 0.5 + this.rnd() * 0.7; nz = 1.5; len = 1.5; }            // треск
+      }
     }
-    this.pa[i] = a; this.pn[i] = nz; this.pt[i] = 0; this.pd[i] = Math.max(14, 38 / er * this.sr);   // выпускной клапан открыт ~230° коленвала
+    this.pa[i] = a; this.pn[i] = nz; this.pt[i] = 0; this.pd[i] = Math.max(14, 38 / er * this.sr * len);   // выпускной клапан открыт ~230° коленвала
   }
   pipe1(p, x) { const j = p.i, d = p.buf[j]; p.lp += 0.38 * (d - p.lp); const y = x + this.c.refl * p.lp; p.buf[j] = y; p.i = j + 1 === p.D ? 0 : j + 1; return y; }
-  run(A, B, rpmT, loadT, cutT, popT) {
+  run(A, B, rpmT, loadT, cutT, popT, nos = 0) {
     const n = A.length, c = this.c; if (!c) { A.fill(0); B.fill(0); return; }
     const r0 = this.rpm, l0 = this.load, sr = this.sr, N = this.n;
     for (let s = 0; s < n; s++) {
       const k = (s + 1) / n, rpm = r0 + (rpmT - r0) * k, load = l0 + (loadT - l0) * k, er = rpm * c.scale;
       const prev = this.ph; let ph = prev + er / 120 / sr; const wrap = ph >= 1; if (wrap) ph -= 1; this.ph = ph;
-      for (let i = 0; i < N; i++) { const o = this.off[i]; if (wrap ? (o >= prev || o < ph) : (o >= prev && o < ph)) this.fire(i, rpm, er, load, cutT, popT); }
+      for (let i = 0; i < N; i++) { const o = this.off[i]; if (wrap ? (o >= prev || o < ph) : (o >= prev && o < ph)) this.fire(i, rpm, er, load, cutT, popT, nos); }
       // шум сгорания — «рокочущий», без шипения: дважды сглаженный белый шум
       this.nf += 0.3 * ((this.rnd() * 2 - 1) - this.nf); this.nf2 += 0.3 * (this.nf - this.nf2); const nz = this.nf2 * 3.2;
       let b0 = 0, b1 = 0, env = 0;
@@ -80,7 +87,7 @@ export class EngineDSP {
       }
       const y = (this.pipe1(this.pipe[0], b0) + this.pipe1(this.pipe[1], b1)) * 0.5;
       const hp = y - this.dcx + 0.996 * this.dcy; this.dcx = y; this.dcy = hp;      // убираем постоянную составляющую
-      const dr = c.drive * (0.55 + 0.6 * load);
+      const dr = c.drive * (0.55 + 0.6 * load) * (1 + 0.35 * nos);
       A[s] = Math.tanh(hp * dr) / Math.tanh(dr) * 0.55 * c.vol;
       // впуск и механика: шум, «дышащий» в такт вспышкам
       this.sm += (env - this.sm) * 0.02;
@@ -93,10 +100,10 @@ export class EngineDSP {
 // код для AudioWorklet (поток звука отдельно от игры — без щелчков при подвисаниях кадров)
 export const workletSrc = () => `const EngineDSP = (${EngineDSP.toString()});
 class EngineProc extends AudioWorkletProcessor {
-  static get parameterDescriptors() { return ['rpm', 'load', 'cut', 'pop', 'on'].map(name => ({ name, defaultValue: name === 'rpm' ? 900 : 0, automationRate: 'k-rate' })); }
+  static get parameterDescriptors() { return ['rpm', 'load', 'cut', 'pop', 'on', 'nos'].map(name => ({ name, defaultValue: name === 'rpm' ? 900 : 0, automationRate: 'k-rate' })); }
   constructor() { super(); this.d = new EngineDSP(sampleRate); this.port.onmessage = e => this.d.cfg(e.data); }
   process(_, out, p) { const o = out[0], A = o[0], B = o[1] || new Float32Array(A.length);
     if (p.on[0] < 0.5) { A.fill(0); B.fill(0); return true; }
-    this.d.run(A, B, p.rpm[0], p.load[0], p.cut[0], p.pop[0]); return true; }
+    this.d.run(A, B, p.rpm[0], p.load[0], p.cut[0], p.pop[0], p.nos[0]); return true; }
 }
 registerProcessor('engine-synth', EngineProc);`;
