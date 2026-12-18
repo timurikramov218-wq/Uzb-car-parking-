@@ -128,7 +128,7 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .pill small { font: 800 9px var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .pill b { font: 700 16px var(--display); text-transform: uppercase; letter-spacing: 0.02em; }
 .pill:active, .pill.flash, .rb:active { border-color: var(--acc); }
-#btn-lights.on svg { stroke: #ffe9a8; filter: drop-shadow(0 0 4px #ffd36a); }
+#btn-flash.on svg, #btn-lights.on svg { stroke: #ffe9a8; filter: drop-shadow(0 0 4px #ffd36a); }
 #btn-pause svg { fill: currentColor; stroke: none; }
 .total { top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 4px 26px 6px; background: var(--glass2);  }
 .total::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 3px; background: var(--grad); }

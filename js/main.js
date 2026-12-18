@@ -202,7 +202,7 @@ let ring, ringAmp = 1;
 // ---------- игрок ----------
 const input = { left: false, right: false, up: false, down: false, nitro: false, hand: false };
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'nitro', ShiftRight: 'nitro', KeyN: 'nitro', Space: 'hand' };
-addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'KeyM' && !e.repeat) { if (mapOpen) closeWorldMap(); else openWorldMap(); } if ((e.code === 'Escape' || e.code === 'KeyP') && !picking) { if (mapOpen) closeWorldMap(); else togglePause(); } if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy && !$('dragm').hidden) { if (e.code === 'Enter') startDrag(); if (e.code === 'Escape') $('dg-back').click(); } else if (picking && !pickBusy) { if (e.code === 'Enter') pickOk(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
+addEventListener('keydown', e => { if (KEYS[e.code]) { input[KEYS[e.code]] = true; e.preventDefault(); } if (e.code === 'KeyM' && !e.repeat) { if (mapOpen) closeWorldMap(); else openWorldMap(); } if ((e.code === 'Escape' || e.code === 'KeyP') && !picking) { if (mapOpen) closeWorldMap(); else togglePause(); } if (e.code === 'KeyC' && !e.repeat) nextCam(); if (e.code === 'KeyH' && !e.repeat) nextLights(); if (e.code === 'KeyL' && !e.repeat) flashLights(); if (e.code === 'KeyB' && !e.repeat) toggleBounce(); if (e.code === 'Enter' && !playing && !$('menu').hidden) openPicker(); else if (picking && !pickBusy && !$('dragm').hidden) { if (e.code === 'Enter') startDrag(); if (e.code === 'Escape') $('dg-back').click(); } else if (picking && !pickBusy) { if (e.code === 'Enter') pickOk(); if (e.code === 'ArrowLeft') pickStep(-1); if (e.code === 'ArrowRight') pickStep(1); if (e.code === 'Escape') closePicker(); } });
 addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
 addEventListener('blur', () => Object.keys(input).forEach(k => (input[k] = false)));
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -1250,6 +1250,7 @@ function netMsg(m, from) {
       save.start = m.b; persist(); $('mpm').hidden = true; note('Друзья стартовали — поехали!'); startRun(true); break;
     case 'tr': if (mp.role === 'guest' && from === mp.host_ && onRoad() && !WM) traffic.apply(m.r, 0.06, P.s); break;
     case 'h': { if (mp.role !== 'host') return; const c = traffic.cars.find(o => o.id === m.id); if (!c || c.fly) return; c.s = m.s; c.u = m.u; c.v = m.v; c.hitT = Math.max(c.hitT || 0, m.ht); c.yawK = m.yk; break; }
+    case 'y': if (mp.role === 'host' && !WM) traffic.yieldTo(m.s, m.u); break;
     case 'k': { if (mp.role !== 'host') return; const c = traffic.cars.find(o => o.id === m.id); if (!c || c.fly) return; c.s = m.s; c.u = m.u; const a = m.a; traffic.knock(c, a[0], a[1], a[2], a[3], a[4], a[5]); break; }
   }
 }
@@ -1558,6 +1559,14 @@ function nextCam() { save.cam = (save.cam + 1) % CAMS.length; if (!camOK(save.ca
 const LIGHTS = ['Авто', 'Ближний', 'Дальний', 'Выкл'];
 function nextLights() { save.lights = (save.lights + 1) % LIGHTS.length; persist(); $('lights-t').textContent = LIGHTS[save.lights]; if (playing) toast('Фары: ' + LIGHTS[save.lights]); }
 $('btn-lights').onclick = e => { e.stopPropagation(); nextLights(); };
+// мигнуть дальним: машина впереди в твоей полосе уступает
+function flashLights() {
+  if (!playing || HL.flash > 0) return;
+  HL.flash = 0.75; const b = $('btn-flash'); b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 750);
+  if (WM) return;
+  if (mp.role === 'guest' && mp.live) mp.send({ t: 'y', s: P.s, u: P.u }); else traffic.yieldTo(P.s, P.u);
+}
+$('btn-flash').onclick = e => { e.stopPropagation(); flashLights(); };
 $('cam-t').textContent = CAMS[save.cam % CAMS.length].name; $('lights-t').textContent = LIGHTS[save.lights % LIGHTS.length];
 $('btn-cam').onclick = e => { e.stopPropagation(); nextCam(); };
 $('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stopPropagation(); toggleBounce(); };
@@ -1705,7 +1714,7 @@ function lighting(dt, t) {
 }
 
 // ---------- фары игрока: прожекторы, видимые лучи в воздухе, ореолы ламп ----------
-const HL = { spots: [], beams: [], glows: [], streaks: [], fan: null, on: 0, high: 0 };
+const HL = { spots: [], beams: [], glows: [], streaks: [], fan: null, on: 0, high: 0, flash: 0 };
 const beamMat = new THREE.ShaderMaterial({
   uniforms: { uI: { value: 0 }, uCol: { value: new THREE.Color(0xfff0d8) } },
   vertexShader: 'varying float vT; varying vec3 vN, vV, vA; void main(){ vT = 1.0 - uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vA = normalize(normalMatrix * vec3(0.0, 0.0, 1.0)); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
@@ -1730,8 +1739,10 @@ function buildHeadlights() {
   headL = HL.spots;
 }
 function updateHeadlights(dt, lit) {
-  const m = save.lights, want = m === 3 ? 0 : m === 0 ? (lit > 0.25 ? 1 : 0) : 1, high = m === 2 ? 1 : 0;
-  const k = 1 - Math.exp(-dt * 14); HL.on += (want - HL.on) * k; HL.high += (high - HL.high) * k;
+  const m = save.lights; let want = m === 3 ? 0 : m === 0 ? (lit > 0.25 ? 1 : 0) : 1, high = m === 2 ? 1 : 0;
+  // мигание дальним: две короткие вспышки
+  let kk = 14; if (HL.flash > 0) { HL.flash -= dt; const t = 0.75 - HL.flash, f = HL.flash > 0 && (t % 0.375) < 0.2 ? 1 : 0; if (f) { want = 1; high = 1; } else if (save.lights !== 2) high = 0; kk = 40; }
+  const k = 1 - Math.exp(-dt * kk); HL.on += (want - HL.on) * k; HL.high += (high - HL.high) * k;
   const on = HL.on, dark = Math.max(lit, 0.08);
   for (const sp of HL.spots) { sp.intensity = on * (260 + HL.high * 650); sp.angle = 0.44 - HL.high * 0.08; sp.penumbra = 1; sp.distance = 140 + HL.high * 120; }
   if (HL.fan) { HL.fan.material.opacity = on * dark * (0.7 + HL.high * 0.25); HL.fan.scale.z = FAN_L * (1 + HL.high * 0.6); }
@@ -2119,5 +2130,5 @@ const bootUI = (() => {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sm = { world, track: () => track, startTrack, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio, fire, seat: SEAT };
+  window.__sm = { world, track: () => track, startTrack, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT };
 })();

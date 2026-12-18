@@ -47,6 +47,23 @@ export class Traffic {
     // аварийка: мигают оба поворотника
     if (d.sig) { const ph = (c.bt = (c.bt || 0) + dt * 1.5) % 1, on = ph < 0.5 ? 1.6 + night * 0.4 : 0; d.sig[0].opacity = d.sig[1].opacity = on; }
   }
+  // игрок мигнул дальним: попутная машина впереди в его полосе включает поворотник и уступает
+  yieldTo(ps, pu) {
+    let best = null;
+    for (const c of this.cars) {
+      if (c.dir < 0 || c.fly || c.hitT > 0 || c.next !== undefined) continue;
+      const ds = c.s - ps; if (ds < 3 || ds > 110 || Math.abs(c.u - pu) > 1.9) continue;
+      if (!best || ds < best.s - ps) best = c;
+    }
+    if (!best) return false;
+    const j = ROAD.ours.indexOf(best.ut), side = best.u >= pu ? 1 : -1;
+    for (const nj of [j + side, j - side]) {
+      if (nj < 0 || nj >= ROAD.ours.length || !this.laneFree(1, ROAD.ours[nj], best.s, 14)) continue;
+      best.next = ROAD.ours[nj]; best.blink = Math.sign(best.next - best.u); best.sig = 0.45 + Math.random() * 0.3; best.bt = 0; best.change = 9 + Math.random() * 6; best.yld = true;
+      return true;
+    }
+    return false;
+  }
   laneFree(dir, u, s, gap) { return !this.cars.some(c => c.dir === dir && Math.abs(c.u - u) < 2 && Math.abs(c.s - s) < gap); }
   spawn(sp, near, ps) {
     const ahead = (near < 4 ? 70 : 200) + Math.random() * 420,   // в начале заезда — сразу недалеко впереди
@@ -100,7 +117,7 @@ export class Traffic {
         if (!c.blink && nj >= 0 && nj < ROAD.ours.length && this.laneFree(1, ROAD.ours[nj], c.s, 26)) { c.next = ROAD.ours[nj]; c.blink = Math.sign(c.next - c.u); c.sig = 1.1 + Math.random() * 0.6; c.bt = Math.random(); }
       }
       if (c.next !== undefined && (c.sig -= dt) <= 0) {
-        if (this.laneFree(1, c.next, c.s, 18)) c.ut = c.next; else c.blink = 0;   // передумал — выключил поворотник
+        if (this.laneFree(1, c.next, c.s, c.yld ? 12 : 18)) c.ut = c.next; else c.blink = 0; c.yld = false;   // передумал — выключил поворотник
         c.next = undefined;
       }
       // боковое движение по S-образной траектории: плавно разгоняемся вбок и заранее выравниваемся

@@ -44,6 +44,7 @@
     <button class="rb" id="btn-snd" aria-label="Звук"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="w" d="M16 9c1.3 1.6 1.3 4.4 0 6M18.5 6.5c2.7 3 2.7 8 0 11"/><path class="x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
     <button class="pill" id="btn-cam" aria-label="Сменить камеру"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span><small>Камера · C</small><b id="cam-t">Сзади</b></span></button>
     <button class="pill" id="btn-lights" aria-label="Фары"><svg viewBox="0 0 24 24"><path d="M10 6c5 0 8 2.6 8 6s-3 6-8 6c-1.2 0-2-2.7-2-6s.8-6 2-6z"/><path d="M2 8h4M2 12h4M2 16h4"/></svg><span><small>Фары · H</small><b id="lights-t">Авто</b></span></button>
+    <button class="pill" id="btn-flash" aria-label="Мигнуть дальним"><svg viewBox="0 0 24 24"><path d="M10 6c5 0 8 2.6 8 6s-3 6-8 6c-1.2 0-2-2.7-2-6s.8-6 2-6z"/><path d="M2 7l4 1.5M2 12h4M2 17l4-1.5"/><path d="M20.5 4.5l1.5-1.5M20.5 19.5l1.5 1.5"/></svg><span><small>Мигнуть · L</small><b>Дальний</b></span></button>
     <button class="pill" id="btn-bounce2" aria-label="Прыжок" hidden><svg viewBox="0 0 24 24"><path d="M12 3v8M8 7l4-4 4 4"/><rect x="4" y="13" width="16" height="5" rx="2"/><circle cx="8" cy="20" r="1.5"/><circle cx="16" cy="20" r="1.5"/></svg><span><small>Подвеска · B</small><b>Прыжок</b></span></button>
   </div>
   <div class="total"><small>Очки</small><b id="score">0</b></div>
@@ -178,6 +179,6 @@
 
 <script>/* если Safari показал старую страницу из кэша — сверяем версию с сервером и открываем свежую */
 (function(){try{fetch('index.html?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/js\/app\.js\?v=(\w+)/),c=document.querySelector('script[src*="js/app.js"]');if(m&&c&&c.src.indexOf(m[1])<0&&!sessionStorage.getItem('upd'+m[1])){sessionStorage.setItem('upd'+m[1],'1');location.replace(location.pathname+'?v='+m[1]);}}).catch(function(){})}catch(e){}})();</script>
-<script type="module" src="js/app.js?v=c38c5b4f"></script>
+<script type="module" src="js/app.js?v=1a002a94"></script>
 </body>
 </html>
