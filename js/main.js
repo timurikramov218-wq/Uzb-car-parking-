@@ -12,6 +12,7 @@ import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
 import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L } from './cars.js';
 import { Traffic } from './traffic.js';
+import { EngineDSP, engineCfg, workletSrc } from './engine.js';
 import { mp, MAX_PLAYERS } from './mp.js';
 import { Ships } from './ships.js';
 import { World, HALF as WHALF } from './world.js';
@@ -230,7 +231,7 @@ const ENG = {
   g63: { turbo: 0.8, pops: 0.9, sport: 0.8 }, gle: { turbo: 1, pops: 0.8, sport: 0.9 }, m6: { turbo: 1, pops: 0.9, sport: 1 }, m5: { turbo: 1, pops: 0.8, sport: 1 }, m5cs: { turbo: 1, pops: 1, sport: 1 }, x7: { turbo: 1, pops: 0.6, sport: 0.8 }, batur: { turbo: 0.7, pops: 0.4, sport: 0.8 }, bentayga: { turbo: 0.6, pops: 0.3, sport: 0.6 },
   maybach: { turbo: 0.3, pops: 0, sport: 0.2 }, smaybach: { turbo: 0.3, pops: 0, sport: 0.2 },
 };
-const ENGINE_SND = false;   // звук мотора (записи + синтез) — выключен по просьбе, код оставлен
+const ENGINE_SND = true;   // звук мотора — свой синтез (js/engine.js), без записей
 const audio = {
   muted: !!save.mute,
   // iPad/iPhone: звук игры — как у видео (играет и в беззвучном режиме), будим его прямо в касании
@@ -254,48 +255,46 @@ const audio = {
       const comp = c.createDynamicsCompressor(); comp.threshold.value = -10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.15; M.connect(comp); comp.connect(c.destination);
       c.onstatechange = () => updSnd();
       this.unlock();
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
-      this.o1 = c.createOscillator(); this.o1.type = 'sawtooth'; this.o2 = c.createOscillator(); this.o2.type = 'square';
-      this.eg = c.createGain(); this.eg.gain.value = 0; this.o1.connect(lp); this.o2.connect(lp); lp.connect(this.eg); this.eg.connect(M); this.o1.start(); this.o2.start(); this.lp = lp;
       const buf = this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       const n = c.createBufferSource(); n.buffer = buf; n.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 600; bp.Q.value = 0.6;
       this.wg = c.createGain(); this.wg.gain.value = 0; n.connect(bp); bp.connect(this.wg); this.wg.connect(M); n.start();
-      // записанный мотор: зернистое воспроизведение двух записей (без нагрузки / под нагрузкой) → фильтр → громкость
-      this.gLo = c.createGain(); this.gHi = c.createGain(); this.gLo.gain.value = this.gHi.gain.value = 0;
-      this.sLP = c.createBiquadFilter(); this.sLP.type = 'lowpass'; this.sLP.frequency.value = 3000; this.sLP.Q.value = 0.9; this.sg = c.createGain(); this.sg.gain.value = 0;
-      this.gLo.connect(this.sLP); this.gHi.connect(this.sLP); this.bass = c.createBiquadFilter(); this.bass.type = 'lowshelf'; this.bass.frequency.value = 160; this.bass.gain.value = 7; this.sLP.connect(this.bass); this.bass.connect(this.sg); this.sg.connect(M);
-      // окно зерна (Ханн): соседние зёрна с перекрытием 50% в сумме дают ровную громкость
-      this.win = new Float32Array(64).map((_, i) => Math.sin(Math.PI * i / 63) ** 2);
+      // мотор: свой синтез (js/engine.js) → гул кузова → глушитель → салон → громкость; второй канал — впуск
+      const F = (type, f, q, g) => { const x = c.createBiquadFilter(); x.type = type; x.frequency.value = f; if (q != null) x.Q.value = q; if (g != null) x.gain.value = g; return x; };
+      this.eHP = F('highpass', 28, 0.7); this.eDrone = F('peaking', 100, 1.3, 6); this.eMuff = F('lowpass', 2500, 0.75); this.eCab = F('lowpass', 18000, 0.5); this.eBass = F('lowshelf', 140, null, 4);
+      this.eg = c.createGain(); this.eg.gain.value = 0;
+      this.eHP.connect(this.eDrone); this.eDrone.connect(this.eMuff); this.eMuff.connect(this.eBass); this.eBass.connect(this.eCab); this.eCab.connect(this.eg); this.eg.connect(M);
+      this.iBP = F('bandpass', 700, 0.9); this.ig = c.createGain(); this.ig.gain.value = 0; this.iBP.connect(this.ig); this.ig.connect(M);
+      this.engStart();
       // турбина: свист (тон по наддуву) и «пшик» перепускного клапана
       this.tw = c.createOscillator(); this.tw.type = 'sine'; this.tw.frequency.value = 2500; this.twg = c.createGain(); this.twg.gain.value = 0; this.tw.connect(this.twg); this.twg.connect(M); this.tw.start();
-      this.er = 950; this.ld = 0; this.boost = 0; this.popT = 0; this.offT = 9; this.flare = 0; this.pThr = 0; this.pGear = 0; this.cut = 0;
+      this.er = 950; this.ld = 0; this.boost = 0; this.offT = 9; this.flare = 0; this.pThr = 0; this.pGear = 0; this.cut = 0;
     } catch { this.ctx = null; }
     updSnd();
   },
-  // звук мотора конкретной машины (sounds/<id>_lo.wav и _hi.wav; в сборке — вшиты в window.__SND)
-  setCar(id) {
-    if (!this.ctx || this.car === id) return; this.car = id; const tok = this.tok = {}, c = this.ctx;
-    const get = async n => { const b64 = window.__SND?.[n]; if (b64) return Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)).buffer; const r = await fetch('sounds/' + n + '.wav'); if (!r.ok) throw 0; return r.arrayBuffer(); };
-    const dec = ab => new Promise((res, rej) => c.decodeAudioData(ab, res, rej));
-    Promise.all(['lo', 'hi'].map(k => get(({ f812: 'batur' }[id] || id) + '_' + k).then(dec))).then(([lo, hi]) => {
-      if (this.tok !== tok) return;
-      this.lay = [{ buf: lo, g: this.gLo, next: 0, rate: 1 }, { buf: hi, g: this.gHi, next: 0, rate: 1 }];
-      this.rec = true;
-    }).catch(() => { if (this.tok === tok) { this.rec = false; this.lay = null; } });
-  },
-  // зёрна ~0.1 с из случайных мест записи с плавным окном: звук не «крутится по кругу», тон следует за оборотами без скачков
-  grains() {
-    const c = this.ctx, t = c.currentTime;
-    for (const L of this.lay) {
-      if (L.next < t) L.next = t + 0.01;
-      while (L.next < t + 0.12) {
-        const r = L.rate, gl = 0.11, dur = gl / r, st = L.next, s = c.createBufferSource(), e = c.createGain();
-        s.buffer = L.buf; s.playbackRate.value = r; e.gain.value = 0; e.gain.setValueCurveAtTime(this.win, st, dur);
-        s.connect(e); e.connect(L.g); s.start(st, Math.random() * Math.max(0.01, L.buf.duration - gl - 0.01)); s.stop(st + dur + 0.02);
-        s.onended = () => { s.disconnect(); e.disconnect(); };
-        L.next = st + dur / 2;
-      }
+  // синтезатор в отдельном звуковом потоке (AudioWorklet); на старых браузерах — ScriptProcessor с тем же кодом
+  async engStart() {
+    const c = this.ctx, split = c.createChannelSplitter(2);
+    let node = null;
+    try {
+      if (!c.audioWorklet || typeof AudioWorkletNode === 'undefined') throw 0;
+      await c.audioWorklet.addModule(URL.createObjectURL(new Blob([workletSrc()], { type: 'application/javascript' })));
+      node = new AudioWorkletNode(c, 'engine-synth', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      const P = node.parameters; this.ep = { rpm: P.get('rpm'), load: P.get('load'), cut: P.get('cut'), pop: P.get('pop'), on: P.get('on') };
+      this.ecfg = cfg => node.port.postMessage(cfg);
+    } catch {
+      const dsp = new EngineDSP(c.sampleRate), st = this.eps = { rpm: 900, load: 0, cut: 0, pop: 0, on: 0 };
+      node = c.createScriptProcessor(1024, 1, 2);
+      node.onaudioprocess = e => { const A = e.outputBuffer.getChannelData(0), B = e.outputBuffer.getChannelData(1); if (st.on < 0.5) { A.fill(0); B.fill(0); return; } for (let o = 0; o < A.length; o += 128) dsp.run(A.subarray(o, o + 128), B.subarray(o, o + 128), st.rpm, st.load, st.cut, st.pop); };
+      const z = c.createConstantSource ? c.createConstantSource() : null; if (z) { z.offset.value = 0; z.connect(node); z.start(); }
+      this.ecfg = cfg => dsp.cfg(cfg);
     }
+    node.connect(split); split.connect(this.eHP, 0); split.connect(this.iBP, 1); this.eNode = node; this.car = null;
+  },
+  eset(k, v, tc = 0.015) { if (this.ep) this.ep[k].setTargetAtTime(v, this.ctx.currentTime, tc); else if (this.eps) this.eps[k] = v; },
+  setCar(id) {
+    if (!this.ecfg || this.car === id) return; this.car = id;
+    const cfg = this.ecfgCur = engineCfg(id); this.ecfg(cfg);
+    const t = this.ctx.currentTime; this.eDrone.frequency.setValueAtTime(cfg.drone, t);
   },
   burst(f0, f1, q, len, vol, at = 0, type = 'bandpass') {   // короткий шумовой удар: хлопок в выпуске, «пшик» клапана
     const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
@@ -305,54 +304,47 @@ const audio = {
   },
   update(P, on, dt = 1 / 60) {
     if (!this.ctx) return; const t = this.ctx.currentTime;
-    if (!P) { this.eg.gain.setTargetAtTime(0, t, 0.1); this.wg.gain.setTargetAtTime(0, t, 0.2); this.sg?.gain.setTargetAtTime(0, t, 0.1); this.twg.gain.setTargetAtTime(0, t, 0.1); this.squeal(0); return; }
-    if (!ENGINE_SND) {   // звук мотора временно выключен: остаются ветер, шины, удары, обгоны
-      this.eg.gain.setTargetAtTime(0, t, 0.05); this.sg.gain.setTargetAtTime(0, t, 0.05); this.twg.gain.setTargetAtTime(0, t, 0.05);
-      this.wg.gain.setTargetAtTime(on ? Math.min(0.25, P.v * P.v / 25000) : 0, t, 0.2); return;
+    if (!P || !ENGINE_SND) {
+      this.eg.gain.setTargetAtTime(0, t, 0.1); this.ig.gain.setTargetAtTime(0, t, 0.1); this.twg.gain.setTargetAtTime(0, t, 0.1);
+      if (this.ep || this.eps) this.eset('on', this.eg.gain.value > 0.003 ? 1 : 0, 0.001);
+      this.wg.gain.setTargetAtTime(P && on ? Math.min(0.25, P.v * P.v / 25000) : 0, t, 0.2); if (!P) this.squeal(0); return;
     }
     if (this.car !== save.car) this.setCar(save.car);
-    const E = ENG[save.car] || ENG.e63; dt = Math.min(0.1, dt);
+    const E = ENG[save.car] || ENG.e63, C = this.ecfgCur; dt = Math.min(0.1, dt);
     // «звуковые» обороты: мотор раскручивается и сбрасывает с инерцией; при резком газе — подхват, при переключении — провал и снова набор
     const thr = on ? P.thr : 0;
-    if (thr > 0.7 && this.pThr < 0.3) this.flare = 380 * E.sport;            // нажал газ — обороты подхватывают
-    if (P.gear > this.pGear && this.pGear) { this.cut = 0.09; if (E.sport > 0.7 && thr > 0.6) this.burst(1400, 200, 1.2, 0.08, 0.7 * E.pops + 0.15, 0, 'lowpass'); }   // переключение вверх: «брап»
+    if (thr > 0.7 && this.pThr < 0.3) this.flare = 380 * E.sport;
+    if (P.gear > this.pGear && this.pGear) { this.cut = 0.07 + 0.04 * (1 - E.sport); if (E.sport > 0.7 && thr > 0.6) this.burst(1400, 200, 1.2, 0.08, 0.5 * E.pops + 0.1, 0, 'lowpass'); }   // переключение вверх: «брап»
     this.pGear = P.gear; this.pThr = thr;
     this.flare *= Math.exp(-dt * 5);
     const target = Math.min(7350, P.rpm + this.flare), k = target > this.er ? 14 : 9;
     this.er += (target - this.er) * Math.min(1, dt * k);
     this.ld += (thr - this.ld) * Math.min(1, dt * (thr > this.ld ? 10 : 6));   // нагрузка
     this.cut = Math.max(0, this.cut - dt);
-    const rpm = this.er, f0 = rpm / 60 * 2, ld = this.ld;
-    this.o1.frequency.setTargetAtTime(f0, t, 0.03); this.o2.frequency.setTargetAtTime(f0 / 2, t, 0.03);
-    this.lp.frequency.setTargetAtTime(380 + ld * 1500 + rpm * 0.12, t, 0.05);
-    const syn = on ? 0.05 + ld * 0.1 : 0;
-    this.eg.gain.setTargetAtTime(this.rec ? syn * 0.3 : syn, t, 0.05);   // синтез — пока запись не загрузилась (потом — лёгкий «низ»)
-    // отсечка на красной зоне: мотор «бьётся» об ограничитель
-    const lim = P.rpm > 7120 && thr > 0.5 ? (Math.sin(t * 2 * Math.PI * 11) > 0 ? 0.45 : 1) : 1;
-    if (this.rec && this.lay) {
-      const r = Math.max(0, Math.min(1, (rpm - 950) / 6250));
-      // на газу — запись «под нагрузкой», на сбросе — спокойная; плюс выше обороты — больше «верха»
-      const x = Math.max(0, Math.min(1, ld * 0.65 + r * 0.6 - 0.15));
-      this.lay[0].rate = 0.78 + r * 0.72; this.lay[1].rate = 0.8 + r * 0.62;   // тон растёт с оборотами, но без «писка»: верх даёт запись под нагрузкой, а не ускорение
-      this.grains();
-      this.gLo.gain.setTargetAtTime(Math.cos(x * Math.PI / 2), t, 0.05); this.gHi.gain.setTargetAtTime(Math.sin(x * Math.PI / 2) * 1.1, t, 0.05);
-      this.sLP.frequency.setTargetAtTime(650 + ld * 2600 + r * 1700, t, 0.05);
-      const g = on ? (0.28 + ld * 0.5 + r * 0.22) * (this.cut > 0 ? 0.35 : 1) * lim : 0;
-      this.sg.gain.setTargetAtTime(g, t, this.cut > 0 ? 0.012 : 0.04);
+    const rpm = this.er, ld = this.ld, r = Math.max(0, Math.min(1, (rpm - 950) / 6250));
+    // отсечка на красной зоне: зажигание то пропадает, то возвращается
+    const lim = P.rpm > 7120 && thr > 0.5 && Math.sin(t * 2 * Math.PI * 12) > 0;
+    // сброс газа: первые полторы секунды — выстрелы в выпуске
+    if (thr < 0.08 && this.ld > 0.02) this.offT = 0; this.offT += dt;
+    const pop = on && E.pops && thr < 0.08 && rpm > 2800 && this.offT < 1.6 ? E.pops * (1 - this.offT / 1.8) : 0;
+    if (this.ep || this.eps) {
+      this.eset('on', 1, 0.001); this.eset('rpm', rpm); this.eset('load', on ? ld : 0); this.eset('cut', this.cut > 0 || lim ? 1 : 0, 0.002); this.eset('pop', pop, 0.01);
     }
+    const inside = CAMS[save.cam]?.inside;
+    if (C) {
+      this.eMuff.frequency.setTargetAtTime(C.muff * (0.45 + 0.4 * ld + 0.25 * r), t, 0.05);
+      this.eCab.frequency.setTargetAtTime(inside ? 1500 + ld * 900 : 16000, t, 0.1);
+      this.iBP.frequency.setTargetAtTime(300 + rpm * 0.2, t, 0.05);
+    }
+    this.eg.gain.setTargetAtTime(on ? (0.75 + ld * 0.35 + r * 0.25) * (inside ? 0.8 : 1) : 0, t, 0.04);
+    this.ig.gain.setTargetAtTime(on ? (inside ? 1.4 : 0.6) * (0.3 + ld) : 0, t, 0.05);
     // турбина: наддув растёт на газу с оборотами, на сбросе — «пшик»
     if (E.turbo) {
       const bt = on ? ld * Math.max(0, (rpm - 2000) / 4500) : 0, prevB = this.boost;
       this.boost += (bt - this.boost) * Math.min(1, dt * (bt > this.boost ? 1.8 : 7));
-      if (prevB > 0.45 && ld < 0.25 && this.bov <= 0) { this.burst(2400, 1100, 0.6, 0.4, 0.22 * E.turbo); this.bov = 1.2; }
+      if (prevB > 0.45 && ld < 0.25 && this.bov <= 0) { this.burst(2400, 1100, 0.6, 0.4, 0.18 * E.turbo); this.bov = 1.2; }
       this.bov = (this.bov || 0) - dt;
-      this.tw.frequency.setTargetAtTime(1400 + this.boost * 2200, t, 0.05); this.twg.gain.setTargetAtTime(this.boost * this.boost * 0.004 * E.turbo, t, 0.05);
-    }
-    // сброс газа на высоких оборотах — хлопки и бульканье в выпуске
-    if (thr < 0.08 && this.ld > 0.02) this.offT = 0; this.offT += dt;
-    if (on && E.pops && thr < 0.08 && rpm > 2800 && this.offT < 1.6) {
-      this.popT -= dt;
-      if (this.popT <= 0) { this.popT = 0.04 + Math.random() * 0.16; if (Math.random() < 0.75) this.burst(700 + Math.random() * 900, 120, 1.5, 0.04 + Math.random() * 0.06, (0.8 + Math.random() * 1.4) * E.pops * (1 - this.offT / 1.8), 0, 'lowpass'); }
+      this.tw.frequency.setTargetAtTime(1400 + this.boost * 2200, t, 0.05); this.twg.gain.setTargetAtTime(this.boost * this.boost * 0.003 * E.turbo, t, 0.05);
     }
     this.wg.gain.setTargetAtTime(on ? Math.min(0.25, P.v * P.v / 25000) : 0, t, 0.2);
   },
