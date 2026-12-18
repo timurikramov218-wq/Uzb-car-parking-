@@ -973,11 +973,11 @@ $('tk-del').onclick = () => {
 // ---- онлайн-гонка: кто нажал «Гонка», тот рассылает трассу, число кругов и места на старте; у всех отсчёт 3-2-1 ----
 function raceSend(def) {
   const ids = [mp.uid, ...[...remotes.keys()].filter(u => u !== mp.uid)].slice(0, 4), slots = {}; ids.forEach((u, i) => { slots[u] = i; });
-  const m = { t: 'race', rid: Math.random().toString(36).slice(2, 8), laps: tkLaps, slots, def: { id: def.id, name: def.name, hw: def.hw, light: def.light, ...(def.pieces ? { pieces: def.pieces } : { pts: def.pts }) } };
+  const m = { t: 'race', rid: Math.random().toString(36).slice(2, 8), laps: tkLaps, slots, def: { id: def.id, name: def.name, hw: def.hw, light: def.light, env: def.env, ...(def.pieces ? { pieces: def.pieces } : { pts: def.pts }) } };
   mp.send(m); raceGo(m, true);
 }
 function raceGo(m, mine) {
-  const d = m.def, def = allTracks().find(x => sameDef(x, d)) || { id: d.id, name: d.name, hw: d.hw, light: d.light, ...(d.pieces ? { pieces: d.pieces } : { pts: d.pts }) };
+  const d = m.def, def = allTracks().find(x => sameDef(x, d)) || { id: d.id, name: d.name, hw: d.hw, light: d.light, env: d.env, ...(d.pieces ? { pieces: d.pieces } : { pts: d.pts }) };
   if (!mine) { for (const id of ['mpm', 'pick', 'dragm']) $(id).hidden = true; if (picking) pickPropsClear(); picking = false; note('Гонка: «' + def.name + '» · ' + lapsWord(m.laps)); }
   tkLaps = m.laps; startTrack(def, 'race', { rid: m.rid, laps: m.laps, slot: m.slots?.[mp.uid] ?? 3 });
 }
@@ -2126,7 +2126,7 @@ function lighting(dt, t) {
     if (!WM && (t - seaCap.t > 2.5 || Math.hypot(px - seaCap.x, pz - seaCap.z) > 260)) seaDepthCapture(px, pz, t);
   }
   ring.visible = !WM?.noRing;
-  if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9 * WHALF / 2560; ring.material.userData.clipZ.value = -WHALF + 300; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; ring.material.userData.clipZ.value = -1e9; } const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25, savanna: 0.5, volcano: 1.4 }[L.key] || 1;
+  if (WM?.isTrack && WM.ringS) { ring.position.set(WM.box.cx, -30, WM.box.cz); ring.scale.x = ring.scale.z = WM.ringS; ring.material.userData.clipZ.value = -1e9; } else if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9 * WHALF / 2560; ring.material.userData.clipZ.value = -WHALF + 300; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; ring.material.userData.clipZ.value = -1e9; } const amp = WM?.isTrack ? WM.ringAmp ?? 0.7 : { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25, savanna: 0.5, volcano: 1.4 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
   // отражения: окружение из неба раз в несколько секунд
   const tunK = Math.round((lighting.tun || 0) * 4); if (t - envT > 3 || (skyChanged && t - envT > 0.5) || (tunK !== lighting.tunK && t - envT > 0.25)) { envT = t; lighting.tunK = tunK; updateEnv(L.night); }
