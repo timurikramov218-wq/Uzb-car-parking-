@@ -1517,16 +1517,23 @@ const CAMS = [
   { name: 'Сверху', dist: 8.8, hgt: 4.9, look: 0.2, ahead: 26, fov: 58 },
   { name: 'Капот', inside: true, key: 'hood', z: 0.35, y: 1.22, fov: 70 },
   { name: 'Бампер', inside: true, key: 'bumper', z: 2.45, y: 0.55, fov: 72 },
+  { name: 'Салон', inside: true, seat: true, fov: 64 },   // от первого лица — только у машин с проработанным салоном
 ];
+// глаза водителя в координатах кузова: side — влево от оси, y — от земли, z — вперёд от центра
+const SEAT = {
+  porsche: { side: 0.37, y: 1.04, z: -0.4 }, sf90: { side: 0.38, y: 0.95, z: -0.32 }, f812: { side: 0.38, y: 1.05, z: -0.62 },
+  batur: { side: 0.4, y: 1.1, z: -0.25 }, brabus: { side: 0.4, y: 1.1, z: -0.33 }, bentayga: { side: 0.42, y: 1.36, z: -0.15 },
+};
+const camOK = i => !CAMS[i].seat || !!SEAT[save.car];
 save.cam = (save.cam | 0) % CAMS.length;
 let cine = null; const wreckCam = { a: 0 };
 // замедление времени и кинокамера аварии
 let timeScale = 1, slowT = 0, lastSlow = -99, wreck = 0;
 function slowmo(d) { slowT = Math.max(slowT, d); lastSlow = t; }
 function cineBars() { return wreck > 0 ? 1 : (!playing && $('over').hidden) ? 0 : CAMS[save.cam]?.cine ? 0.85 : slowT > 0 ? 0.55 : 0; }
-const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
+const qTmp = new THREE.Quaternion(), camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
 const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9, zoom: Math.min(2.2, Math.max(0.55, +save.zoom || 1)) };   // zoom: щипок двумя пальцами / колесо мыши
-function nextCam() { save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; orbit.yaw = orbit.pitch = 0; if (playing) toast('Камера: ' + CAMS[save.cam].name + (CAMS[save.cam].free ? ' — крути пальцем' : '')); }
+function nextCam() { save.cam = (save.cam + 1) % CAMS.length; if (!camOK(save.cam)) save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; orbit.yaw = orbit.pitch = 0; if (playing) toast('Камера: ' + CAMS[save.cam].name + (CAMS[save.cam].free ? ' — крути пальцем' : '')); }
 // фары: Авто (ночью и в тоннеле), Ближний, Дальний, Выкл
 const LIGHTS = ['Авто', 'Ближний', 'Дальний', 'Выкл'];
 function nextLights() { save.lights = (save.lights + 1) % LIGHTS.length; persist(); $('lights-t').textContent = LIGHTS[save.lights]; if (playing) toast('Фары: ' + LIGHTS[save.lights]); }
@@ -1564,6 +1571,7 @@ $('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stop
 let inGarage = false, garage = null, worldReady = false, want = null;   // мир (трафик, деревья, здания) догружается в фоне, пока открыт гараж
 const showroom = { yaw: 0, pitch: 0.12, drag: null, idle: 9 };
 function updateCamera(dt) {
+  if (!camOK(save.cam)) { save.cam = 0; $('cam-t').textContent = CAMS[0].name; }   // у этой машины нет салона — обычная камера
   const C = CAMS[save.cam], f = PF(fr), carH = f.h + P.psi;
   const x = f.x + f.rx * P.u, z = f.z + f.rz * P.u, y = f.y, sp = Math.min(1.2, P.v / 80);
   // обзор: пока палец на экране — держим, потом плавно возвращаем назад
@@ -1581,7 +1589,17 @@ function updateCamera(dt) {
     shake = Math.max(0, shake - dt * 1.8);
     return;
   }
-  if (C.inside) {
+  const near = C.seat ? 0.03 : 0.1; if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
+  if (C.seat) {
+    // от первого лица: камера закреплена в кузове (крен, тангаж, подвеска), обзор — поворот головы
+    const S = SEAT[save.car]; car.updateMatrixWorld(true);
+    camPos.set(S.side, S.y, S.z); car.localToWorld(camPos);
+    const yw = orbit.yaw * 0.9, pt = -0.09 + orbit.pitch * 0.6;
+    camLook.set(S.side + Math.sin(yw) * 10, S.y + Math.sin(pt) * 10, S.z + Math.cos(yw) * 10); car.localToWorld(camLook);
+    V1.set(0, 1, 0).applyQuaternion(car.getWorldQuaternion(qTmp));
+    camera.position.copy(camPos); camera.up.copy(V1); camera.lookAt(camLook); camera.up.set(0, 1, 0);
+    snapCam = false;
+  } else if (C.inside) {
     // вид из машины: камера жёстко на кузове, обзор — поворот головы
     const fx = Math.sin(carH), fz = Math.cos(carH);
     const cc = (C.key && car.userData.cams?.[C.key]) || (C.seat && car.userData.cams?.hood) || C, cz = cc.z, cy = cc.y, sd = cc.side ?? C.side ?? 0;   // точка камеры своя у каждой машины; sd: смещение влево
@@ -1610,7 +1628,7 @@ function updateCamera(dt) {
     camera.rotation.z += -P.ay * 0.0018;
   }
   shake = Math.max(0, shake - dt * 1.8);
-  const sh = shake * 0.22 + (sp > 0.75 ? (sp - 0.75) * 0.05 : 0) + (input.hand ? Math.min(0.04, P.slideR * 0.2) : 0);   // дрожь камеры от заноса — только с зажатым ручником
+  const sh = (C.seat ? 0.3 : 1) * shake * 0.22 + (sp > 0.75 ? (sp - 0.75) * 0.05 : 0) + (input.hand ? Math.min(0.04, P.slideR * 0.2) : 0);   // дрожь камеры от заноса — только с зажатым ручником
   camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh;
   const fov = (C.inside ? Math.min(85, Math.max(38, C.fov * orbit.zoom ** 0.6)) : C.fov) + sp * 14 + (input.nitro && P.nitroOK && P.thr > 0.5 ? 6 : 0);
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix();
