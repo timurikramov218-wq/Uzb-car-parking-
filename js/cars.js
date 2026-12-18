@@ -405,6 +405,9 @@ export function buildBMW(id = 'bmw', len = 4.79) {
   const src = MODELS.get(id); if (!src) return null;
   mats();
   const sc = src.clone(true);
+  // серая пластина проекционного дисплея на лобовом и оранжевая строчка-кольца на руле — убраны
+  const hide = []; sc.traverse(o => { if (o.isMesh && /HUD_HUD|steeringstitch/i.test((o.name || '') + '/' + (o.parent?.name || ''))) hide.push(o); });
+  for (const o of hide) o.parent.remove(o);
   const brake = new THREE.MeshStandardMaterial({ color: 0x4a0204, emissive: 0xff1006, emissiveIntensity: 2, roughness: 0.15, metalness: 0.1, side: THREE.DoubleSide });
   const headM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf4f8ff, emissiveIntensity: 0.8, side: THREE.DoubleSide });
   const paint = new THREE.MeshPhysicalMaterial({ color: 0x1d4fbf, metalness: 0.55, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 });
