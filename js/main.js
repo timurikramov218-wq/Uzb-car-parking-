@@ -505,52 +505,87 @@ function addPlates(c, id) {
     m.lookAt(m.position.clone().add(nrm)); m.castShadow = false; m.receiveShadow = true; body.add(m);
   }
 }
+// огонь из выхлопа: каждый хлопок — короткая рваная вспышка (шейдер с турбулентным шумом), у каждой трубы — свои хлопки
+const FIRE_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const FIRE_FS = `uniform float uT, uK, uSeed, uNos, uLen; varying vec2 vUv;
+  float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+  float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * n2(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }
+  void main(){
+    float y = vUv.y, x = (vUv.x - 0.5) * 2.0;
+    // турбулентность уносится от среза трубы
+    float n = fbm(vec2(x * 2.2 + uSeed * 13.0, y * 3.4 - uT * 16.0 + uSeed * 5.0)), m = fbm(vec2(x * 5.0 - uSeed * 3.0, y * 7.0 - uT * 24.0));
+    float wid = mix(0.32, 1.0, smoothstep(0.0, 0.22, y)) * (1.0 - y * 0.55);
+    float ex = abs(x + (n - 0.5) * 0.9 * y) / max(wid, 0.02);
+    float body = 1.0 - smoothstep(0.35, 1.0, ex + (m - 0.5) * 0.7);
+    float L = uLen; float fade = 1.0 - smoothstep(L * 0.35, L, y + (n - 0.5) * 0.45);
+    float a = body * fade; if (a < 0.01) discard;
+    float temp = clamp((1.0 - y / max(L, 0.05)) * (1.0 - ex * 0.55) + (m - 0.5) * 0.35, 0.0, 1.0);
+    vec3 c = mix(vec3(0.35, 0.03, 0.0), vec3(1.0, 0.3, 0.04), smoothstep(0.05, 0.35, temp));
+    c = mix(c, vec3(1.0, 0.68, 0.25), smoothstep(0.35, 0.65, temp));
+    c = mix(c, vec3(1.0, 0.94, 0.82), smoothstep(0.68, 0.95, temp));
+    c = mix(c, vec3(0.5, 0.65, 1.0), (1.0 - smoothstep(0.0, 0.14, y)) * (1.0 - ex) * 0.75);   // синее ядро у среза
+    c = mix(c, vec3(0.3, 0.45, 1.0) * (0.35 + temp * 0.9) + vec3(0.2, 0.05, 0.4) * (1.0 - temp), uNos * 0.8);   // нитро — синее пламя
+    gl_FragColor = vec4(c * a * (0.6 + uK * 0.8), a);
+  }`;
 const fire = {
-  tex: null, mats: null, light: null, t: 0, burst: 0, popT: 0, pThr: 0, pGear: 0, k: 0,
+  mats: null, light: null, t: 0, burst: 0, popT: 0, pThr: 0, pGear: 0, nos: 0,
   init() {
-    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 256; const g = cv.getContext('2d');
-    // пламя вдоль текстуры: у среза — сине-белое ядро, дальше оранжевое, к концу — тает
-    const lg = g.createLinearGradient(0, 0, 0, 256);
-    lg.addColorStop(0, 'rgba(170,200,255,1)'); lg.addColorStop(0.1, 'rgba(255,245,220,1)'); lg.addColorStop(0.3, 'rgba(255,170,60,0.95)'); lg.addColorStop(0.65, 'rgba(255,80,10,0.55)'); lg.addColorStop(1, 'rgba(120,20,0,0)');
-    g.fillStyle = lg; g.fillRect(0, 0, 64, 256);
-    const id = g.getImageData(0, 0, 64, 256);   // поперёк — мягкий край, к концу язык сужается
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 64; x++) { const w = 1 - y / 256 * 0.75, d = Math.abs(x - 31.5) / 32 / w, a = Math.max(0, 1 - d * d) ** 1.5; id.data[(y * 64 + x) * 4 + 3] *= a; }
-    g.putImageData(id, 0, 0);
-    this.tex = new THREE.CanvasTexture(cv); this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.mat = new THREE.MeshBasicMaterial({ map: this.tex, color: new THREE.Color(2.2, 2.2, 2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
-    const pl = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0);   // плоскость от среза назад (−z после поворота)
-    pl.rotateX(Math.PI / 2);
-    this.geo = mergeGeometries([pl, pl.clone().rotateZ(Math.PI / 2)]);
-    this.light = new THREE.PointLight(0xff7a2a, 0, 6, 2); scene.add(this.light);
+    // три скрещённые плоскости от среза назад: объём с любого ракурса
+    const pl = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0); pl.rotateX(Math.PI / 2);
+    this.geo = mergeGeometries([pl, pl.clone().rotateZ(Math.PI / 3), pl.clone().rotateZ(-Math.PI / 3)]);
+    // uv.y — вдоль языка (0 у среза)
+    const uv = this.geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+    this.light = new THREE.PointLight(0xff7a2a, 0, 7, 2); scene.add(this.light);
+    // дымок после громких хлопков
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), rg = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    rg.addColorStop(0, 'rgba(255,255,255,0.8)'); rg.addColorStop(0.5, 'rgba(255,255,255,0.35)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+    const st = new THREE.CanvasTexture(cv);
+    this.smoke = Array.from({ length: 8 }, () => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: st, color: 0x55524e, transparent: true, opacity: 0, depthWrite: false })); sp.visible = false; scene.add(sp); return { sp, t: 9, v: new THREE.Vector3() }; });
+    this.si = 0;
   },
   rig(c) {   // языки пламени на патрубках этой машины (один раз на модель)
     if (c.userData.fire) return c.userData.fire;
     const E = EXH[save.car] || { x: [0.5, -0.5], y: 0.3 }, L = c.userData.len, list = [];
     for (const x of E.x) {
-      const m = new THREE.Mesh(this.geo, this.mat); m.frustumCulled = false; m.renderOrder = 5; m.visible = false;
+      const mat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uK: { value: 0 }, uSeed: { value: Math.random() }, uNos: { value: 0 }, uLen: { value: 1 } }, vertexShader: FIRE_VS, fragmentShader: FIRE_FS, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+      const m = new THREE.Mesh(this.geo, mat); m.frustumCulled = false; m.renderOrder = 5; m.visible = false; m.userData.k = 0; m.userData.len = 1;
       if (E.side) { m.position.set(x, E.y, E.z); m.rotation.y = x > 0 ? -Math.PI / 2 : Math.PI / 2; }   // вбок из-под порога
       else m.position.set(x, E.y, -L / 2 + 0.06);
       (c.userData.body || c).add(m); list.push(m);
     }
     return (c.userData.fire = list);
   },
+  // хлопок в одной трубе: новая форма, длина и сила
+  pop(m, k) { const u = m.userData; u.k = Math.max(u.k, k); u.len = 0.55 + Math.random() * 0.45; m.material.uniforms.uSeed.value = Math.random() * 10; if (k > 0.8) this.puff(m); },
+  puff(m) { const S = this.smoke[this.si++ % this.smoke.length]; m.getWorldPosition(S.sp.position); S.t = 0; S.sp.visible = true; S.v.set(0, 0.6, 0).add(V1.set(0, 0, -1.2).transformDirection(m.matrixWorld)); },
   update(dt, P, on) {
-    if (!this.tex) this.init();
-    const list = car ? this.rig(car) : [];
+    if (!this.geo) this.init();
+    const list = car ? this.rig(car) : []; this.t += dt;
     const thr = on ? P.thr : 0, nitro = on && input.nitro && P.nitroOK && P.thr > 0.5;
-    if (on && this.pThr > 0.6 && thr < 0.15 && P.rpm > 3800) { this.burst = 0.7 + Math.random() * 0.5; this.popT = 0; }   // сбросил газ на высоких — серия хлопков
-    if (on && P.gear > this.pGear && this.pGear && thr > 0.7 && P.rpm > 4500) this.k = Math.max(this.k, 0.9);              // переключение на полном газу — «выстрел»
+    if (on && this.pThr > 0.6 && thr < 0.15 && P.rpm > 3800) { this.burst = 0.8 + Math.random() * 0.6; this.popT = 0; }   // сбросил газ на высоких — серия хлопков
+    if (on && P.gear > this.pGear && this.pGear && thr > 0.7 && P.rpm > 4500) for (const m of list) this.pop(m, 1.1);       // переключение на полном газу — «выстрел» из всех труб
     this.pThr = thr; this.pGear = P.gear;
-    if (this.burst > 0) { this.burst -= dt; this.popT -= dt; if (this.popT <= 0) { this.popT = 0.05 + Math.random() * 0.17; if (Math.random() < 0.7) this.k = Math.max(this.k, 0.45 + Math.random() * 0.6); } }
-    if (nitro) this.k = Math.max(this.k, 0.55 + Math.random() * 0.25);
-    this.k = Math.max(0, this.k - dt * 9);
-    const k = on ? this.k : 0;
-    for (const m of list) {
-      m.visible = k > 0.03;
-      if (m.visible) { const len = (0.15 + k * 0.4) * (0.8 + Math.random() * 0.4), w = (0.08 + k * 0.07) * (0.85 + Math.random() * 0.3); m.scale.set(w, w, len); m.rotation.z = Math.random() * 3; }
+    if (this.burst > 0 && list.length) {   // нерегулярные хлопки: то одна труба, то другая; иногда — дуплетом
+      this.burst -= dt; this.popT -= dt;
+      if (this.popT <= 0) { this.popT = 0.035 + Math.random() * 0.15; const m = list[Math.floor(Math.random() * list.length)], big = Math.random() < 0.18; this.pop(m, big ? 1 : 0.4 + Math.random() * 0.4); if (big && list.length > 1) this.pop(list[(list.indexOf(m) + 1) % list.length], 0.7); }
     }
-    // отблеск на асфальте и бампере
-    if (list.length && k > 0.03) { const m = list[0]; m.getWorldPosition(this.light.position); this.light.intensity = k * 3; } else this.light.intensity = 0;
+    this.nos += ((nitro ? 1 : 0) - this.nos) * Math.min(1, dt * 8);
+    let maxK = 0, lm = null;
+    for (const m of list) {
+      const u = m.userData, U = m.material.uniforms;
+      u.k = Math.max(0, u.k - dt * 11);                                   // вспышка гаснет за ~0.1 с
+      const k = on ? Math.max(u.k, this.nos * (0.5 + Math.random() * 0.25)) : 0;
+      m.visible = k > 0.03;
+      if (!m.visible) continue;
+      const nl = this.nos > 0.3 ? 1 : u.len, len = (0.22 + k * 0.55 + this.nos * 0.45) * nl, w = 0.08 + k * 0.08;
+      m.scale.set(w * (0.9 + Math.random() * 0.2), w, len); m.rotation.z = Math.random() * 6.28;
+      U.uT.value = this.t; U.uK.value = k; U.uNos.value = this.nos; U.uLen.value = 0.75 + 0.25 * Math.min(1, k);
+      if (k > maxK) { maxK = k; lm = m; }
+    }
+    // отблеск на асфальте и бампере — мерцает вместе со вспышками
+    if (lm) { lm.getWorldPosition(this.light.position); this.light.intensity = maxK * (3 + Math.random() * 2); } else this.light.intensity = 0;
+    for (const S of this.smoke) { if (S.t > 1.2) { S.sp.visible = false; continue; } S.t += dt; S.sp.position.addScaledVector(S.v, dt); const sc = 0.25 + S.t * 1.4; S.sp.scale.set(sc, sc, 1); S.sp.material.opacity = 0.35 * (1 - S.t / 1.2); }
   },
 };
 
