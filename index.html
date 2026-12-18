@@ -83,7 +83,7 @@
   <div class="m-car">
     <div class="car-sw"><button class="arr" id="car-prev" aria-label="Предыдущая машина"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><div class="plate"><b id="car-name">Mercedes-AMG GT</b><span id="car-sub"></span></div><button class="arr" id="car-next" aria-label="Следующая машина"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
     <div class="paints" id="paints"></div>
-    <button class="bb" id="btn-bounce" hidden>Прыжок · E-Active</button>
+    <div class="m-row"><button class="bb" id="btn-tune"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>Тюнинг</button><button class="bb" id="btn-bounce" hidden>Прыжок · E-Active</button></div>
     <button class="go" id="btn-run">Старт</button>
     <button class="go2" id="btn-world" hidden>Открытый мир</button>
   </div>
@@ -123,13 +123,12 @@
     <div class="row"><button class="btn primary" id="tk-go"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg>Круги на время</button><button class="btn" id="tk-back"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>Назад</button></div>
   </div>
 </section>
-<!-- Тюнинг -->
-<section id="tunem" class="screen sheet" hidden>
-  <div class="card tnc"><span class="c-tag">Тюнинг</span><h2 id="tn-car"></h2>
-    <div class="tn-rows" id="tn-rows"></div>
-    <div class="tn-stats" id="tn-stats"></div>
-    <div class="row"><button class="btn primary" id="tn-done"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>Готово</button><button class="btn" id="tn-reset"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>Сток</button></div>
-  </div>
+<!-- Тюнинг: только машина, крутится на 360°, детали нажимаются -->
+<section id="tunex" class="tx" hidden>
+  <header class="tx-top"><button class="pb" id="tx-back"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>Гараж</button><div class="tx-name"><small>Тюнинг</small><b id="tx-car"></b></div></header>
+  <p class="tx-hint">Крути машину пальцем, щипок — приблизить. Нажми на капот, двери, багажник, колёса или кузов</p>
+  <div class="tx-parts" id="tx-parts"><button data-p="engine">Капот · мотор</button><button data-p="doors">Двери</button><button data-p="trunk">Багажник</button><button data-p="wheel">Колёса</button><button data-p="body">Кузов</button></div>
+  <div class="tx-panel" id="tx-panel" hidden><header><b id="tx-title"></b><button id="tx-x" aria-label="Закрыть">✕</button></header><div class="tx-rows" id="tx-rows"></div><div class="tn-stats tx-stats" id="tx-stats"></div></div>
 </section>
 <section id="wmap" class="wmap" hidden>
   <div class="wm-top"><div><b>Карта мира</b><small>Двигай пальцем, щипок — масштаб, два пальца — поворот. Нажми на место или значок — поедешь туда</small></div><button id="wmap-x">Закрыть</button></div>
@@ -179,6 +178,6 @@
 
 <script>/* если Safari показал старую страницу из кэша — сверяем версию с сервером и открываем свежую */
 (function(){try{fetch('index.html?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/js\/app\.js\?v=(\w+)/),c=document.querySelector('script[src*="js/app.js"]');if(m&&c&&c.src.indexOf(m[1])<0&&!sessionStorage.getItem('upd'+m[1])){sessionStorage.setItem('upd'+m[1],'1');location.replace(location.pathname+'?v='+m[1]);}}).catch(function(){})}catch(e){}})();</script>
-<script type="module" src="js/app.js?v=3ef4add5"></script>
+<script type="module" src="js/app.js?v=b0126b89"></script>
 </body>
 </html>

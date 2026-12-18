@@ -366,3 +366,39 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 #tk-map { width: 100%; height: auto; background: rgba(255,255,255,0.04); }
 .tk-info { margin: 2px 0; font: 500 13px/1.45 var(--body); color: var(--muted); }
 .tk-best { margin: 0 0 4px; font: 700 13px var(--body); }
+
+/* ---------- тюнинг (режим как в Forza) ---------- */
+.m-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#btn-tune { display: inline-flex; align-items: center; gap: 9px; }
+#btn-tune svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.tx { position: fixed; inset: 0; z-index: 21; pointer-events: none; color: #fff; font-family: var(--body); }
+.tx > * { pointer-events: auto; }
+.tx-top { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 16px; right: 16px; display: flex; align-items: center; gap: 16px; pointer-events: none; }
+.tx-top > * { pointer-events: auto; }
+.tx-top .pb { background: rgba(10,12,16,0.45); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.tx-name small { display: block; font: 800 10px var(--body); letter-spacing: 0.3em; text-transform: uppercase; color: var(--acc, #ff6a12); }
+.tx-name b { font: 700 20px/1.1 var(--display); text-shadow: 0 2px 12px rgba(0,0,0,0.6); }
+.tx-hint { position: absolute; left: 50%; top: max(70px, calc(env(safe-area-inset-top) + 56px)); transform: translateX(-50%); margin: 0; padding: 7px 14px; max-width: calc(100% - 32px); text-align: center; font: 600 12px var(--body); color: rgba(255,255,255,0.85); background: rgba(10,12,16,0.4); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); pointer-events: none; transition: opacity .3s; }
+.tx.sel .tx-hint { opacity: 0; }
+.tx-parts { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 6px; max-width: calc(100% - 24px); overflow-x: auto; scrollbar-width: none; }
+.tx-parts button { flex: none; height: 42px; padding: 0 16px; border: 1px solid rgba(255,255,255,0.3); background: rgba(10,12,16,0.5); color: #fff; font: 700 11px var(--body); letter-spacing: 0.14em; text-transform: uppercase; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.tx-parts button.on { background: #fff; color: #000; }
+.tx-panel { position: absolute; right: 16px; top: max(70px, calc(env(safe-area-inset-top) + 56px)); bottom: 76px; width: min(400px, calc(100% - 32px)); display: flex; flex-direction: column; background: rgba(10,12,16,0.72); border-left: 3px solid var(--acc, #ff6a12); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); overflow: hidden; }
+.tx-panel header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 6px; }
+.tx-panel header b { font: 700 22px var(--display); letter-spacing: 0.04em; }
+.tx-panel header button { width: 36px; height: 36px; color: #fff; font-size: 16px; border: 1px solid rgba(255,255,255,0.25); }
+.tx-rows { display: grid; align-content: start; gap: 14px; padding: 6px 16px 10px; overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; }
+.tx-rows .tn-row { grid-template-columns: 1fr; gap: 6px; }
+.tx-rows .tn-lv { grid-template-columns: repeat(2, 1fr); }
+.tx-rows .tn-lv.sw { grid-template-columns: repeat(2, 1fr); }
+.tx-rows .tn-lv.sw .chip { display: flex; align-items: center; gap: 8px; justify-content: flex-start; text-align: left; }
+.tx-rows .tn-lv.sw .chip i { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--c); border: 1px solid rgba(255,255,255,0.35); }
+.tx-rows .tn-lv.sw .chip.dot { justify-content: center; min-height: 40px; }
+.tx-rows .tn-lv:has(.dot) { grid-template-columns: repeat(5, 1fr); }
+.tx-rows .tn-lv.sw .chip.dot i { width: 24px; height: 24px; }
+.tx-stats { grid-template-columns: repeat(2, 1fr); margin: 0; padding: 10px 16px 14px; border-top: 1px solid rgba(255,255,255,0.08); }
+.tx-stats b { font-size: 17px; }
+@media (max-width: 700px) {
+  .tx-panel { left: 12px; right: 12px; width: auto; top: auto; bottom: 70px; max-height: 42vh; }
+  .tx-stats { grid-template-columns: repeat(4, 1fr); padding: 8px 12px 10px; } .tx-stats b { font-size: 14px; } .tx-stats s { display: none; }
+}
