@@ -6,9 +6,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX, PHOTO } from './textures.js';
 import { SEA_Y } from './road.js';
+import { STEP, sampleLoop } from './tracks.js';
 
 const RAW = [-13.9,3.3,225.7,-29.1,238.3,-33.4,247.9,-43.3,254.4,-56.9,255.6,-70.5,252.1,-84.7,213.7,-247.7,207.2,-265.5,198.2,-278.7,183.2,-291.2,170.6,-297.4,102.7,-318.6,80.2,-330.0,63.4,-341.5,48.2,-355.8,36.7,-369.3,28.2,-380.5,17.9,-405.2,14.2,-424.0,13.9,-444.4,18.0,-468.7,25.7,-494.2,42.6,-559.0,48.6,-607.0,49.2,-641.1,46.2,-670.7,27.4,-822.8,15.0,-918.7,12.5,-929.8,10.2,-938.8,3.0,-948.0,-9.2,-958.2,-16.6,-960.7,-25.1,-961.6,-33.2,-960.3,-41.9,-956.8,-48.4,-950.3,-52.3,-944.2,-57.3,-933.9,-72.2,-889.7,-86.3,-825.6,-206.2,-468.4,-252.9,-330.0,-278.8,-252.9,-298.3,-193.0,-318.5,-118.8,-361.3,18.0,-402.1,141.2,-406.9,153.2,-408.1,162.2,-406.9,167.5,-402.3,172.7,-392.0,173.0,-353.8,168.5,-345.4,168.5,-338.6,176.6,-317.0,258.9,-312.5,274.3,-298.9,308.5,-286.4,332.9,-259.6,371.9,-229.0,407.5,-190.6,440.6,-27.5,569.2,9.6,599.3,38.9,620.2,77.9,645.5,111.4,664.8,165.6,691.0,215.1,713.2,288.6,748.0,320.1,760.7,337.8,760.8,356.6,757.0,373.7,747.1,382.8,738.3,388.8,729.7,394.9,716.9,398.4,704.4,400.4,692.9,398.8,673.7,394.9,659.8,389.4,646.4,381.4,634.4,370.1,623.5,356.0,614.0,341.2,607.5,319.5,604.3,147.9,590.6,126.7,587.8,117.6,585.8,108.0,582.3,15.8,524.7,6.5,517.7,0.2,509.7,-6.5,492.6,-27.9,392.2,-26.5,384.3,-21.6,379.0,-14.1,376.8,62.4,365.4,71.5,361.6,77.2,358.6,83.3,352.4,89.4,340.9,90.8,326.8,91.0,257.3,85.4,245.4,78.5,238.3,68.1,234.3,53.8,231.2,41.4,229.5,24.8,229.0,8.4,230.2,-151.3,254.7,-165.1,255.7,-182.6,255.1,-199.7,252.1,-211.4,248.2,-219.2,241.1,-227.3,232.4,-271.1,152.8,-293.8,116.2,-298.6,105.4,-301.9,91.1,-303.0,78.8,-303.2,64.2,-300.8,54.2,-294.9,46.9,-287.6,43.3,-270.9,40.3];
-const HW = 7.5, Y0 = 0.45, STEP = 2;
+const Y0 = 0.45;
+const BIOME_OK = k => (k === 'yas' || k === 'trkday' ? k : 'trkday');
+export const YAS = { id: 'yas', name: 'Яс-Марина', sub: 'Настоящая схема трассы Формулы-1 в Абу-Даби: 16 поворотов, длинная прямая, шпилька и отель над трассой', light: 'yas', hw: 7.5, yas: true, pts: RAW };
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), rr = (a, b) => a + rnd() * (b - a);
 function canvasTex(w, h, draw, o = {}) {
@@ -29,21 +32,23 @@ function ribbon(S, rows, u0, u1, y0, y1, rep, world = 0) {
 const range = (a, b) => { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; };
 
 export class Track {
-  constructor(scene, road) {
+  constructor(scene, road, def = YAS) {
     this.scene = scene; this.road = road; this.group = new THREE.Group(); this.group.visible = false; scene.add(this.group);
-    this.built = false; this.isTrack = true; this.order = ['yas']; this.key = 'yas'; this.events = []; this.anim = []; this.sea = true; this.noRing = true;
-    this.title = ['Яс-Марина · Абу-Даби', 'Гоночная трасса 5,28 км · закат'];
+    this.def = def; this.id = def.id; this.hw = def.hw || 9; this.yas = !!def.yas;
+    this.built = false; this.isTrack = true; this.key = BIOME_OK(def.light); this.order = [this.key]; this.events = []; this.anim = []; this.sea = true; this.noRing = true;
+    this.title = this.yas ? ['Яс-Марина · Абу-Даби', 'Гоночная трасса 5,28 км · закат'] : [def.name, 'Гоночная трасса'];
+  }
+  // освободить видеопамять (свои трассы пересобираются при каждом выборе)
+  dispose() {
+    this.scene.remove(this.group);
+    this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : []; for (const m of ms) { for (const k of ['map', 'emissiveMap', 'alphaMap']) if (m[k]?.isCanvasTexture) m[k].dispose(); m.dispose(); } });
   }
   // ---------- осевая: сглаженная замкнутая кривая, точки через 2 м ----------
   centerline() {
-    const pts = []; for (let i = 0; i < RAW.length; i += 2) pts.push(new THREE.Vector3(RAW[i], 0, RAW[i + 1]));
-    const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal'), L = curve.getLength(), n = Math.round(L / STEP), sp = curve.getSpacedPoints(n);
-    const S = this.S = []; this.L = n * STEP; this.n = n;
-    for (let i = 0; i < n; i++) S.push({ x: sp[i].x, z: sp[i].z, i, s: i * STEP });
-    for (let i = 0; i < n; i++) { const a = S[(i - 1 + n) % n], b = S[(i + 1) % n], tx = b.x - a.x, tz = b.z - a.z, l = Math.hypot(tx, tz); const p = S[i]; p.tx = tx / l; p.tz = tz / l; p.rx = -p.tz; p.rz = p.tx; }
-    // кривизна (знак: > 0 — поворот вправо) по повороту касательной на ±10 м, сглаженная
-    const k0 = S.map((p, i) => { const a = S[(i - 5 + n) % n], b = S[(i + 5) % n]; return -(a.tx * b.tz - a.tz * b.tx) / 20; });
-    for (let i = 0; i < n; i++) { let s = 0; for (let j = -4; j <= 4; j++) s += k0[(i + j + n) % n]; S[i].k = s / 9; }
+    if (this.S) return;
+    const { S, n, L } = sampleLoop(this.def.pts); this.S = S; this.n = n; this.L = L;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of S) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    this.box = { x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 };
     // сетка для быстрого поиска ближайшей точки осевой
     this.grid = new Map(); const C = 16;
     for (const p of S) { const key = Math.floor(p.x / C) * 10007 + Math.floor(p.z / C); let a = this.grid.get(key); if (!a) this.grid.set(key, a = []); a.push(p.i); }
@@ -59,14 +64,14 @@ export class Track {
   // ---------- отбойники: снаружи поворотов дальше (зона безопасности), не залезают на соседние участки трассы ----------
   walls() {
     const S = this.S, n = this.n, R = new Float32Array(n), Lf = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const k = S[i].k, a = Math.min(1, Math.abs(k) * 55); const out = 10.5 + 15 * a, inn = 10.5 + 1.5 * a; if (k > 0) { R[i] = inn; Lf[i] = out; } else { R[i] = out; Lf[i] = inn; } }
+    for (let i = 0; i < n; i++) { const k = S[i].k, a = Math.min(1, Math.abs(k) * 55); const b0 = this.hw + 3, out = b0 + 15 * a, inn = b0 + 1.5 * a; if (k > 0) { R[i] = inn; Lf[i] = out; } else { R[i] = out; Lf[i] = inn; } }
     const smooth = (A, r, f) => { const B = A.slice(); for (let i = 0; i < n; i++) { let v = f === 'max' ? 0 : 0; for (let j = -r; j <= r; j++) { const x = A[(i + j + n) % n]; v = f === 'max' ? Math.max(v, x) : v + x; } B[i] = f === 'max' ? v : v / (2 * r + 1); } return B; };
     let WR = smooth(smooth(R, 14, 'max'), 8), WL = smooth(smooth(Lf, 14, 'max'), 8);
     // соседние участки трассы: стена не дальше середины между осевыми
     for (let i = 0; i < n; i++) { const p = S[i], C = 16, gx = Math.floor(p.x / C), gz = Math.floor(p.z / C);
       for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) { const a = this.grid.get((gx + dx) * 10007 + gz + dz); if (!a) continue;
         for (const j of a) { const di = Math.abs(i - j); if (Math.min(di, n - di) < 45) continue; const q = S[j], ddx = q.x - p.x, ddz = q.z - p.z, al = ddx * p.tx + ddz * p.tz; if (Math.abs(al) > 30) continue;
-          const lat = ddx * p.rx + ddz * p.rz, lim = Math.max(HW + 1.6, Math.abs(lat) / 2 - 0.6); if (lat > 0) WR[i] = Math.min(WR[i], lim); else WL[i] = Math.min(WL[i], lim); } } }
+          const lat = ddx * p.rx + ddz * p.rz, lim = Math.max(this.hw + 1.6, Math.abs(lat) / 2 - 0.6); if (lat > 0) WR[i] = Math.min(WR[i], lim); else WL[i] = Math.min(WL[i], lim); } } }
     for (const [a, b] of this.tight || []) for (let i = a; i <= b; i++) { const j = (i + n) % n; WR[j] = Math.min(WR[j], 12); WL[j] = Math.min(WL[j], 12); }
     this.WR = smooth(WR, 3); this.WL = smooth(WL, 3);
   }
@@ -74,19 +79,27 @@ export class Track {
   build(renderer) {
     if (this.built) return; this.built = true; const t0 = performance.now(); seed = 11;
     this.centerline();
-    this.hotelI = this.near(-110, 252).i; this.tight = [[this.hotelI - 40, this.hotelI + 40]];
+    if (this.yas) { this.hotelI = this.near(-110, 252).i; this.tight = [[this.hotelI - 40, this.hotelI + 40]]; }
     this.walls();
-    this.buildSurface(); this.buildWalls(); this.buildGround(); this.buildHotel(); this.buildStands(); this.buildPits(); this.buildPoles(); this.buildPalms(); this.buildSkyline(); this.buildMarina();
-    this.lines = [{ pts: this.S.filter((p, i) => i % 4 === 0).flatMap(p => [p.x, p.z]), closed: true, name: 'Яс-Марина' }];
+    this.buildSurface(); this.buildWalls(); this.buildGround(); if (this.yas) this.buildHotel(); this.buildStands(); if (this.clearAt(this.n - 70, this.n + 90, 1, 36)) this.buildPits(); this.buildPoles(); this.buildPalms(); this.buildSkyline(); if (this.yas) this.buildMarina();
+    this.lines = [{ pts: this.S.filter((p, i) => i % 4 === 0).flatMap(p => [p.x, p.z]), closed: true, name: this.def.name }];
     const st = this.S[this.n - 6]; this.marina = { x: st.x, z: st.z };
     const lab = (i, name, kind = 'poi') => { const p = this.S[(i + this.n) % this.n]; return { name, x: p.x, z: p.z, kind }; };
-    this.labels = [lab(0, 'Старт / финиш'), lab(this.hotelI, 'Отель над трассой'), lab(this.near(-400, 160).i, 'Шпилька'), { name: 'Марина', x: this.marinaC.x, z: this.marinaC.z, kind: 'lake' }];
+    this.labels = [lab(0, 'Старт / финиш')];
+    if (this.yas) this.labels.push(lab(this.hotelI, 'Отель над трассой'), lab(this.near(-400, 160).i, 'Шпилька'), { name: 'Марина', x: this.marinaC.x, z: this.marinaC.z, kind: 'lake' });
     this.group.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.receiveShadow = true; });
     this.ms = performance.now() - t0;
   }
   mat(o) { const m = new THREE.MeshStandardMaterial(o); return m; }
+  // свободно ли место сбоку от участка i0..i1 (на расстоянии до w м за отбойником) — не залезет ли постройка на другой участок трассы
+  clearAt(i0, i1, sd, w) {
+    const n = this.n;
+    for (let i = i0; i <= i1; i += 4) { const j = ((i % n) + n) % n, p = this.S[j];
+      for (const e of [2, w * 0.5, w]) { const l = sd * ((sd > 0 ? this.WR : this.WL)[j] + e), q = this.near(p.x + p.rx * l, p.z + p.rz * l), di = Math.abs(q.i - j); if (Math.min(di, n - di) > 25 && q.d < this.hw + 4 + w) return false; } }
+    return true;
+  }
   buildSurface() {
-    const S = this.S, n = this.n, all = range(0, n), G = this.group;
+    const S = this.S, n = this.n, all = range(0, n), G = this.group, HW = this.hw;
     // асфальт трассы: тёмный, мелкое зерно, белые линии по краям
     const at = canvasTex(256, 1024, (g, w, h) => { g.fillStyle = '#2e2f33'; g.fillRect(0, 0, w, h); grain(g, w, h, 26000, 0.13); for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(w * 0.3 + Math.random() * w * 0.4, Math.random() * h, 2 + Math.random() * 8, 30 + Math.random() * 120); } g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(w * 0.42, 0, w * 0.16, h);
       g.fillStyle = '#e8e8e4'; g.fillRect(w * 0.012, 0, w * 0.022, h); g.fillRect(w * 0.966, 0, w * 0.022, h); });
@@ -109,14 +122,14 @@ export class Track {
     const sf = ribbon(S, [n - 1, n], () => -HW, () => HW, Y0 + 0.02, Y0 + 0.02, 2); const uvA = sf.attributes.uv; for (let q = 0; q < uvA.count; q++) uvA.setY(q, q < 2 ? 0 : 1);
     G.add(new THREE.Mesh(sf, this.mat({ map: ct, roughness: 0.7, ...po })));
     const gt = canvasTex(128, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#f0f0ec'; g.fillRect(8, 6, w - 16, 10); g.fillRect(8, 6, 10, 60); g.fillRect(w - 18, 6, 10, 60); }); gt.wrapS = gt.wrapT = THREE.ClampToEdgeWrapping;
-    const slots = []; for (let q = 0; q < 12; q++) { const p = S[n - 5 - q * 4], lat = q % 2 ? 3.4 : -3.4, gq = new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2).rotateY(Math.atan2(p.tx, p.tz) + Math.PI); gq.translate(p.x + p.rx * lat, Y0 + 0.022, p.z + p.rz * lat); slots.push(gq); }
+    const slots = []; for (let q = 0; q < 12; q++) { const p = S[n - 5 - q * 4], lat = (q % 2 ? 1 : -1) * Math.min(3.4, HW * 0.46), gq = new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2).rotateY(Math.atan2(p.tx, p.tz) + Math.PI); gq.translate(p.x + p.rx * lat, Y0 + 0.022, p.z + p.rz * lat); slots.push(gq); }
     G.add(new THREE.Mesh(mergeGeometries(slots), this.mat({ map: gt, transparent: true, alphaTest: 0.4, roughness: 0.7, ...po })));
-    this.grid0 = [...Array(12)].map((_, q) => ({ i: n - 5 - q * 4 - 1, lat: q % 2 ? 3.4 : -3.4 }));
+    this.grid0 = [...Array(12)].map((_, q) => ({ i: n - 5 - q * 4 - 1, lat: (q % 2 ? 1 : -1) * Math.min(3.4, HW * 0.46) }));
   }
   buildWalls() {
     const S = this.S, n = this.n, all = range(0, n), G = this.group;
     // бетонный отбойник: на внутренней стороне — рекламные щиты игры
-    const ads = [['ШАШКОМАНИЯ', '#d2151b'], ['ЯС-МАРИНА', '#0d3b66'], ['АБУ-ДАБИ', '#1a1a1a'], ['ШАШКИ МАНИЯ', '#e85d04']];
+    const ads = this.yas ? [['ШАШКОМАНИЯ', '#d2151b'], ['ЯС-МАРИНА', '#0d3b66'], ['АБУ-ДАБИ', '#1a1a1a'], ['ШАШКИ МАНИЯ', '#e85d04']] : [['ШАШКОМАНИЯ', '#d2151b'], [this.def.name.toUpperCase().slice(0, 16), '#0d3b66'], ['ОНЛАЙН-ГОНКИ', '#1a1a1a'], ['ШАШКИ МАНИЯ', '#e85d04']];
     const wt = canvasTex(2048, 64, (g, w, h) => { g.fillStyle = '#b9b6ae'; g.fillRect(0, 0, w, h); grain(g, w, h, 9000, 0.12);
       ads.forEach(([t, c], k) => { const x0 = k * w / 4 + 20, ww = w / 4 - 40; g.fillStyle = c; g.fillRect(x0, 8, ww, h - 16); g.fillStyle = '#fff'; g.font = 'italic 900 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x0 + ww / 2, h / 2 + 1); }); });
     const cm = this.mat({ map: wt, roughness: 0.85 }), ct = this.mat({ color: 0x9d9a92, roughness: 0.9 });
@@ -149,6 +162,7 @@ export class Track {
   groundH(x, z) {
     const d = this.dist(x, z);
     let land = 1 - ss(380, 470, d + 40 * Math.sin(x * 0.006) * Math.cos(z * 0.005));
+    if (!this.yas) return SEA_Y - 3.5 + (Y0 - 0.06 - SEA_Y + 3.5) * land;
     land = Math.max(land, 1 - ss(330, 420, Math.hypot((x - 900) * 0.9, z + 620)));   // парк развлечений на северо-востоке
     const mc = this.marinaC, me = Math.hypot((x - mc.x) / mc.ax, (z - mc.z) / mc.az);
     const wet = (1 - ss(0.85, 1.05, me)) * ss(26, 40, d);
@@ -157,14 +171,15 @@ export class Track {
   }
   buildGround() {
     // марина — в свободном месте у отеля, между секциями трассы
-    let best = null; for (let k = 0; k < 400; k++) { const x = -260 + rnd() * 260, z = 260 + rnd() * 220, d = this.dist(x, z); if (!best || d > best.d) best = { x, z, d }; }
-    this.marinaC = { x: best.x, z: best.z, ax: Math.max(40, best.d + 20), az: Math.max(30, best.d) };
-    const X0 = -1500, X1 = 1600, Z0 = -1700, Z1 = 1500, C = 12, nx = Math.round((X1 - X0) / C), nz = Math.round((Z1 - Z0) / C);
+    if (this.yas) { let best = null; for (let k = 0; k < 400; k++) { const x = -260 + rnd() * 260, z = 260 + rnd() * 220, d = this.dist(x, z); if (!best || d > best.d) best = { x, z, d }; }
+      this.marinaC = { x: best.x, z: best.z, ax: Math.max(40, best.d + 20), az: Math.max(30, best.d) }; }
+    const B = this.box, [X0, X1, Z0, Z1] = this.yas ? [-1500, 1600, -1700, 1500] : [B.x0 - 600, B.x1 + 600, B.z0 - 600, B.z1 + 600], C = this.yas ? 12 : 10, nx = Math.round((X1 - X0) / C), nz = Math.round((Z1 - Z0) / C);
     const g = new THREE.PlaneGeometry(X1 - X0, Z1 - Z0, nx, nz).rotateX(-Math.PI / 2); g.translate((X0 + X1) / 2, 0, (Z0 + Z1) / 2);
     const p = g.attributes.position, uv = g.attributes.uv;
     for (let q = 0; q < p.count; q++) { const x = p.getX(q), z = p.getZ(q); p.setY(q, this.groundH(x, z)); uv.setXY(q, x / 16, z / 16); }
     g.computeVertexNormals();
-    const m = this.mat({ map: PHOTO.sand_d || null, normalMap: PHOTO.sand_n || null, color: 0xf0dcc0, roughness: 0.95 });
+    const grass = !this.yas && this.key === 'trkday' && PHOTO.grass_d, gm = grass ? PHOTO.grass_d.clone() : null; if (gm) { gm.wrapS = gm.wrapT = THREE.RepeatWrapping; gm.needsUpdate = true; }
+    const m = grass ? this.mat({ map: gm, color: 0xc8d8a8, roughness: 0.95 }) : this.mat({ map: PHOTO.sand_d || null, normalMap: PHOTO.sand_n || null, color: 0xf0dcc0, roughness: 0.95 });
     const mesh = new THREE.Mesh(g, m); this.group.add(mesh);
   }
   // ---------- отель над трассой: две башни, мост, сетчатый купол с подсветкой ----------
@@ -217,10 +232,18 @@ export class Track {
       roof.push(ribbon(S, range(i0, i1), sd > 0 ? i => off(i) - 1.5 : i => -(off(i) + rows * 0.85), sd > 0 ? i => off(i) + rows * 0.85 : i => -(off(i) - 1.5), top + 5.5, top + 5.5, 6));
     };
     const at = (x, z) => this.near(x, z).i;
+    if (!this.yas) {   // своя трасса: главная трибуна у старта (напротив боксов) и трибуны снаружи самых крутых поворотов, где есть место
+      const used = []; const tryStand = (i0, i1, sd, rows) => { if (used.some(([a, b]) => i1 > a - 30 && i0 < b + 30)) return false; if (!this.clearAt(i0, i1, sd, rows * 0.85 + 8)) return false; stand(i0, i1, sd, rows); used.push([i0, i1]); return true; };
+      tryStand(n - 80, n + 50, -1, 16) || tryStand(n - 60, n + 30, -1, 10);
+      const cand = []; for (let i = 0; i < n; i += 10) cand.push(i); cand.sort((p, q) => Math.abs(S[q].k) - Math.abs(S[p].k));
+      let c = 0; for (const i of cand) { if (c >= 3 || Math.abs(S[i].k) < 1 / 300) break; if (tryStand(i - 35, i + 35, -Math.sign(S[i].k) || 1, 12)) c++; }
+      if (!seat.length) return;
+    } else {
     const a = at(120, -12); stand(a - 80, a + 50, -1, 18);                 // главная трибуна напротив боксов
     const hp = at(-400, 160), ks = Math.sign(S[hp].k) || 1; stand(hp - 30, hp + 26, -ks, 14);   // у шпильки
     const bs = at(-190, -560); stand(bs - 70, bs + 70, 1, 14);             // на длинной прямой
     const t1 = at(250, -120); stand(t1 - 40, t1 + 30, -Math.sign(S[t1].k) || 1, 12);
+    }
     for (const g of seat) { const u = g.attributes.uv; for (let q = 0; q < u.count; q++) u.setXY(q, Math.floor(q / 2) * STEP / 10, q % 2); }
     const sm = new THREE.Mesh(mergeGeometries(seat), this.mat({ map: crowd, roughness: 0.85, side: THREE.DoubleSide })); this.group.add(sm);
     const bm = new THREE.Mesh(mergeGeometries(back), this.mat({ color: 0xe8e6e0, roughness: 0.8, side: THREE.DoubleSide })); bm.castShadow = true; this.group.add(bm);
@@ -228,7 +251,7 @@ export class Track {
   }
   // ---------- боксы: пит-лейн, гаражи, башня дирекции ----------
   buildPits() {
-    const S = this.S, n = this.n, i0 = n - 70, i1 = n + 90, sd = 1, off = i => this.WR[i % n];
+    this.pits = true; const S = this.S, n = this.n, i0 = n - 70, i1 = n + 90, sd = 1, off = i => this.WR[i % n];
     const pl = this.mat({ color: 0x4a4b50, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     this.group.add(new THREE.Mesh(ribbon(S, range(i0, i1), i => off(i) + 0.5, i => off(i) + 13, Y0 - 0.01, Y0 - 0.01, 1, 8), pl));
     const gt = canvasTex(1024, 128, (g, w, h) => { g.fillStyle = '#e9e9e6'; g.fillRect(0, 0, w, h); for (let k = 0; k < 8; k++) { const x = k * 128 + 10; g.fillStyle = '#25272c'; g.fillRect(x, 40, 108, 88); g.fillStyle = '#3a3d44'; for (let y = 44; y < 128; y += 8) g.fillRect(x + 4, y, 100, 3); g.fillStyle = '#d2151b'; g.fillRect(x, 26, 108, 10); g.fillStyle = '#fff'; g.font = '700 16px system-ui'; g.fillText(String(k + 1), x + 4, 22); } g.fillStyle = '#5c7891'; g.fillRect(0, 0, w, 18); });
@@ -253,19 +276,22 @@ export class Track {
   buildPalms() {
     const kit = this.road.palmKit?.(); if (!kit) return;
     const S = this.S, n = this.n, list = [];
-    for (let i = n - 70; i < n + 90; i += 9) { const p = S[i % n], w = this.WR[i % n] + 38 + rnd() * 6; list.push([p.x + p.rx * w, p.z + p.rz * w]); }
-    for (let i = this.hotelI - 60; i < this.hotelI + 60; i += 7) for (const sd of [1, -1]) { const p = S[(i + n) % n], w = sd * (48 + rnd() * 10); list.push([p.x + p.rx * w, p.z + p.rz * w]); }
+    if (this.pits) for (let i = n - 70; i < n + 90; i += 9) { const p = S[i % n], w = this.WR[i % n] + 38 + rnd() * 6; list.push([p.x + p.rx * w, p.z + p.rz * w]); }
+    if (this.yas) for (let i = this.hotelI - 60; i < this.hotelI + 60; i += 7) for (const sd of [1, -1]) { const p = S[(i + n) % n], w = sd * (48 + rnd() * 10); list.push([p.x + p.rx * w, p.z + p.rz * w]); }
     for (let k = 0; k < 200; k++) { const i = Math.floor(rnd() * n), sd = rnd() < 0.5 ? 1 : -1, p = S[i], w = sd * ((sd > 0 ? this.WR : this.WL)[i] + 8 + rnd() * 30), x = p.x + p.rx * w, z = p.z + p.rz * w, q = this.near(x, z); if (q.d < (q.lat > 0 ? this.WR[q.i] : this.WL[q.i]) + 5) continue; if (this.groundH(x, z) < Y0 - 0.2) continue; list.push([x, z]); }
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), O = new THREE.Vector3();
     for (const [g, m] of kit) { const im = new THREE.InstancedMesh(g, m, list.length); list.forEach(([x, z], k) => { const s = 0.9 + ((k * 7919) % 100) / 250; M.compose(V.set(x, Y0 - 0.05, z), Q.setFromAxisAngle(U, k * 2.3), O.set(s, s, s)); im.setMatrixAt(k, M); }); im.castShadow = true; this.group.add(im); }
   }
   // ---------- город на горизонте и парк развлечений ----------
   buildSkyline() {
-    const list = []; for (let k = 0; k < 90; k++) { const a = rr(-0.4, 1.9) + Math.PI, r = rr(2300, 4600); list.push([Math.sin(a) * r * 1.1 - 600, Math.cos(a) * r + 900, rr(14, 34), rr(50, k % 7 ? 160 : 290)]); }
-    for (let k = 0; k < 30; k++) { const a = rr(-1.2, 0.3), r = rr(1700, 2600); list.push([Math.sin(a) * r, -Math.cos(a) * r - 300, rr(16, 30), rr(30, 90)]); }
+    const list = [];
+    if (this.yas) { for (let k = 0; k < 90; k++) { const a = rr(-0.4, 1.9) + Math.PI, r = rr(2300, 4600); list.push([Math.sin(a) * r * 1.1 - 600, Math.cos(a) * r + 900, rr(14, 34), rr(50, k % 7 ? 160 : 290)]); }
+      for (let k = 0; k < 30; k++) { const a = rr(-1.2, 0.3), r = rr(1700, 2600); list.push([Math.sin(a) * r, -Math.cos(a) * r - 300, rr(16, 30), rr(30, 90)]); } }
+    else { const B = this.box; for (let k = 0; k < 110; k++) { const a = rr(-1.3, 1.3) + 0.8, r = B.r + rr(1400, 3600); list.push([B.cx + Math.sin(a) * r, B.cz + Math.cos(a) * r, rr(14, 34), rr(40, k % 7 ? 150 : 260)]); } }
     const g = this.facade(1, 1, 1, 0.12); const m = this.mat({ map: TEX.facade, emissiveMap: TEX.facadeLit, emissive: 0xffd9a8, emissiveIntensity: 0.55, roughness: 0.5, metalness: 0.4 });
     const im = new THREE.InstancedMesh(g, m, list.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), O = new THREE.Vector3();
     list.forEach(([x, z, w, h], k) => { M.compose(V.set(x, SEA_Y, z), Q.setFromAxisAngle(U, rr(0, 3)), O.set(w, h, w * rr(0.7, 1.3))); im.setMatrixAt(k, M); }); this.group.add(im);
+    if (!this.yas) return;
     // красная крыша огромного парка развлечений на северо-востоке
     const rg = new THREE.SphereGeometry(1, 64, 16, 0, Math.PI * 2, 0, Math.PI / 2); rg.scale(330, 42, 210); rg.translate(900, Y0 - 2, -620);
     const fg = new THREE.CylinderGeometry(40, 6, 60, 32, 1, true); fg.translate(900, Y0 + 40, -620);

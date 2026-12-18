@@ -95,6 +95,12 @@ export const BIOMES = {
     fog: [0xe0a888, 650, 5200], sky: { turbidity: 5.5, rayleigh: 2.3 }, exposure: 0.82, bloom: 0.38, gl: ['sand', 'dryground', 'concrete', 'rocks'], tint: 0xe8d0a8,
     ground: [0xc8a878, 0xb89868, 0xa88858], wet: 0, seaColor: 0x1d6a78, traffic: 0, lamps: 0, rails: false,
   },
+  // гоночные трассы днём: ясное небо, мягкое солнце, зелёная трава вокруг
+  trkday: {
+    name: 'Гоночная трасса', like: 'coast', clouds: [0.25, 0.4], night: false, sun: [48, 200], sunColor: 0xfff2de, sunI: 3.3, hemi: [0xcfe4ff, 0x56603e, 0.85],
+    fog: [0xc4d8ea, 700, 5400], sky: { turbidity: 2.4, rayleigh: 1.3 }, exposure: 0.84, bloom: 0.2, gl: ['grass', 'dryground', 'concrete', 'rocks'], tint: 0xd2ebb0,
+    ground: [0x7f9a52, 0x8a9a5a, 0x6f8a48], wet: 0, seaColor: 0x2a8796, traffic: 0, lamps: 0, rails: false,
+  },
   world: {
     name: 'Альпы', like: 'coast', clouds: [0.3, 0.42], night: false, sun: [40, 215], sunColor: 0xfff4e2, sunI: 3.4, hemi: [0xd4e8ff, 0x4f5a3a, 0.85],
     fog: [0xc6d9ea, 700, 5200], sky: { turbidity: 2.2, rayleigh: 1.25 }, exposure: 0.84, bloom: 0.2, gl: ['grass', 'grassrock', 'snow', 'rocks'], tint: 0xd2ebb0,
