@@ -1523,6 +1523,9 @@ const CAMS = [
 const SEAT = {
   porsche: { side: 0.37, y: 1.04, z: -0.4 }, sf90: { side: 0.38, y: 0.95, z: -0.32 }, f812: { side: 0.38, y: 1.05, z: -0.62 },
   batur: { side: 0.4, y: 1.1, z: -0.25 }, brabus: { side: 0.4, y: 1.1, z: -0.33 }, bentayga: { side: 0.42, y: 1.36, z: -0.15 },
+  bmw: { side: 0.38, y: 1.1, z: -0.22 }, maybach: { side: 0.4, y: 1.4, z: -0.02 }, g63: { side: 0.4, y: 1.5, z: -0.12 },
+  smaybach: { side: 0.4, y: 1.17, z: 0.0 }, e63: { side: 0.38, y: 1.1, z: -0.15 }, gle: { side: 0.4, y: 1.34, z: -0.02 },
+  m6: { side: 0.38, y: 1.07, z: -0.25 }, m5: { side: 0.38, y: 1.17, z: -0.25 }, m5cs: { side: 0.38, y: 1.16, z: -0.12 }, x7: { side: 0.4, y: 1.4, z: -0.15 },
 };
 const camOK = i => !CAMS[i].seat || !!SEAT[save.car];
 save.cam = (save.cam | 0) % CAMS.length;

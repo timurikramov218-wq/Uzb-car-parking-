@@ -546,6 +546,7 @@ export function buildM6(id = 'm6', len = 4.9) {
     else if (n === 'Meshesuntitledlight0881Mtl') { m.roughness = 0.1; K.lights.push(o); }
     else if (n === 'Meshescoloured0151Mtl') { m.color.setRGB(0.04, 0.16, 0.75); m.metalness = 0.3; m.roughness = 0.35; }   // синие суппорты M
     else if (n === 'Mesheswheel1Mtl') { m.envMapIntensity = 1.3; }
+    if (n === 'Meshesuntitledint0101Mtl') m.emissiveIntensity = Math.min(m.emissiveIntensity, 1.3);   // экран iDrive светил как прожектор
   }));
 }
 
@@ -580,6 +581,7 @@ export function buildX7(id = 'x7', len = 5.18) {
     else if (n === 'inmx7m60i_black') { m.roughness = 0.3; m.metalness = 0.3; }
     else if (/^mm_tire/.test(n)) { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
     else if (m.roughness > 0.9) m.roughness = 0.6;
+    if (n === 'inmx7m60i_wheel_03a') { m.roughness = 0.34; m.envMapIntensity = 0.55; }   // хром руля: из салона слепил бликом
   }));
 }
 
@@ -704,6 +706,8 @@ export function buildMaybach(id = 'maybach', len = 5.21) {
     else if (/^Scene_-_Root/.test(n)) { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
     else if (/^amdb11_brake/.test(n)) { m.metalness = 0.85; m.roughness = 0.38; }
     else if (m.roughness > 0.9) m.roughness = 0.6;
+    if (n === 'gls_kaki.025') { m.roughness = 0.32; m.envMapIntensity = 0.55; }   // хром руля — без слепящего блика из салона
+    if (/^gls_carbonn/.test(n)) { m.roughness = Math.max(m.roughness, 0.35); m.metalness = Math.min(m.metalness, 0.6); }
     if (m.transparent && m.opacity < 0.05) o.visible = false;   // служебные пустые слои
   });
 }
