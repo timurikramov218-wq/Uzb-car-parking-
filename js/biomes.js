@@ -72,7 +72,7 @@ export const BIOMES = {
   tropics: {
     name: 'Тропики', like: 'coast', tropic: true, dens: 120, tint: 0xd2efb0, clouds: [0.45, 0.25], night: false, sun: [55, 200], sunColor: 0xfff4dc, sunI: 3.5, hemi: [0xcfeaff, 0x3f6a38, 0.85],
     fog: [0xbfe2ea, 280, 2800], sky: { turbidity: 3, rayleigh: 1.1 }, exposure: 0.82, bloom: 0.22,
-    ground: [0x3f8a2e, 0x5fa33a, 0xe8dcb0], wet: 0.75, curve: 0.003, grade: 0.012, traffic: 0.9, lamps: 0, rails: true, sea: true, seaColor: 0x1f8f9a,
+    ground: [0x3f8a2e, 0x5fa33a, 0xe8dcb0], wet: 0.75, curve: 0.003, grade: 0.012, traffic: 0.9, lamps: 0, rails: true, sea: true, seaColor: 0x0a5a8c,
   },
   ocean: {
     name: 'Мост через океан', like: 'coast', ocean: true, dens: 6, clouds: [0.35, 0.5], night: false, sun: [26, 235], sunColor: 0xfff0d8, sunI: 3.2, hemi: [0xcfe2ff, 0x2f4a66, 0.8],

@@ -1676,6 +1676,81 @@ function updateCamera(dt) {
 // ---------- свет по биому ----------
 const sunDir = new THREE.Vector3(); const WCOL = new THREE.Color();
 const biomeW = (s, k) => { if (WM) return 0; const b = biomeAt(s, ORDER); return (b.a === k ? 1 - b.t : 0) + (b.b === k ? b.t : 0); };
+// ---------- море у дороги: прозрачное мелководье (видно песок), бирюза → синева на глубине, волны, блики, пена у берега ----------
+const SHALLOW = { tropics: 0x14c4c4, coast: 0x219a98, ocean: 0x1b9ab8, yas: 0x1ab8b4 };
+const SEA_D = 2400, seaRT = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer: true }), seaCam = new THREE.OrthographicCamera(-SEA_D / 2, SEA_D / 2, SEA_D / 2, -SEA_D / 2, 1, 801);
+seaCam.up.set(0, 0, -1); const seaCap = { t: -99, x: 1e9, z: 1e9 }, seaHS = new THREE.Scene();
+seaHS.overrideMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+const seaCC = new THREE.Color();
+// высота земли вокруг игрока — снимок сверху (только рельеф, без деревьев и машин)
+function seaDepthCapture(px, pz, t) {
+  seaCap.t = t; seaCap.x = px; seaCap.z = pz;
+  seaCam.position.set(px, 500, pz); seaCam.lookAt(px, 0, pz); seaCam.updateMatrixWorld(); seaCam.updateProjectionMatrix();
+  const moved = []; for (const g of road.chunks.values()) for (const m of g.children) if (m.userData.ground) moved.push([m, g]);
+  for (const [m] of moved) seaHS.add(m);
+  const a = renderer.getClearAlpha(); renderer.getClearColor(seaCC); const rt = renderer.getRenderTarget();
+  renderer.setRenderTarget(seaRT); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(seaHS, seaCam);
+  renderer.setRenderTarget(rt); renderer.setClearColor(seaCC, a);
+  for (const [m, g] of moved) g.add(m);
+  const u = sea.material.uniforms; u.uDMat.value.multiplyMatrices(seaCam.projectionMatrix, seaCam.matrixWorldInverse);
+}
+function makeSeaMat() {
+  const m = new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uT: { value: 0 }, tNorm: { value: null }, tDep: { value: null }, uDMat: { value: new THREE.Matrix4() }, uUseD: { value: 0 }, uSeaY: { value: SEA_Y },
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(1, 1, 1) }, uSunI: { value: 1 }, uAmb: { value: new THREE.Color(0.5, 0.55, 0.6) }, uSky: { value: new THREE.Color(0xbfe2ea) },
+      uDeep: { value: new THREE.Color(0x1c4a66) }, uShallow: { value: new THREE.Color(0x5ee6d2) } }]),
+    vertexShader: `varying vec3 vW;
+      #include <fog_pars_vertex>
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+      }`,
+    fragmentShader: `#include <packing>
+      uniform sampler2D tNorm, tDep; uniform mat4 uDMat; uniform float uT, uSunI, uUseD, uSeaY; uniform vec3 uSunDir, uSunC, uAmb, uSky, uDeep, uShallow;
+      varying vec3 vW;
+      #include <fog_pars_fragment>
+      vec3 wv(vec2 p, float s, vec2 v) { return texture2D(tNorm, p * s + uT * v).xyz * 2.0 - 1.0; }
+      void main() {
+        vec3 V = cameraPosition - vW; float dist = length(V); V /= dist; vec2 p = vW.xz;
+        // волны: четыре слоя разного масштаба и направления
+        vec2 s = wv(p, 0.012, vec2(0.0036, 0.0027)).xy * 0.5 + wv(p, 0.037, vec2(-0.0041, 0.0062)).xy * 0.33 + wv(p, 0.093, vec2(0.0088, -0.0049)).xy * 0.22 + wv(p, 0.27, vec2(-0.013, -0.01)).xy * 0.13;
+        float near = 1.0 - smoothstep(40.0, 1600.0, dist), amp = 0.06 + 0.24 * near;
+        vec3 N = normalize(vec3(s.x * amp, 1.0, s.y * amp));
+        // глубина: высота дна из снимка сверху
+        float dp = uUseD > 0.5 ? 5.0 : 30.0;
+        if (uUseD > 0.5) { vec4 c = uDMat * vec4(vW.x, uSeaY, vW.z, 1.0); vec2 uv = c.xy * 0.5 + 0.5;
+          vec2 eu = min(uv, 1.0 - uv); float ek = smoothstep(0.0, 0.2, min(eu.x, eu.y));
+          if (ek > 0.0) { float d = unpackRGBAToDepth(texture2D(tDep, uv)); float h = 500.0 - (1.0 + d * 800.0); dp = mix(5.0, d > 0.995 ? 5.0 : clamp(uSeaY - h, 0.0, 30.0), ek); } }
+        float cosV = max(dot(N, V), 0.0), F = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        vec3 lit = uAmb + uSunC * uSunI * max(uSunDir.y, 0.0) * 0.6;
+        // цвет толщи: у берега — светлая бирюза, на глубине — синева (поглощение света водой)
+        float k = 1.0 - exp(-dp * 0.22);
+        vec3 body = mix(uShallow, uDeep, k) * lit * 0.85;
+        body += uShallow * uSunC * uSunI * 0.08 * pow(max(dot(V, -uSunDir) * 0.5 + 0.5, 0.0), 3.0) * (0.6 + 0.4 * s.x);   // свет сквозь гребни
+        // солнечные блики-каустики на мелком дне
+        float ca = 1.0 - abs(wv(p, 0.21, vec2(0.02, 0.013)).x + wv(p, 0.33, vec2(-0.017, 0.021)).y) * 1.6;
+        body += uSunC * uSunI * max(uSunDir.y, 0.0) * pow(max(ca, 0.0), 3.0) * 0.6 * (1.0 - smoothstep(0.3, 5.0, dp));
+        // отражение неба: у горизонта — дымка, выше — синева
+        vec3 R = reflect(-V, N); vec3 sky = mix(uSky * vec3(0.86, 0.95, 1.02), vec3(0.3, 0.55, 0.86) * (0.6 + 0.4 * uSunI), smoothstep(0.0, 0.3, R.y));
+        vec3 col = mix(body, sky, F * 0.7);
+        vec3 H = normalize(uSunDir + V); float nh = max(dot(N, H), 0.0);
+        col += uSunC * uSunI * (pow(nh, 700.0) * 5.0 + pow(nh, 90.0) * 0.22) * step(0.0, uSunDir.y);
+        // прибой: полосы пены набегают на берег
+        float fn = wv(p, 0.4, vec2(0.01, 0.0)).x * 0.5 + 0.5;
+        float surf = (1.0 - smoothstep(0.02, 0.7, dp)) * smoothstep(0.45, 0.85, fn + 0.35 * sin(uT * 1.1 - dp * 9.0));
+        col = mix(col, lit * 0.95, surf * 0.8 * (uUseD));
+        // прозрачность: на мелком сквозь воду видно дно
+        float a = 1.0 - exp(-dp * 0.55) * 0.9; a = max(a, F * 0.6); a = max(a, surf * 0.8);
+        gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+    transparent: true, depthWrite: false, fog: true,
+  });
+  m.uniforms.tNorm.value = TEX.noiseN; if (TEX.noiseN) TEX.noiseN.wrapS = TEX.noiseN.wrapT = THREE.RepeatWrapping;
+  m.uniforms.tDep.value = seaRT.texture;
+  return m;
+}
 const SEA_TMP = new THREE.Color(), TUN_FOG = new THREE.Color(0x8a8072), TUN_SKY = new THREE.Color(0xfff1dc), TUN_GND = new THREE.Color(0x6a6258);
 function lighting(dt, t) {
   const L = LAT(), f = PF(fr);
@@ -1701,10 +1776,16 @@ function lighting(dt, t) {
   if (L.snow > 0.01) { const p = snow.geometry.attributes.position; for (let i = 0; i < p.count; i++) { let y = p.getY(i) - dt * 4; if (y < 0) y += 40; p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(t + i) * dt * 0.4); } p.needsUpdate = true; }
   // море рядом с побережьем
   const isSea = k => !!BIOMES[k]?.sea, nearSea = [0, 400, 900].some(d => { const q = biomeAt(P.s + d, ORDER); return isSea(q.a) || (isSea(q.b) && q.t > 0); });
-  if (WM) sea.material.color.setHex(BIOMES[WM.key || 'world'].seaColor);
-  else { const q = biomeAt(P.s, ORDER), ca = BIOMES[q.a].seaColor || 0x1c4a66, cb = BIOMES[q.b].seaColor || 0x1c4a66; sea.material.color.setHex(ca).lerp(SEA_TMP.setHex(cb), q.t); }
+  const SU = sea.material.uniforms;
+  if (WM) { SU.uDeep.value.setHex(BIOMES[WM.key || 'world'].seaColor); SU.uShallow.value.copy(SU.uDeep.value); }
+  else { const q = biomeAt(P.s, ORDER), ca = BIOMES[q.a].seaColor || 0x1c4a66, cb = BIOMES[q.b].seaColor || 0x1c4a66; SU.uDeep.value.setHex(ca).lerp(SEA_TMP.setHex(cb), q.t); SU.uShallow.value.setHex(SHALLOW[q.a] || 0x3f9a9a).lerp(SEA_TMP.setHex(SHALLOW[q.b] || 0x3f9a9a), q.t); }
   if (WM) ships.group.visible = false; else ships.update(dt, P.s, t);
-  sea.visible = (nearSea && !WM) || !!WM?.sea; if (WM?.waterSync) WM.waterSync(t, sunDir, sun.color, sun.intensity, WCOL.copy(hemi.color).multiplyScalar(hemi.intensity * 0.42)); sea.position.set(px, SEA_Y, pz); sea.material.normalMap.offset.set(t * 0.01, t * 0.006);
+  sea.visible = (nearSea && !WM) || !!WM?.sea; if (WM?.waterSync) WM.waterSync(t, sunDir, sun.color, sun.intensity, WCOL.copy(hemi.color).multiplyScalar(hemi.intensity * 0.42)); sea.position.set(px, SEA_Y, pz);
+  if (sea.visible) {
+    SU.uT.value = t; SU.uSunDir.value.copy(sunDir); SU.uSunC.value.copy(sun.color); SU.uSunI.value = sun.intensity / 3; SU.uAmb.value.copy(hemi.color).multiplyScalar(hemi.intensity * 0.42); SU.uSky.value.copy(scene.fog.color);
+    SU.uUseD.value = WM ? 0 : 1;
+    if (!WM && (t - seaCap.t > 2.5 || Math.hypot(px - seaCap.x, pz - seaCap.z) > 260)) seaDepthCapture(px, pz, t);
+  }
   ring.visible = !WM?.noRing;
   if (WM) { ring.position.set(0, -30, 0); ring.scale.x = ring.scale.z = 1.9 * WHALF / 2560; ring.material.userData.clipZ.value = -WHALF + 300; } else { ring.position.set(px, f.y - 30, pz); ring.scale.x = ring.scale.z = 1; ring.material.userData.clipZ.value = -1e9; } const amp = { city: 0.35, desert: 0.55, canyon: 0.9, mountains: 1.6, pass: 2.0, forest: 0.7, snow: 1.8, coast: 0.7, nightway: 0.5, steppe: 0.45, autumn: 0.9, rain: 0.8, cityday: 0.35, tropics: 0.6, ocean: 0.25, savanna: 0.5, volcano: 1.4 }[L.key] || 1;
   ringAmp += (amp - ringAmp) * (1 - Math.exp(-dt * 0.4)); ring.scale.y = ringAmp; ring.material.userData.haze.value.copy(scene.fog.color);
@@ -2122,9 +2203,8 @@ const bootUI = (() => {
   garage = makeGarage(renderer);
   skids = new Skids(scene); smoke = new Smoke(scene);
   selectCar(MODELS.has(sel) ? sel : DEF_CAR);
-  const seaMat = new THREE.MeshStandardMaterial({ color: 0x1c4a66, roughness: 0.06, metalness: 0.1, normalMap: TEX.noiseN.clone(), normalScale: new THREE.Vector2(0.35, 0.35) });
-  seaMat.normalMap.repeat.set(220, 220); seaMat.normalMap.wrapS = seaMat.normalMap.wrapT = THREE.RepeatWrapping; seaMat.normalMap.needsUpdate = true;
-  sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.receiveShadow = true; scene.add(sea);
+  const seaMat = makeSeaMat();
+  sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.renderOrder = 2; scene.add(sea);
   ships = new Ships(scene, road); world = new World(scene, road); world.traffic = traffic; track = new Track(scene, road);
   ring = farMountains(); scene.add(ring);
   applyGfx();

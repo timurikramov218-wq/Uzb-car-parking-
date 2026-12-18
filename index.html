@@ -179,6 +179,6 @@
 
 <script>/* если Safari показал старую страницу из кэша — сверяем версию с сервером и открываем свежую */
 (function(){try{fetch('index.html?ts='+Date.now(),{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/js\/app\.js\?v=(\w+)/),c=document.querySelector('script[src*="js/app.js"]');if(m&&c&&c.src.indexOf(m[1])<0&&!sessionStorage.getItem('upd'+m[1])){sessionStorage.setItem('upd'+m[1],'1');location.replace(location.pathname+'?v='+m[1]);}}).catch(function(){})}catch(e){}})();</script>
-<script type="module" src="js/app.js?v=b9b612aa"></script>
+<script type="module" src="js/app.js?v=a6587a9d"></script>
 </body>
 </html>

@@ -238,6 +238,7 @@ export class Road {
       if (side > 0) { const r = this.coneR(s, d); if (r < 600) { const k = 1 - r / 600; let c = 430 * Math.pow(k, 1.45); if (r < 80) c -= 55 * (1 - (r / 80) ** 2); h = Math.max(h, c + n2 * 6 * k); } }
       return h;
     }
+    if (BK?.tropic && side < 0 && pt.br) return Math.max(SEA_Y - 4 - pt.y, this.isle(s, d, side, 110) - pt.y);   // под мостом — то же мелкое дно лагуны (без уступа, он виден сквозь прозрачную воду)
     if (BK?.tropic && side < 0 && !pt.br) return Math.max(SEA_Y - 4 - pt.y, -0.4 - sstep(6, 40, d) * (pt.y - SEA_Y + 3), this.isle(s, d, side, 110) - pt.y);   // лагуна с островами
     key = baseKey(key);
     const n = fbm(s * 0.006 + side * 13, d * 0.012, 4), n2 = fbm(s * 0.02 + 7, d * 0.05 + side * 5, 3);
@@ -425,7 +426,8 @@ export class Road {
     }
     // рельеф
     {
-      const Ds = [0, 1.2, 3, 6, 10, 15, 22, 31, 43, 58, 78, 104, 140, 170, 200, 240, 280, 330, 390, 460, 560, 760];
+      // у моря с островами — частая сетка вдали, иначе острова «проваливаются» между узлами
+      const Ds = B.tropic || B.ocean ? [0, 1.2, 3, 6, 10, 15, 22, 31, 43, 58, 78, 104, ...Array.from({ length: 41 }, (_, i) => 120 + i * 16)] : [0, 1.2, 3, 6, 10, 15, 22, 31, 43, 58, 78, 104, 140, 170, 200, 240, 280, 330, 390, 460, 560, 760];
       const pos = [], cols = [], uv = [], idx = [], c = new THREE.Color(); let row = 0;
       for (let s = s0; s <= s1 + 0.01; s += 4) {
         const f = F(s), R = this.ribMax(s), bi = biomeAt(s, this.order);   // переход биомов — по каждому ряду, иначе куски в переходе на разной высоте и между ними щели
@@ -446,7 +448,7 @@ export class Road {
         row++;
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-      add(g, this.groundMat(key), false);
+      add(g, this.groundMat(key), false).userData.ground = true;   // рельеф — по нему вода узнаёт глубину
     }
     // отбойники: стойки и волнистая балка
     const tun0 = F(s0).tun || F(s1).tun, br = F(s0).br || F(s1).br;
@@ -1222,19 +1224,20 @@ export class Road {
         case 'pass': if (side * (p.f.cliff ?? 1) < 0 && d < 14) break; if (TK) { if (p.f.y + p.h > 280) tree(pick(['pineA', 'pineC']), true, p, ry, rr(0.7, 1.1), d); else if (rnd() < 0.65) tree(pick(['pineA', 'pineB', 'pineC']), false, p, ry, rr(0.75, 1.15), d); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(1, 3.5)); break; } if (p.f.y + p.h > 280) put(P.pineSnow, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.4)); else if (rnd() < 0.65) put(P.pine, M.leaf, p.x, p.y, p.z, ry, rr(0.8, 1.5)); else put(P.rock, M.rock, p.x, p.y, p.z, ry, rr(1, 3.5)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1); break;
         case 'snow': if (TK) { tree(pick(['pineA', 'pineB', 'pineC']), true, p, ry, rr(0.7, 1.15), d); break; } put(P.pineSnow, M.leaf, p.x, p.y, p.z, ry, rr(0.9, 1.7)); put(P.trunk, M.bark, p.x, p.y, p.z, 0, 1.1); break;
         case 'coast': if (BK.tropic) {   // тропики: густые пальмы с обеих сторон, кусты и раскидистые деревья — джунгли
-            if (side < 0 && p.h < 0.3 && rnd() < 0.6) break;
+            if (p.y < SEA_Y + 0.8 || (side < 0 && p.h < 0.3 && rnd() < 0.6)) break;   // в воде пальмы не растут
             const r = rnd(), sc = rr(0.85, 1.35);
             if (r < 0.75 || !TK) palm(p, ry, sc, d);
             else if (d < LAT) tree('bush', false, p, ry, rr(1, 2.2), d);
             break;
           }
+          if (p.y < SEA_Y + 0.8) break;
           if (TK && d < LAT && rnd() < 0.3) { tree('bush', false, p, ry, rr(0.8, 1.6), d); break; } if (TK && side > 0 && d > 26 && rnd() < 0.18) { this.house(put, p, side); break; } if (side > 0 || p.h > 0.3) palm(p, ry, rr(0.9, 1.2), d); break;
       }
     }
     // острова в море: пальмы и деревья на суше вдали от дороги
     if (BK.tropic || BK.ocean) for (let i = 0; i < (BK.tropic ? 90 : 60); i++) {
       const s = rr(s0, s1), side = BK.ocean && rnd() < 0.5 ? 1 : -1, d = rr(BK.tropic ? 120 : 270, 620), p = spot(s, side, d);
-      if (!p || p.f.tun || p.y < SEA_Y + 1.3) continue;
+      if (!p || p.f.tun || p.y < SEA_Y + 2) continue;
       const ry = rnd() * 6.28;
       palm(p, ry, rr(1, 1.5), d);
     }
