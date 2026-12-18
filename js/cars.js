@@ -383,6 +383,24 @@ const fitBMWInterior = g => g, fitAMGInterior = g => g;
 
 // ----- BMW M3 G80 (Drifter Models, CC BY 4.0): у модели из Sketchfab почти все материалы матовые (roughness≈0.96) —
 // чиним по именам узлов: лак с прозрачным слоем, хром, стекло, шины, диски; фары и стоп-сигналы — свои материалы.
+// Салон M3 в исходнике слит в серо-белые материалы — красим по названиям деталей:
+// чёрная кожа и алькантара, сиденья цвета Kyalami Orange, карбон, рояльный лак, оранжевая строчка.
+const BMW_CAB = [
+  [/stitch/i, 0xd8601e, 0.7, 0],
+  [/Alcantara|alc_|alkantara/i, 0x232326, 0.95, 0],
+  [/LEATHER_RED|seat0leat_re|perfff|perfecto|seat_leather|LeatherBigMain/i, 0xb24a1a, 0.5, 0],
+  [/carbon|carbo_/i, 0x17171a, 0.28, 0.35],
+  [/PianoBlack|black_gloss|PLASTIC_GLOSS/i, 0x0a0a0c, 0.14, 0.1],
+  [/Carpet/i, 0x121212, 1, 0],
+  [/leather|torpeda/i, 0x1b1b1d, 0.55, 0],
+  [/plastic|plast_|_plast|blackpidor|HarmanKardon|seat_plastic/i, 0x1f1f22, 0.6, 0],
+];
+function bmwCabin(o, m) {
+  const n = (o.name || '') + '/' + (o.parent ? o.parent.name || '' : '');
+  if (/blackplastic_|underglas|Etrier|glass|display|Emissive|light/i.test(n)) return false;
+  for (const [re, col, rou, met] of BMW_CAB) if (re.test(n)) { m.color.setHex(col); m.roughness = rou; m.metalness = met; m.envMapIntensity = 0.9; return true; }
+  return false;
+}
 export function buildBMW(id = 'bmw', len = 4.79) {
   const src = MODELS.get(id); if (!src) return null;
   mats();
@@ -405,6 +423,7 @@ export function buildBMW(id = 'bmw', len = 4.79) {
     else if (/BRAKEDISC/i.test(P)) { m.metalness = 0.85; m.roughness = 0.38; }
     else if (/g80_rim|EXT_RIM_BRAKE_/i.test(P)) { m.metalness = 0.75; m.roughness = 0.26; }
     else if (/chrome|nipel/i.test(P)) { m.metalness = 1; m.roughness = 0.14; }
+    else if (bmwCabin(o, m)) { /* салон: цвета по названиям деталей */ }
     else if (/pureblack|shiny|PianoBlack|gloss|carbon/i.test(P)) { m.roughness = 0.2; m.metalness = 0.1; }
     else if (/glass|Window|glassin|wind_|glas_/i.test(P)) { m.roughness = 0.03; m.metalness = 0; if (m.transparent) m.opacity = Math.max(m.opacity, 0.3); m.depthWrite = false; m.envMapIntensity = 1.6; }
     else if (/Light_Geo|headlight|light_|fonari/i.test(P)) { m.roughness = 0.12; m.metalness = 0.6; }
