@@ -187,13 +187,19 @@ export class Track {
     const ads = this.yas ? [['ШАШКОМАНИЯ', '#d2151b'], ['ЯС-МАРИНА', '#0d3b66'], ['АБУ-ДАБИ', '#1a1a1a'], ['ШАШКИ МАНИЯ', '#e85d04']] : [['ШАШКОМАНИЯ', '#d2151b'], [this.def.name.toUpperCase().slice(0, 16), '#0d3b66'], ['ОНЛАЙН-ГОНКИ', '#1a1a1a'], ['ШАШКИ МАНИЯ', '#e85d04']];
     const wt = canvasTex(2048, 64, (g, w, h) => { g.fillStyle = '#b9b6ae'; g.fillRect(0, 0, w, h); grain(g, w, h, 9000, 0.12);
       ads.forEach(([t, c], k) => { const x0 = k * w / 4 + 20, ww = w / 4 - 40; g.fillStyle = c; g.fillRect(x0, 8, ww, h - 16); g.fillStyle = '#fff'; g.font = 'italic 900 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x0 + ww / 2, h / 2 + 1); }); });
-    const cm = this.mat({ map: wt, roughness: 0.85 }), ct = this.mat({ color: 0x9d9a92, roughness: 0.9 });
+    // баннеры из «Race Track Assets Pack» (Pirelli, Rolex, Fanatec) вперемешку со своими — сплошной лентой по отбойнику, 4,4 м каждый
+    const ban = {}; if (this.kit) MODELS.get('trackkit').getObjectByName('banners')?.traverse(o => { if (o.isMesh && o.material.map?.image) ban[o.material.name.split('_')[0]] = o.material.map.image; });
+    const slots = [ban.pirreli, ads[0], ban.rolex, ads[1], ban.fanatec, ads[2]], kitAds = Object.keys(ban).length === 3, rep = kitAds ? 26.4 : 80;
+    const wt2 = kitAds && canvasTex(3072, 128, (g, w, h) => { g.fillStyle = '#b9b6ae'; g.fillRect(0, 0, w, h);
+      slots.forEach((it, k) => { const x0 = k * 512 + 6, ww = 500; if (Array.isArray(it)) { g.fillStyle = it[1]; g.fillRect(x0, 6, ww, h - 12); g.fillStyle = '#fff'; g.font = 'italic 900 50px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(it[0], x0 + ww / 2, h / 2 + 2, ww - 30); }
+        else { g.save(); g.translate(x0, h - 6); g.scale(1, -1); g.drawImage(it, 0, 0, ww, h - 12); g.restore(); } }); });
+    if (wt2) wt.dispose(); const cm = this.mat({ map: wt2 || wt, roughness: 0.85 }), ct = this.mat({ color: 0x9d9a92, roughness: 0.9 });
     const faces = [], tops = [], fence = [];
     for (const sd of [1, -1]) {
       const W = i => (sd > 0 ? this.WR : this.WL)[i % n];
       // внутренняя грань (к трассе), верх, наружная грань
       const inner = ribbon(S, all, i => sd * W(i), i => sd * W(i), Y0 - 0.05, Y0 + 1.05, 80);
-      { const p = inner.attributes.position, u = inner.attributes.uv; for (let q = 0; q < u.count; q++) { const r = Math.floor(q / 2); u.setXY(q, sd * -r * STEP / 80, q % 2); } if (sd < 0) { const ix = inner.index.array; for (let q = 0; q < ix.length; q += 3) { const t = ix[q]; ix[q] = ix[q + 1]; ix[q + 1] = t; } inner.computeVertexNormals(); } }
+      { const p = inner.attributes.position, u = inner.attributes.uv; for (let q = 0; q < u.count; q++) { const r = Math.floor(q / 2); u.setXY(q, sd * -r * STEP / rep, q % 2); } if (sd < 0) { const ix = inner.index.array; for (let q = 0; q < ix.length; q += 3) { const t = ix[q]; ix[q] = ix[q + 1]; ix[q + 1] = t; } inner.computeVertexNormals(); } }
       faces.push(inner);
       tops.push(ribbon(S, all, i => sd > 0 ? W(i) : -W(i) - 0.5, i => sd > 0 ? W(i) + 0.5 : -W(i), Y0 + 1.05, Y0 + 1.05, 4));
       fence.push(ribbon(S, all, i => sd * (W(i) + 0.25), i => sd * (W(i) + 0.25), Y0 + 1.05, Y0 + 4.2, 1));

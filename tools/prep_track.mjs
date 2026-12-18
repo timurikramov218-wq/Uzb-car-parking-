@@ -65,6 +65,7 @@ put('mast', gather(nd(kit, 'lighting_mast')), rot('mast', 0), 1);
 put('slights', gather(nd(kit, 'lights')), rot('slights', 0), 1);
 for (const v of [50, 100, 150, 200]) put('b' + v, gather(nd(kit, 'brake_tablet_' + v)), rot('b', 0), 1);
 put('cone', gather(nd(kit, 'conus_clear')), 0, 1);
+put('banners', ['barrier_concrete', 'barrier_concrete.001', 'barrier_concrete.002'].flatMap(k => gather(nd(kit, k))), 0, 1, n => !/banner/.test(n));
 put('post', gather(nd(kit, 'post_clear')), 0, 1);
 put('stadium', gather((await io.read(U + 'c5097dff-race_track_stadium.glb')).getRoot().listScenes()[0]), rot('stadium', 180), 0.17);
 put('stand', gather((await io.read(U + 'f6bfdff5-race_track_stadium_viewing_stand_and_seating.glb')).getRoot().listScenes()[0]), rot('stand', 90), 0.21);
