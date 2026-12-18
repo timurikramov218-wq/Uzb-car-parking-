@@ -12,7 +12,7 @@ import { Road, SEA_Y, WIND, LAMP, NIGHT } from './road.js';
 import { PLATE_FONT } from './plateFont.js';
 import { buildCar, buildBMW, buildPorsche, buildMaybach, buildG63, buildE63, buildSMaybach, buildBrabus, buildBentayga, buildBatur, buildSF90, buildF812, buildGLE, buildM6, buildM5, buildM5CS, buildX7, loadModels, MODELS, NPC_HEAD, beamFanTex, FAN_GEO, FAN_W, FAN_L } from './cars.js';
 import { Traffic } from './traffic.js';
-import { mp } from './mp.js';
+import { mp, MAX_PLAYERS } from './mp.js';
 import { Ships } from './ships.js';
 import { World, HALF as WHALF } from './world.js';
 import { Track } from './track.js';
@@ -598,7 +598,7 @@ function pickOk() { if (pickKey === 'drag') openDrag(); else startRun(); }
 function openPicker(at) {
   leaveWorld();
   if (!garage || !worldReady || document.getElementById('boot')) return;
-  if (mp.live && remote.active && !remote.crashed) { startRun(); return; }   // друг уже едет — сразу к нему
+  if (mp.live && friendOnRoad()) { startRun(); return; }   // друзья уже едут — сразу к ним
   audio.init(); picking = true; wreck = 0; slowT = 0; timeScale = 1;
   $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = true; $('touch').hidden = true; $('pick').hidden = false;
   scene.add(car); pickGo(at === 'drag' ? 'drag' : BIOMES[save.start] ? save.start : ORDER[0]);
@@ -650,7 +650,7 @@ function startWorld() {
     wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
     Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 });
     WM.spawn(P);
-    if (mp.live && remote.active && remote.w) { const h = remote.h; P.u = remote.u + Math.sin(h) * 9 + Math.cos(h) * 4; P.s = remote.s - Math.cos(h) * 9 + Math.sin(h) * 4; P.psi = h; }   // рядом с другом
+    { const R = mp.live && friends().find(o => o.w); if (R) { const h = R.h; P.u = R.u + Math.sin(h) * 9 + Math.cos(h) * 4; P.s = R.s - Math.cos(h) * 9 + Math.sin(h) * 4; P.psi = h; } }   // рядом с другом
     skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0; placePlayer.g = placePlayer.r = undefined;
     run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0, odo: 0 };
     runAt = performance.now(); playing = true; paused = false; lastBiome = ''; scene.add(car);
@@ -664,11 +664,11 @@ function startRun(net) {
   leaveWorld();
   audio.init(); wreck = 0; slowT = 0; timeScale = 1; picking = false; $('pick').hidden = true;
   // друг уже едет — встаём чуть позади него, в свободную полосу; иначе — общий старт в выбранной локации
-  const near = net !== true && mp.live && remote.active && !remote.crashed && !remote.w;
+  const FR = net !== true && mp.live ? friendOnRoad() : null, near = !!FR;
   let s0, u0 = 5.25;
   if (near) {
-    s0 = Math.max(30, remote.s - 35); road.extend(s0 + 1800);
-    u0 = ROAD.ours.filter(u => traffic.laneFree(1, u, s0, 22)).sort((a, b) => Math.abs(b - remote.u) - Math.abs(a - remote.u))[0] ?? 5.25;
+    s0 = Math.max(30, FR.s - 35); road.extend(s0 + 1800);
+    u0 = ROAD.ours.filter(u => traffic.laneFree(1, u, s0, 22)).sort((a, b) => Math.abs(b - FR.u) - Math.abs(a - FR.u))[0] ?? 5.25;
   } else s0 = startOf(save.start);
   if (!(near && mp.role === 'host')) { traffic.reset(); traffic.s0 = s0; }
   if (mp.live && !near && net !== true) mp.send({ t: 'go', b: save.start });
@@ -1150,53 +1150,64 @@ function dragResult() {
   $('btn-opp').hidden = false; $('over').hidden = false;
 }
 
-// ---------- вдвоём онлайн: машина друга, общий старт, общий поток (его считает хост) ----------
-const remote = { car: null, paint: '#f2f2ee', mesh: null, build: 0, s: 0, u: 5.25, h: 0, v: 0, ts: 0, tu: 5.25, th: 0, active: false, crashed: false, score: 0, brk: false, fly: null, seen: 0 };
+// ---------- онлайн до 4 человек: машины друзей, общий старт, общий поток (его считает хост) ----------
+const FR_COL = ['#3fd0ff', '#ff9a2e', '#7be36f'];   // цвет метки и точки на карте у каждого друга
+const remotes = new Map();   // uid → состояние машины друга
+function remoteOf(uid) {
+  let R = remotes.get(uid); if (R) return R;
+  const used = new Set([...remotes.values()].map(o => o.col)); let col = 0; while (used.has(col)) col++;
+  R = { uid, col, car: null, paint: '#f2f2ee', mesh: null, build: 0, s: 0, u: 5.25, h: 0, v: 0, ts: 0, tu: 5.25, th: 0, active: false, crashed: false, score: 0, brk: false, fly: null, seen: 0, w: false };
+  remotes.set(uid, R); return R;
+}
+const friends = () => [...remotes.values()].filter(R => R.active);
+const friendOnRoad = () => friends().find(R => !R.crashed && !R.w);
 const frR = {};
 function note(text) { const d = document.createElement('div'); d.className = 'note'; d.textContent = text; document.body.append(d); setTimeout(() => d.remove(), 3200); }
-function labelSprite() {
+function labelSprite(col) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 72; const g = cv.getContext('2d');
   g.fillStyle = 'rgba(10,12,18,0.72)'; g.beginPath(); g.roundRect(4, 4, 248, 52, 26); g.fill();
-  g.fillStyle = '#3fd0ff'; g.beginPath(); g.roundRect(4, 4, 248, 52, 26); g.lineWidth = 4; g.strokeStyle = '#3fd0ff'; g.stroke();
+  g.fillStyle = col; g.beginPath(); g.roundRect(4, 4, 248, 52, 26); g.lineWidth = 4; g.strokeStyle = col; g.stroke();
   g.beginPath(); g.moveTo(112, 56); g.lineTo(128, 70); g.lineTo(144, 56); g.fill();
   g.fillStyle = '#fff'; g.font = '800 30px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ДРУГ', 128, 31);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, sizeAttenuation: false }));
   s.scale.set(0.085, 0.024, 1); s.renderOrder = 10; return s;
 }
-function remoteCar(id, paint) {
+function remoteCar(R, id, paint) {
   if (!CARS[id]) id = DEF_CAR;
-  const same = remote.car === id && remote.mesh; remote.car = id; remote.paint = paint || '#f2f2ee';
-  if (same) { remotePaint(); return; }
-  const n = ++remote.build;
+  const same = R.car === id && R.mesh; R.car = id; R.paint = paint || '#f2f2ee';
+  if (same) { remotePaint(R); return; }
+  const n = ++R.build;
   const make = () => {
-    if (n !== remote.build) return;
-    const c = CARS[id].build() || buildCar('coupe', '#3fd0ff'); c.rotation.order = 'YXZ';
+    if (n !== R.build || remotes.get(R.uid) !== R) return;
+    const c = CARS[id].build() || buildCar('coupe', FR_COL[R.col]); c.rotation.order = 'YXZ';
     const u = c.userData; u.orig = (u.paints || []).map(m => m.color.clone());
     if (!u.hgt) u.hgt = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;
     addPlates(c, id);
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(u.wid * 1.5, u.len * 1.25).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: TEX.glow, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
     sh.material.alphaMap = TEX.glow; sh.position.y = 0.03; sh.renderOrder = 1; c.add(sh);
-    const lb = labelSprite(); lb.position.y = u.hgt + 0.7; c.add(lb); u.label = lb;
-    if (remote.mesh) { scene.remove(remote.mesh); }
-    remote.mesh = c; c.visible = false; scene.add(c); remotePaint(); mpUI();
+    const lb = labelSprite(FR_COL[R.col]); lb.position.y = u.hgt + 0.7; c.add(lb); u.label = lb;
+    if (R.mesh) { scene.remove(R.mesh); }
+    R.mesh = c; c.visible = false; scene.add(c); remotePaint(R); mpUI();
   };
   if (MODELS.has(id)) setTimeout(make, 0);
   else loadModels([[id, CARS[id].url]]).then(make).catch(() => {});
 }
-function remotePaint() {
-  const u = remote.mesh?.userData; if (!u) return; const p = remote.paint;
+function remotePaint(R) {
+  const u = R.mesh?.userData; if (!u) return; const p = R.paint;
   (u.paints || []).forEach((m, i) => m.color.copy(p === 'orig' ? u.orig[i] : new THREE.Color(p)));
 }
 function mpHello() { if (mp.live) mp.send({ t: 'hi', car: save.car, paint: save.paint?.[save.car] || '#f2f2ee' }); }
-function remoteGone() {
-  remote.active = false; remote.car = null; remote.build++;
-  if (remote.mesh) { scene.remove(remote.mesh); remote.mesh = null; }
-  $('fr').hidden = true;
+function remoteGone(uid) {
+  for (const [k, R] of remotes) {
+    if (uid && k !== uid) continue;
+    R.active = false; R.build++; if (R.mesh) { scene.remove(R.mesh); R.mesh = null; } remotes.delete(k);
+  }
+  if (!friends().length) $('fr').hidden = true;
 }
 const onRoad = () => playing || (wreck > 0 && $('menu').hidden);
-// хост держит поток и вокруг друга
-const hostMore = () => (mp.role === 'host' && mp.live && remote.active ? [remote.s] : null);
+// хост держит поток и вокруг друзей
+const hostMore = () => { if (mp.role !== 'host' || !mp.live) return null; const l = friends().filter(R => !R.w).map(R => R.s); return l.length ? l : null; };
 let tTick = false;
 function trafficStep(dt, self = P) {
   tTick = true;
@@ -1219,33 +1230,33 @@ function netTick(rdt) {
     netT = 1 / 15; const r = x => Math.round(x * 100) / 100;
     mp.send({ t: 'p', w: WM ? 1 : 0, s: r(P.s), u: r(P.u), h: r(P.psi + P.crashSpin), v: r(P.v), a: onRoad() ? 1 : 0, c: P.crashed ? 1 : 0, sc: Math.round(run?.score || 0), b: P.brk > 0.1 ? 1 : 0, f: P.fly ? [r(P.fly.pitch), r(P.fly.roll), r(P.fly.h)] : 0 });
   }
-  if (!WM && mp.role === 'host' && remote.active && (trT -= rdt) <= 0) { trT = 0.1; mp.send({ t: 'tr', r: traffic.snap() }); }
+  if (!WM && mp.role === 'host' && friends().length && (trT -= rdt) <= 0) { trT = 0.1; mp.send({ t: 'tr', r: traffic.snap() }); }
 }
-function netMsg(m) {
+function netMsg(m, from) {
   switch (m.t) {
-    case 'hi': remoteCar(m.car, m.paint); mpUI(); break;
+    case 'hi': remoteCar(remoteOf(from), m.car, m.paint); mpUI(); break;
     case 'p': {
-      const was = remote.active; remote.seen = performance.now();
-      remote.ts = m.s + m.v * 0.05; remote.tu = m.u; remote.th = m.h; remote.v = m.v; remote.active = !!m.a; remote.crashed = !!m.c; remote.score = m.sc; remote.brk = !!m.b; remote.fly = m.f || null; if (remote.w !== !!m.w) { remote.w = !!m.w; remote.s = remote.ts; remote.u = m.u; remote.h = m.h; }
-      if (!was && remote.active) { remote.s = remote.ts; remote.u = m.u; remote.h = m.h; }
-      if (road) road.extend(remote.s + 1800);
+      const R = remoteOf(from), was = R.active; R.seen = performance.now();
+      R.ts = m.s + m.v * 0.05; R.tu = m.u; R.th = m.h; R.v = m.v; R.active = !!m.a; R.crashed = !!m.c; R.score = m.sc; R.brk = !!m.b; R.fly = m.f || null; if (R.w !== !!m.w) { R.w = !!m.w; R.s = R.ts; R.u = m.u; R.h = m.h; }
+      if (!was && R.active) { R.s = R.ts; R.u = m.u; R.h = m.h; }
+      if (road) road.extend(R.s + 1800);
       break;
     }
     case 'go':
       if (!BIOMES[m.b] || WM) return;
       if (playing) { if (mp.role === 'guest' && performance.now() - runAt < 2500) { save.start = m.b; startRun(true); } return; }
-      if (!$('over').hidden || wreck > 0) { note('Друг поехал — жми «Ещё заезд», окажешься рядом с ним'); return; }
+      if (!$('over').hidden || wreck > 0) { note('Друзья поехали — жми «Ещё заезд», окажешься рядом'); return; }
       if (!garage || !worldReady) return;
-      save.start = m.b; persist(); $('mpm').hidden = true; note('Друг стартовал — поехали!'); startRun(true); break;
-    case 'tr': if (mp.role === 'guest' && onRoad() && !WM) traffic.apply(m.r, 0.06, P.s); break;
-    case 'h': { const c = traffic.cars.find(o => o.id === m.id); if (!c || c.fly) return; c.s = m.s; c.u = m.u; c.v = m.v; c.hitT = Math.max(c.hitT || 0, m.ht); c.yawK = m.yk; break; }
-    case 'k': { const c = traffic.cars.find(o => o.id === m.id); if (!c || c.fly) return; c.s = m.s; c.u = m.u; const a = m.a; traffic.knock(c, a[0], a[1], a[2], a[3], a[4], a[5]); break; }
-    case 'bye': mp.dropped(); break;
+      save.start = m.b; persist(); $('mpm').hidden = true; note('Друзья стартовали — поехали!'); startRun(true); break;
+    case 'tr': if (mp.role === 'guest' && from === mp.host_ && onRoad() && !WM) traffic.apply(m.r, 0.06, P.s); break;
+    case 'h': { if (mp.role !== 'host') return; const c = traffic.cars.find(o => o.id === m.id); if (!c || c.fly) return; c.s = m.s; c.u = m.u; c.v = m.v; c.hitT = Math.max(c.hitT || 0, m.ht); c.yawK = m.yk; break; }
+    case 'k': { if (mp.role !== 'host') return; const c = traffic.cars.find(o => o.id === m.id); if (!c || c.fly) return; c.s = m.s; c.u = m.u; const a = m.a; traffic.knock(c, a[0], a[1], a[2], a[3], a[4], a[5]); break; }
   }
 }
-// машина друга: между пакетами едет сама и подтягивается к его позиции
-function remoteUpdate(dt) {
-  const R = remote, m = R.mesh; if (!m) return;
+// машины друзей: между пакетами едут сами и подтягиваются к присланной позиции
+function remoteUpdate(dt) { for (const R of remotes.values()) remoteStep(R, dt); }
+function remoteStep(R, dt) {
+  const m = R.mesh; if (!m) return;
   if (!mp.live || !R.active) { m.visible = false; return; }
   if (!!WM !== !!R.w) { m.visible = false; return; }
   m.visible = true;
@@ -1263,31 +1274,36 @@ function remoteUpdate(dt) {
   if (u.label) u.label.visible = !R.crashed && Math.abs(R.s - P.s) > 6;
   if (onRoad() || picking) envFor(m, carEnvTex);
 }
-// мягкий контакт с машиной друга: друг твёрдый, но без аварий (каждый отталкивает только себя)
-function remoteContact() {
-  const R = remote; if (!R.mesh || !mp.live || !R.active || P.crashed || R.crashed || !!WM !== !!R.w) return;
+// мягкий контакт с машинами друзей: они твёрдые, но без аварий (каждый отталкивает только себя)
+function remoteContact() { for (const R of remotes.values()) remoteHit(R); }
+function remoteHit(R) {
+  if (!R.mesh || !mp.live || !R.active || P.crashed || R.crashed || !!WM !== !!R.w) return;
   const L = car.userData.len, W = car.userData.wid, u = R.mesh.userData;
   const ds = R.s - P.s, du = R.u - P.u, penS = (L + u.len) / 2 - 0.15 - Math.abs(ds), penU = (W + u.wid) / 2 - 0.1 - Math.abs(du);
   if (penS <= 0 || penU <= 0) return;
   if (penS < penU) { const n = Math.sign(ds) || 1; P.s -= n * penS * 0.5; const rel = (P.vx - R.v) * n; if (rel > 0) { P.vx -= n * rel * 0.6; P.v = Math.abs(P.vx); shake = Math.max(shake, Math.min(0.6, rel * 0.05)); audio.hit(Math.min(0.7, 0.2 + rel * 0.04)); } }
   else { const n = Math.sign(du) || 1; P.u -= n * penU * 0.5; const vl = P.vx * Math.sin(P.psi) + P.vy * Math.cos(P.psi); if (-vl * n > 0) { P.vy *= 0.3; } shake = Math.max(shake, 0.25); }
 }
+// точки друзей на карте
+function mapFriends(fn) { if (!mp.live) return; for (const R of friends()) { const q = fn(R); if (!q) continue; const [g, x, y, r] = q; g.fillStyle = FR_COL[R.col]; g.strokeStyle = '#fff'; g.lineWidth = r / 3; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke(); } }
 let runAt = 0;
-// ---- окно «Вдвоём онлайн» ----
+// ---- окно «Онлайн» ----
 function mpUI(msg) {
-  const inRoom = !!mp.role;
+  const inRoom = !!mp.role, n = mp.count;
   $('mp-a').hidden = inRoom; $('mp-b').hidden = !inRoom;
   $('mp-show').textContent = mp.code || '····';
-  $('mp-st').textContent = mp.live ? 'Друг в игре' + (remote.car && CARS[remote.car] ? ' · ' + CARS[remote.car].name : '') : mp.role === 'host' ? (mp.code ? 'Скажи другу этот код и жди…' : 'Создаём комнату…') : 'Подключаемся…';
-  $('mp-share').hidden = !(mp.role === 'host' && mp.code && !mp.live);
+  const cars = [...remotes.values()].filter(R => R.car && CARS[R.car]).map(R => CARS[R.car].name);
+  $('mp-st').textContent = mp.live ? 'В комнате ' + n + ' из ' + MAX_PLAYERS + (cars.length ? ' · ' + cars.join(', ') : '') + (n < MAX_PLAYERS ? ' — можно позвать ещё' : '')
+    : mp.role === 'host' ? (mp.code ? 'Скажи друзьям этот код и жди…' : 'Создаём комнату…') : 'Подключаемся…';
+  $('mp-share').hidden = !(mp.code && n < MAX_PLAYERS);
   if (msg !== undefined) $('mp-msg').textContent = msg;
-  $('mp-t').textContent = mp.live ? 'С другом' : mp.role === 'host' && mp.code ? 'Код ' + mp.code : 'Онлайн';
+  $('mp-t').textContent = mp.live ? 'Онлайн · ' + n : mp.role === 'host' && mp.code ? 'Код ' + mp.code : 'Онлайн';
   $('btn-mp').classList.toggle('live', mp.live);
 }
 mp.on.status = t => mpUI(t === 'wait' ? '' : t);
-mp.on.open = () => { mpUI(''); mpHello(); note('Друг подключился'); setTimeout(() => { if (mp.live) $('mpm').hidden = true; }, 1400); };
+mp.on.open = () => { mpUI(''); mpHello(); note('Друг подключился · в комнате ' + mp.count + ' из ' + MAX_PLAYERS); if (mp.count >= MAX_PLAYERS) setTimeout(() => { if (mp.live) $('mpm').hidden = true; }, 1400); };
 mp.on.msg = netMsg;
-mp.on.drop = () => { if (remote.car || remote.active) note('Друг отключился'); remoteGone(); mpUI(); };
+mp.on.drop = uid => { const R = remotes.get(uid); if (R && (R.car || R.active)) note('Друг отключился'); remoteGone(uid); mpUI(); };
 $('btn-mp').onclick = () => { $('mpm').hidden = false; mpUI(); };
 $('mp-close').onclick = () => { $('mpm').hidden = true; };
 $('mp-host').onclick = () => { mp.host(); mpUI(''); };
@@ -1296,7 +1312,7 @@ $('mp-code').addEventListener('keydown', e => { e.stopPropagation(); if (e.key =
 $('mp-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); });
 $('mp-leave').onclick = () => { mp.close(); remoteGone(); mpUI(''); };
 $('mp-share').onclick = async () => {
-  const url = location.origin + location.pathname + '?room=' + mp.code, text = 'Погнали шашковать вдвоём! Код комнаты: ' + mp.code;
+  const url = location.origin + location.pathname + '?room=' + mp.code, text = 'Погнали шашковать вместе (до ' + MAX_PLAYERS + ' человек)! Код комнаты: ' + mp.code;
   try { if (navigator.share) { await navigator.share({ title: 'Шашки Мания', text, url }); return; } } catch { return; }
   try { await navigator.clipboard.writeText(url); $('mp-msg').textContent = 'Ссылка скопирована'; } catch { $('mp-msg').textContent = url; }
 };
@@ -1351,7 +1367,7 @@ function drawWorldMap() {
     if (L.kind === 'vil') { g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 2 * k; g.beginPath(); g.moveTo(q[0], q[1] - 9 * k); g.lineTo(q[0] + 8 * k, q[1] - 2 * k); g.lineTo(q[0] + 6 * k, q[1] + 7 * k); g.lineTo(q[0] - 6 * k, q[1] + 7 * k); g.lineTo(q[0] - 8 * k, q[1] - 2 * k); g.closePath(); g.fill(); g.stroke(); label(L.name, q[0], q[1] - 15 * k, 15); }
     else label(L.name, q[0], q[1], L.kind === 'lake' ? 17 : 14, L.kind === 'lake' ? '#bdf3ff' : '#ffe6a8'); }
   { const m = WM.marina, q = m && mapPt(m.x, m.z, W, H, 5); if (q) { g.fillStyle = '#ff5a28'; g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(q[0], q[1], 12 * k, 0, Math.PI * 2); g.fill(); g.stroke(); label('СТАРТ', q[0], q[1] + 30 * k, 13); } }
-  if (mp.live && remote.active && remote.w) { const q = mapPt(-remote.u, remote.s, W, H, 3); if (q) { g.fillStyle = '#3fd0ff'; g.strokeStyle = '#fff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(q[0], q[1], 10 * k, 0, Math.PI * 2); g.fill(); g.stroke(); } }
+  mapFriends(R => { if (!R.w) return null; const q = mapPt(-R.u, R.s, W, H, 3); return q && [g, q[0], q[1], 10 * k]; });
   // игрок: стрелка по направлению движения (с учётом поворота карты)
   const x = -P.u, z = P.s, q = mapPt(x, z, W, H, 2), q2 = mapPt(x + Math.sin(P.psi) * 40, z + Math.cos(P.psi) * 40, W, H, 2);
   if (q && q2) { g.save(); g.translate(q[0], q[1]); g.rotate(Math.atan2(q2[0] - q[0], -(q2[1] - q[1]))); g.scale(k * 1.2, k * 1.2);
@@ -1854,12 +1870,12 @@ function drawMap() {
       g.beginPath(); const p = L.pts; for (let i = 0; i < p.length; i += 2) { const [x, y] = to(p[i], p[i + 1]); i ? g.lineTo(x, y) : g.moveTo(x, y); } if (L.closed) g.closePath(); g.strokeStyle = col; g.lineWidth = w; g.stroke(); }
     if (WM.lake) { const L = WM.lake; g.beginPath(); for (let i = 0; i <= 48; i++) { const a = i / 48 * Math.PI * 2, r = 1 + 0.035 * Math.sin(3 * a + 1) + 0.02 * Math.sin(7 * a + 2), [x, y] = to(L.x + Math.cos(a) * L.ax * r, L.z + Math.sin(a) * L.az * r); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.fillStyle = 'rgba(60,170,200,0.55)'; g.fill(); }
     { const m = WM.marina, [x, y] = to(m.x, m.z); g.fillStyle = 'rgba(255,90,40,0.9)'; g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill(); }
-    if (mp.live && remote.active && remote.w) { const [x, y] = to(-remote.u, remote.s); g.fillStyle = '#3fd0ff'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill(); g.stroke(); }
+    mapFriends(R => { if (!R.w) return null; const [x, y] = to(-R.u, R.s); return [g, x, y, 9]; });
   } else {
   const line = (u, col, w) => { g.beginPath(); for (let s = P.s - 220; s < P.s + 520; s += 8) { const f = road.frame(s, fr2); const [x, y] = to(f.x + f.rx * u, f.z + f.rz * u); s === P.s - 220 ? g.moveTo(x, y) : g.lineTo(x, y); } g.strokeStyle = col; g.lineWidth = w; g.lineJoin = 'round'; g.stroke(); };
   line(1.75, 'rgba(255,255,255,0.22)', 22 * sc * 2.2); line(1.75, 'rgba(210,214,224,0.85)', 4);
   for (const t of traffic.cars) { const f = road.frame(t.s, fr2), [x, y] = to(f.x + f.rx * t.u, f.z + f.rz * t.u); g.fillStyle = t.dir < 0 ? '#ffcf3a' : '#ffffff'; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
-  if (mp.live && remote.active && !remote.w && Math.abs(remote.s - P.s) < 600) { const f = road.frame(remote.s, fr2), [x, y] = to(f.x + f.rx * remote.u, f.z + f.rz * remote.u); g.fillStyle = '#3fd0ff'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill(); g.stroke(); }
+  mapFriends(R => { if (R.w || Math.abs(R.s - P.s) >= 600) return null; const f = road.frame(R.s, fr2), [x, y] = to(f.x + f.rx * R.u, f.z + f.rz * R.u); return [g, x, y, 9]; });
   }
   g.restore();
   // игрок — стрелка
@@ -1916,9 +1932,10 @@ function frame() {
   } else audio.update(null, false);
   if (!inGarage && HL.beams[0] && !HL.beams[0].visible) for (const o of [...HL.beams, ...HL.glows, ...HL.streaks, ...brakeGlow]) o.visible = true;
   // хост: друг едет, а я в меню или на паузе — поток вокруг друга всё равно живёт
-  if (!tTick && mp.role === 'host' && mp.live && remote.active && worldReady) traffic.update(rdt, null, BIOMES[curL.key].traffic, curL.night, [remote.s]);
+  if (!tTick && worldReady && hostMore()) traffic.update(rdt, null, BIOMES[curL.key].traffic, curL.night, hostMore());
   tTick = false; netTick(rdt); remoteUpdate(dt);
-  if (playing && mp.live && remote.active && !!WM === !!remote.w) { $('fr').hidden = false; const d = Math.round(remote.s - P.s); setT('fr-d', WM ? Math.round(Math.hypot(remote.s - P.s, remote.u - P.u)) + ' м' : (d >= 0 ? '+' : '−') + Math.abs(d) + ' м'); setT('fr-s', fmt(remote.score)); setC('fr', 'crash', remote.crashed); }
+  const FRN = playing && mp.live ? friends().filter(R => !!WM === !!R.w).sort((a, b) => Math.abs(a.s - P.s) - Math.abs(b.s - P.s))[0] : null;   // в табличке — ближайший друг
+  if (FRN) { const R = FRN; $('fr').hidden = false; $('fr').style.setProperty('--fc', FR_COL[R.col]); const d = Math.round(R.s - P.s); setT('fr-d', WM ? Math.round(Math.hypot(R.s - P.s, R.u - P.u)) + ' м' : (d >= 0 ? '+' : '−') + Math.abs(d) + ' м'); setT('fr-s', fmt(R.score)); setC('fr', 'crash', R.crashed); }
   else if (!$('fr').hidden) $('fr').hidden = true;
   renderPass.scene = inGarage ? garage.scene : scene; inGarage = false;
   composer.render();
@@ -2102,5 +2119,5 @@ const bootUI = (() => {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sm = { world, track: () => track, startTrack, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remote, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio, fire, seat: SEAT };
+  window.__sm = { world, track: () => track, startTrack, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, getCar: () => car, audio, fire, seat: SEAT };
 })();

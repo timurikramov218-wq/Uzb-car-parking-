@@ -1,4 +1,4 @@
-// Сетевая игра вдвоём через Firebase Realtime Database (Google), как в Skyways.
+// Сетевая игра до 4 человек через Firebase Realtime Database (Google), как в Skyways.
 // Комната — rooms/sm<КОД>/players/<uid>; каждый пишет только свой узел: состояние машины, поток (у хоста) и события.
 // Через сервер Google — работает в любой сети, без прямого соединения между устройствами.
 const FB_CFG = { apiKey: 'AIzaSyBu-Dzr9wF6jrl0y5eUE5Okp70bLhUFUD8', authDomain: 'skyways-61c6f.firebaseapp.com', databaseURL: 'https://skyways-61c6f-default-rtdb.europe-west1.firebasedatabase.app', projectId: 'skyways-61c6f', appId: '1:810722050231:web:384ad733578c1eb7370d32' };
@@ -15,11 +15,14 @@ const fb = () => fbP || (fbP = (async () => {
 const newCode = () => Array.from({ length: 4 }, () => ABC[Math.floor(Math.random() * ABC.length)]).join('');
 const NETERR = 'Нет связи с сервером. Проверь интернет.';
 
+export const MAX_PLAYERS = 4;
 export const mp = {
-  role: null, code: '', other: null, base: null, me: null, uid: null,
+  role: null, code: '', base: null, me: null, uid: null, host_: null,
+  peers: new Map(),   // uid → { first, last, inN }
   on: { status() {}, open() {}, msg() {}, drop() {} },
-  out: { p: null, tr: null, ev: [], n: 0, dirty: {} }, inN: { ev: 0, p: -1, tr: -1 }, last: 0, iv: 0,
-  get live() { return !!this.other; },
+  out: { p: null, tr: null, ev: [], n: 0, dirty: {} }, iv: 0,
+  get live() { return this.peers.size > 0; },
+  get count() { return this.peers.size + (this.me ? 1 : 0); },
   async host() {
     this.close(); this.role = 'host'; this.on.status('Создаём комнату…');
     let F; try { F = await fb(); } catch { this.fail(NETERR); return; }
@@ -41,8 +44,8 @@ export const mp = {
     const sn = await F.db.ref('rooms/sm' + code + '/players').once('value').catch(() => null);
     if (!sn) { this.fail(NETERR); return; }
     const ps = Object.entries(sn.val() || {}).filter(([k, v]) => k !== F.uid && v && Date.now() - (v.ts || 0) < 60000);
-    if (!ps.length) { this.fail('Комната ' + code + ' не найдена'); return; }
-    if (ps.length > 1) { this.fail('В комнате уже двое'); return; }
+    if (!ps.some(([, v]) => v.r === 'host')) { this.fail('Комната ' + code + ' не найдена'); return; }
+    if (ps.length >= MAX_PLAYERS) { this.fail('Комната заполнена — уже ' + MAX_PLAYERS + ' игрока'); return; }
     await this.enter(F);
   },
   async enter(F) {
@@ -52,28 +55,30 @@ export const mp = {
     try { this.me.onDisconnect().remove(); await this.me.set({ r: this.role, ts: firebase.database.ServerValue.TIMESTAMP }); }
     catch { this.fail(NETERR); return; }
     const pl = this.base.child('players');
-    pl.on('child_added', s => { if (s.key !== this.uid && !this.other) this.link(s.key); });
-    pl.on('child_removed', s => { if (s.key === this.other) this.dropped(); });
+    pl.on('child_added', s => { if (s.key !== this.uid && !this.peers.has(s.key) && this.peers.size < MAX_PLAYERS - 1) this.link(s.key, s.val()); });
+    pl.on('child_removed', s => { if (this.peers.has(s.key)) this.dropped(s.key); });
     clearInterval(this.iv); this.iv = setInterval(() => this.flush(), 66);
   },
-  link(key) {
-    this.other = key; this.first = true; this.inN = { ev: 0, p: -1, tr: -1 }; this.last = performance.now();
-    this.base.child('players/' + key).on('value', s => this.recv(s.val()));
-    this.on.open();
+  link(key, v) {
+    if (v && v.r === 'host') this.host_ = key;
+    this.peers.set(key, { first: true, inN: { ev: 0, p: -1, tr: -1 }, last: performance.now() });
+    this.base.child('players/' + key).on('value', s => this.recv(key, s.val()));
+    this.on.open(key);
   },
-  recv(v) {
-    if (!v || !this.other) return;
-    this.last = performance.now();
+  recv(key, v) {
+    const P = this.peers.get(key); if (!v || !P) return;
+    P.last = performance.now();
+    if (v.r === 'host') this.host_ = key;
     const ev = (v.ev || []).filter(Boolean);
-    if (this.first) {   // старые события (до нашего входа) не повторяем — только последнее «привет»
-      this.first = false; const hi = ev.filter(e => e.m && e.m.t === 'hi').pop(); if (hi) this.on.msg(hi.m);
-      this.inN.ev = ev.reduce((a, e) => Math.max(a, e.n || 0), 0);
+    if (P.first) {   // старые события (до нашего входа) не повторяем — только последнее «привет»
+      P.first = false; const hi = ev.filter(e => e.m && e.m.t === 'hi').pop(); if (hi) this.on.msg(hi.m, key);
+      P.inN.ev = ev.reduce((a, e) => Math.max(a, e.n || 0), 0);
     }
-    for (const e of ev) if (e.n > this.inN.ev) { this.inN.ev = e.n; if (e.m && e.m.t === 'bye') { this.dropped(); return; } this.on.msg(e.m); }
-    if (v.p && v.p.k !== this.inN.p) { this.inN.p = v.p.k; this.on.msg(v.p); }
-    if (v.tr && v.trk !== this.inN.tr) { this.inN.tr = v.trk; this.on.msg({ t: 'tr', r: v.tr }); }
+    for (const e of ev) if (e.n > P.inN.ev) { P.inN.ev = e.n; if (e.m && e.m.t === 'bye') { this.dropped(key); return; } this.on.msg(e.m, key); }
+    if (v.p && v.p.k !== P.inN.p) { P.inN.p = v.p.k; this.on.msg(v.p, key); }
+    if (v.tr && v.trk !== P.inN.tr) { P.inN.tr = v.trk; this.on.msg({ t: 'tr', r: v.tr }, key); }
   },
-  // состояние ('p', 'tr') — только последнее; остальное — события по порядку
+  // состояние ('p', 'tr') — только последнее; остальное — события по порядку (их читают все в комнате)
   send(o) {
     if (!this.me) return;
     const O = this.out;
@@ -89,21 +94,21 @@ export const mp = {
     u.ts = firebase.database.ServerValue.TIMESTAMP; this.lastW = performance.now();
     O.dirty = {}; try { this.me.update(u).catch(() => {}); } catch {}
   },
-  tick() { if (this.other && performance.now() - this.last > 20000) this.dropped(); },
-  dropped() {
-    if (!this.other) return;
-    this.base?.child('players/' + this.other).off(); this.other = null;
-    this.on.drop();
-    if (this.role === 'host') { this.on.status('wait'); return; }   // комната остаётся открытой
-    this.close(); this.on.status('Связь с другом потеряна');
+  tick() { const t = performance.now(); for (const [k, P] of this.peers) if (t - P.last > 20000) this.dropped(k); },
+  dropped(key) {
+    if (!this.peers.has(key)) return;
+    this.base?.child('players/' + key).off(); this.peers.delete(key);
+    this.on.drop(key);
+    if (this.role === 'guest' && key === this.host_) { this.close(); this.on.status('Создатель комнаты вышел'); return; }
+    if (this.role === 'host' && !this.peers.size) this.on.status('wait');   // комната остаётся открытой
   },
   fail(text) { this.close(); this.on.status(text); },
   close() {
     clearInterval(this.iv); this.iv = 0;
-    const had = this.other;
-    if (this.base) { this.base.child('players').off(); if (this.other) this.base.child('players/' + this.other).off(); }
+    const had = [...this.peers.keys()];
+    if (this.base) { this.base.child('players').off(); for (const k of had) this.base.child('players/' + k).off(); }
     if (this.me) { try { this.me.onDisconnect().cancel(); this.me.remove(); } catch {} }
-    this.base = this.me = null; this.other = null; this.role = null; this.code = '';
-    if (had) this.on.drop();
+    this.base = this.me = null; this.peers.clear(); this.host_ = null; this.role = null; this.code = '';
+    for (const k of had) this.on.drop(k);
   },
 };

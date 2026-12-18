@@ -218,8 +218,8 @@ kbd { font: 700 11px var(--body); padding: 2px 6px; border: 1px solid rgba(255,2
 .mp-st { margin: 0; font: 600 14px var(--body); color: #3fd0ff; }
 .mp-msg { margin: 0; min-height: 1em; font: 600 13px var(--body); color: #ffb340; }
 .mp-msg:empty { display: none; }
-.fr { position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 62px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 5px 16px; background: var(--glass2); border-left: 3px solid #3fd0ff; white-space: nowrap; }
-.fr i { width: 9px; height: 9px; border-radius: 50%; background: #3fd0ff; box-shadow: 0 0 8px #3fd0ff; }
+.fr { position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 62px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 5px 16px; background: var(--glass2); border-left: 3px solid var(--fc, #3fd0ff); white-space: nowrap; }
+.fr i { width: 9px; height: 9px; border-radius: 50%; background: var(--fc, #3fd0ff); box-shadow: 0 0 8px var(--fc, #3fd0ff); }
 .fr small { font: 800 10px var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
 .fr b { font: 700 18px var(--display); font-variant-numeric: tabular-nums; }
 .fr span { font: 600 13px var(--body); color: var(--muted); font-variant-numeric: tabular-nums; }
