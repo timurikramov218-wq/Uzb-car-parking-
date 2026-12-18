@@ -391,7 +391,7 @@ const BMW_CAB = [
   [/LEATHER_RED|seat0leat_re|perfff|perfecto|seat_leather|LeatherBigMain/i, 0xb24a1a, 0.5, 0],
   [/carbon|carbo_/i, 0x17171a, 0.28, 0.35],
   [/PianoBlack|black_gloss|PLASTIC_GLOSS/i, 0x0a0a0c, 0.14, 0.1],
-  [/Carpet/i, 0x121212, 1, 0],
+  [/Carpet|down_downi/i, 0x121212, 1, 0],   // ковёр и пол у педалей — чёрные
   [/leather|torpeda/i, 0x1b1b1d, 0.55, 0],
   [/plastic|plast_|_plast|blackpidor|HarmanKardon|seat_plastic/i, 0x1f1f22, 0.6, 0],
 ];
