@@ -630,85 +630,9 @@ export function buildSMaybach(id = 'smaybach', len = 5.47) {
   });
 }
 
-// Brabus 800 (S 63 Coupé)
+// Mercedes-AMG S 63 Coupé (2018, Ddiaz Design). id остаётся 'brabus' — чтобы не сбить сохранения игроков
 export function buildBrabus(id = 'brabus', len = 5.03) {
-  return brabusCabin(fitAMGInterior(buildGroupedCar(id, len, 0xe9eaec, (o, n, K) => {
-    if (/^(s63amg21|S63_Carbon1)$/.test(n)) { o.material = K.paint; return; }   // кузовные панели модели — «карбоновые» (_cf)
-    if (/taillight|S63_Light$/.test(n)) { o.material = K.brake; K.tails.push(o); return; }
-    if (/s63amg21_headlight|runninglight\.001/.test(n)) { o.material = K.headM; K.heads.push(o); return; }
-    const m = o.material = o.material.clone(); m.envMapIntensity = 1.2;
-    if (/glass/.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.metalness = 0; m.roughness = 0.03; m.transparent = true; m.opacity = 0.42; m.depthWrite = false; m.envMapIntensity = 1.6; }
-    else if (/Scene_-_Root/.test(n)) { m.color.setRGB(0.03, 0.03, 0.03); m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
-    else if (/brabus_black/.test(n)) { m.roughness = 0.18; m.metalness = 0.9; }
-    else if (/amdb11_brake/.test(n)) { m.metalness = 0.85; m.roughness = 0.38; }
-    else if (m.roughness > 0.9) m.roughness = 0.6;
-    if (m.transparent && /Interior/.test(n)) { m.transparent = false; m.alphaTest = 0.5; }   // салонные панели с ненужным BLEND — просвечивали
-  })));
-}
-
-// В исходнике S63 обод руля — грубый восьмиугольник (~50 треугольников), а щитка приборов нет вовсе (сквозь руль видно мотор).
-// Вырезаем старый обод, ставим гладкий кожаный и цифровую панель приборов.
-let clusterTex = null;
-function clusterCanvas() {
-  if (clusterTex) return clusterTex;
-  const W = 1024, H = 352, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
-  const bg = x.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#05070b'); bg.addColorStop(1, '#0b1018'); x.fillStyle = bg; x.fillRect(0, 0, W, H);
-  const dial = (cx, max, step, lab, red, val) => {
-    const cy = H / 2 + 6, r = 140, a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
-    x.lineWidth = 3; x.strokeStyle = '#1d2733'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke();
-    for (let v = 0; v <= max; v += step / 2) {
-      const a = a0 + (a1 - a0) * v / max, big = v % step === 0, r0 = big ? r - 22 : r - 12;
-      x.strokeStyle = red && v >= red ? '#ff3030' : '#c9d4e2'; x.lineWidth = big ? 4 : 2;
-      x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * (r - 4), cy + Math.sin(a) * (r - 4)); x.stroke();
-      if (big) { x.fillStyle = '#e8eef6'; x.font = '600 20px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(lab(v), cx + Math.cos(a) * (r - 44), cy + Math.sin(a) * (r - 44)); }
-    }
-    const av = a0 + (a1 - a0) * val; x.lineWidth = 6; x.strokeStyle = '#00b4ff'; x.beginPath(); x.arc(cx, cy, r - 2, a0, av); x.stroke();
-    x.strokeStyle = '#ff4b2b'; x.lineWidth = 5; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(av) * (r - 20), cy + Math.sin(av) * (r - 20)); x.stroke();
-    x.fillStyle = '#111821'; x.beginPath(); x.arc(cx, cy, 30, 0, Math.PI * 2); x.fill();
-  };
-  dial(190, 320, 40, v => v, 0, 0.0); dial(W - 190, 8, 1, v => v, 6.5, 0.1);
-  x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillStyle = '#e8eef6'; x.font = '800 54px Arial'; x.fillText('800', W / 2, H / 2 - 30);
-  x.fillStyle = '#7f8fa3'; x.font = '600 22px Arial'; x.fillText('л.с.  ·  V8 BITURBO', W / 2, H / 2 + 14);
-  x.fillStyle = '#00b4ff'; x.font = '700 30px Arial'; x.fillText('D', W / 2 - 40, H / 2 + 74); x.fillStyle = '#e8eef6'; x.fillText('S+', W / 2 + 30, H / 2 + 74);
-  x.fillStyle = '#c9d4e2'; x.font = '600 18px Arial'; x.fillText('BRABUS', W / 2, 34);
-  clusterTex = new THREE.CanvasTexture(c); clusterTex.colorSpace = THREE.SRGBColorSpace; clusterTex.anisotropy = 4;
-  return clusterTex;
-}
-let RIM0 = 0.125, CLY = 0.96, CLZ = 0.6;
-function brabusCabin(g) {
-  if (!g) return g;
-  const body = g.userData.body, C = new THREE.Vector3(0.376, 0.92, 0.298), v = new THREE.Vector3();
-  g.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
-  const N = new THREE.Vector3(0, -Math.sin(0.41), Math.cos(0.41));   // нормаль плоскости руля
-  g.traverse(o => {
-    const st = /s63amg21_steer/.test(o.name);
-    if (!o.isMesh || !o.geometry.index || !(st || o.material.name === 'S63_Interior')) return;
-    const mw = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), pa = o.geometry.attributes.position, idx = o.geometry.index, keep = [];
-    for (let t = 0; t < idx.count; t += 3) {
-      let rim = true;
-      for (let k = 0; k < 3; k++) {
-        v.fromBufferAttribute(pa, idx.getX(t + k)).applyMatrix4(mw).sub(C);
-        const h = v.dot(N), r = Math.sqrt(Math.max(0, v.lengthSq() - h * h));
-        if (st ? (v.length() > 0.2 || v.x < -0.22) : (r < RIM0 || r > 0.2 || Math.abs(h) > 0.05)) rim = false;
-      }
-      if (!rim) keep.push(idx.getX(t), idx.getX(t + 1), idx.getX(t + 2));
-    }
-    const geo = o.geometry.clone(); geo.setIndex(keep); o.geometry = geo;
-  });
-  const leather = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.58, metalness: 0, envMapIntensity: 0.6 });
-  const W = new THREE.Group(); W.position.copy(C); W.rotation.x = 0.41;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.0175, 20, 80), leather); rim.scale.z = 1.25; W.add(rim);
-  const seam = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.0178, 4, 80, Math.PI * 0.5), new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.9 }));
-  seam.rotation.z = Math.PI * 1.25; seam.scale.set(1, 1, 0.35); W.add(seam);   // перфорированная кожа снизу-по бокам
-  body.add(W);
-  // цифровой щиток за рулём
-  const cl = new THREE.Group(); cl.position.set(0.376, CLY, CLZ); cl.rotation.set(-0.22, Math.PI, 0);
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.135), new THREE.MeshBasicMaterial({ map: clusterCanvas(), toneMapped: false, color: 0xb8c0cc }));
-  const bez = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.03), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.25, metalness: 0.3 }));
-  bez.position.z = -0.017; cl.add(bez, scr); body.add(cl);
-  return g;
+  return buildDdiaz(id, len, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS|^red_glass/, glass: /Window_Material|top_glass|light_glass/, light: /LightA/, base: /Base_Material/ });
 }
 
 // Mercedes-Maybach GLS 600: много хрома, тёмный лак

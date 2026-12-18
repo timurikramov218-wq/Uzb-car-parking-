@@ -25,7 +25,7 @@ export const CAR_SPECS = {
   g63:      { m: 2560, hp: 585, nm: 850,  vmax: 240, t100: 4.4, awd: 1, tg: 0.844 },
   smaybach: { m: 2355, hp: 612, nm: 900,  vmax: 250, t100: 4.5, awd: 1, tg: 0.758 },
   e63:      { m: 2000, hp: 800, nm: 1000, vmax: 300, t100: 3.0, awd: 1, tg: 1.181 },
-  brabus:   { m: 2150, hp: 800, nm: 1000, vmax: 300, t100: 3.2, awd: 1, tg: 1.095 },
+  brabus:   { m: 2075, hp: 612, nm: 900, vmax: 300, t100: 3.5, awd: 1, tg: 1.095 },
   bentayga: { m: 2416, hp: 550, nm: 770,  vmax: 290, t100: 4.5, awd: 1, tg: 0.746 },
   gle:      { m: 2350, hp: 612, nm: 850,  vmax: 280, t100: 3.8, awd: 1, tg: 0.954 },
   x7:       { m: 2585, hp: 530, nm: 750,  vmax: 250, t100: 4.7, awd: 1, tg: 0.794 },

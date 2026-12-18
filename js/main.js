@@ -384,7 +384,7 @@ const PLATE = {
   m6: { f: 0.455, r: 0.5, n: { city: 'M', let: 'MS', num: '6013', state: 'by' } }, m5: { f: 0.45, r: 0.79, n: { city: 'M', let: 'M', num: '5090', state: 'by' } },
   m5cs: { f: 0.37, r: 0.77, n: { city: 'M', let: 'CS', num: '535', state: 'by' } }, maybach: { f: 0.52, r: 0.78, n: { city: 'S', let: 'MB', num: '600', state: 'bw' } },
   g63: { f: 0.47, r: 0.52, n: { city: 'S', let: 'G', num: '463', state: 'bw' } }, smaybach: { f: 0.4, r: 0.845, n: { city: 'S', let: 'MB', num: '680', state: 'bw' } },
-  e63: { f: 0.38, r: 0.72, n: { city: 'BOT', let: 'E', num: '800', state: 'nw' } }, brabus: { f: 0.33, r: 0.52, n: { city: 'BOT', let: 'BR', num: '800', state: 'nw' } },
+  e63: { f: 0.38, r: 0.72, n: { city: 'BOT', let: 'E', num: '800', state: 'nw' } }, brabus: { f: 0.33, r: 0.52, n: { city: 'BOT', let: 'S', num: '063', state: 'nw' } },
   bentayga: { f: 0.51, r: 0.91, n: { city: 'B', let: 'BY', num: '778', state: 'be' } }, x7: { f: 0.46, r: 0.76, n: { city: 'M', let: 'X', num: '7760', state: 'by' } },
   gle: { f: 0.645, r: 0.645, n: { city: 'S', let: 'GL', num: '63', state: 'bw' } }, batur: { f: 0.33, r: 0.58, n: { city: 'B', let: 'BA', num: '1', state: 'be' } },
 };
@@ -1522,7 +1522,7 @@ const CAMS = [
 // глаза водителя в координатах кузова: side — влево от оси, y — от земли, z — вперёд от центра
 const SEAT = {
   porsche: { side: 0.37, y: 1.04, z: -0.4 }, sf90: { side: 0.38, y: 0.95, z: -0.32 }, f812: { side: 0.38, y: 1.05, z: -0.62 },
-  batur: { side: 0.4, y: 1.1, z: -0.25 }, brabus: { side: 0.4, y: 1.1, z: -0.33 }, bentayga: { side: 0.42, y: 1.36, z: -0.15 },
+  batur: { side: 0.4, y: 1.1, z: -0.25 }, brabus: { side: 0.43, y: 1.14, z: -0.3 }, bentayga: { side: 0.42, y: 1.36, z: -0.15 },
   bmw: { side: 0.38, y: 1.1, z: -0.22 }, maybach: { side: 0.4, y: 1.4, z: -0.02 }, g63: { side: 0.4, y: 1.5, z: -0.12 },
   e63: { side: 0.38, y: 1.1, z: -0.15 },
   m6: { side: 0.38, y: 1.07, z: -0.25 }, m5: { side: 0.38, y: 1.17, z: -0.25 }, x7: { side: 0.4, y: 1.4, z: -0.15 },
@@ -1961,7 +1961,7 @@ const CARS = {
   g63: { name: 'Mercedes-AMG G 63', sub: '4.0 V8 Biturbo · 585 л.с. · 2025', url: 'models/g63.glb', build: () => buildG63('g63') },
   smaybach: { name: 'Mercedes-Maybach S 680', sub: 'S-Class · V12 Biturbo · 612 л.с.', url: 'models/smaybach.glb', build: () => buildSMaybach('smaybach') },
   e63: { name: 'Brabus 800 (E 63 S)', sub: 'E 63 S AMG · V8 Biturbo · 800 л.с.', url: 'models/e63.glb', build: () => buildE63('e63') },
-  brabus: { name: 'Brabus 800 Coupé', sub: 'S 63 Coupé · V8 Biturbo · 800 л.с.', url: 'models/brabus.glb', build: () => buildBrabus('brabus') },
+  brabus: { name: 'AMG S 63 Coupé', sub: 'Mercedes-AMG · V8 Biturbo · 612 л.с.', url: 'models/brabus.glb', build: () => buildBrabus('brabus') },
   bentayga: { name: 'Bentley Bentayga V8', sub: '4.0 V8 Twin-Turbo · 550 л.с.', url: 'models/bentayga.glb', build: () => buildBentayga('bentayga') },
   gle: { name: 'Mercedes-AMG GLE 63 S Coupé', sub: '4.0 V8 Biturbo · 612 л.с. · 2022', url: 'models/gle.glb', build: () => buildGLE('gle') },
   x7: { name: 'BMW X7 M60i', sub: '4.4 V8 Twin-Turbo · 530 л.с.', url: 'models/x7.glb', build: () => buildX7('x7') },
