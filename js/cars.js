@@ -425,7 +425,7 @@ export function buildBMW(id = 'bmw', len = 4.79) {
     else if (/chrome|nipel/i.test(P)) { m.metalness = 1; m.roughness = 0.14; }
     else if (bmwCabin(o, m)) { /* салон: цвета по названиям деталей */ }
     else if (/pureblack|shiny|PianoBlack|gloss|carbon/i.test(P)) { m.roughness = 0.2; m.metalness = 0.1; }
-    else if (/glass|Window|glassin|wind_|glas_/i.test(P)) { m.roughness = 0.03; m.metalness = 0; if (m.transparent) m.opacity = Math.max(m.opacity, 0.3); m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/glass|Window|glassin|wind_|glas_/i.test(P)) { m.roughness = 0.03; m.metalness = 0; if (m.transparent) m.opacity = Math.max(m.opacity, 0.3); else { m.transparent = true; m.opacity = 0.42; }   /* внешние стёкла были непрозрачными — из салона не видно дороги */ m.depthWrite = false; m.envMapIntensity = 1.6; }
     else if (/Light_Geo|headlight|light_|fonari/i.test(P)) { m.roughness = 0.12; m.metalness = 0.6; }
     else if (/vixlop/i.test(P)) { m.metalness = 0.9; m.roughness = 0.3; }
     if (m.transparent && m.opacity < 0.05 && !/glass|Window/i.test(P)) o.visible = false;   // пустые служебные полупрозрачные слои
