@@ -5,7 +5,7 @@ import fs from 'fs';
 import path from 'path';
 const out = process.argv[2] || 'dist/shashki-mania.html';
 // крупные модели не встраиваются (лимит размера страницы) — грузятся рядом лежащим файлом models/<имя>.glb
-const EXTERNAL = ['npc.glb', 'trees.glb', 'savanna.glb', 'nature.glb', 'buildings.glb', 'props.glb', 'npc2.glb', 'bmw.glb', 'porsche.glb', 'maybach.glb', 'g63.glb', 'smaybach.glb', 'e63.glb', 'brabus.glb', 'bentayga.glb', 'batur.glb', 'sf90.glb', 'f812.glb', 'dragkit.glb', 'gle.glb', 'm6.glb', 'm5.glb', 'm5cs.glb', 'x7.glb', 'palm.glb', 'wkit.glb'];   // все модели — отдельными файлами, HTML открывается быстро
+const EXTERNAL = ['npc.glb', 'trackkit.glb', 'trees.glb', 'savanna.glb', 'nature.glb', 'buildings.glb', 'props.glb', 'npc2.glb', 'bmw.glb', 'porsche.glb', 'maybach.glb', 'g63.glb', 'smaybach.glb', 'e63.glb', 'brabus.glb', 'bentayga.glb', 'batur.glb', 'sf90.glb', 'f812.glb', 'dragkit.glb', 'gle.glb', 'm6.glb', 'm5.glb', 'm5cs.glb', 'x7.glb', 'palm.glb', 'wkit.glb'];   // все модели — отдельными файлами, HTML открывается быстро
 const res = await build({ entryPoints: ['js/main.js'], bundle: true, format: 'esm', write: false, external: ['three', 'three/addons/*'], minify: true, target: 'es2020' });
 const js = res.outputFiles[0].text;
 // для сайта: тот же бандл в js/app.js с версией в адресе — Safari не берёт старый код из кэша после обновления

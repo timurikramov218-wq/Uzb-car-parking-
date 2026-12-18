@@ -7,6 +7,18 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX, PHOTO } from './textures.js';
 import { SEA_Y } from './road.js';
 import { STEP, sampleLoop, trackPoints, BRIDGE_H } from './tracks.js';
+import { MODELS } from './cars.js';
+// набор моделей трассы (models/trackkit.glb): Tecpro и шинные барьеры, трибуны, боксы, мачты света, щиты торможения, светофор старта
+const KIT = {};
+function kitParts(name) {
+  if (KIT[name]) return KIT[name]; const root = MODELS.get('trackkit'), node = root?.getObjectByName(name); if (!node) return null;
+  root.updateMatrixWorld(true); const out = [];
+  node.traverse(o => { if (!o.isMesh) return; const g = o.geometry.clone();
+    for (const k of Object.keys(g.attributes)) { const A = g.attributes[k], f = new Float32Array(A.count * A.itemSize), get = ['getX', 'getY', 'getZ', 'getW'];   // сжатые (квантованные) атрибуты → float, иначе applyMatrix4 обрежет их до ±1
+      for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) f[i * A.itemSize + c] = A[get[c]](i); g.setAttribute(k, new THREE.BufferAttribute(f, A.itemSize)); }
+    g.applyMatrix4(o.matrixWorld); g.computeBoundingSphere(); o.material.envMapIntensity = 0.7; if (o.material.name === 'lights_glass') { o.material.color.set(0x2a0606); o.material.roughness = 0.15; o.material.metalness = 0.2; } if (name === 'garage' && !o.material.userData.tone) { o.material.userData.tone = 1; o.material.color.multiplyScalar(0.78); o.material.roughness = Math.max(o.material.roughness, 0.75); } out.push([g, o.material]); });
+  return (KIT[name] = out);
+}
 
 const RAW = [-13.9,3.3,225.7,-29.1,238.3,-33.4,247.9,-43.3,254.4,-56.9,255.6,-70.5,252.1,-84.7,213.7,-247.7,207.2,-265.5,198.2,-278.7,183.2,-291.2,170.6,-297.4,102.7,-318.6,80.2,-330.0,63.4,-341.5,48.2,-355.8,36.7,-369.3,28.2,-380.5,17.9,-405.2,14.2,-424.0,13.9,-444.4,18.0,-468.7,25.7,-494.2,42.6,-559.0,48.6,-607.0,49.2,-641.1,46.2,-670.7,27.4,-822.8,15.0,-918.7,12.5,-929.8,10.2,-938.8,3.0,-948.0,-9.2,-958.2,-16.6,-960.7,-25.1,-961.6,-33.2,-960.3,-41.9,-956.8,-48.4,-950.3,-52.3,-944.2,-57.3,-933.9,-72.2,-889.7,-86.3,-825.6,-206.2,-468.4,-252.9,-330.0,-278.8,-252.9,-298.3,-193.0,-318.5,-118.8,-361.3,18.0,-402.1,141.2,-406.9,153.2,-408.1,162.2,-406.9,167.5,-402.3,172.7,-392.0,173.0,-353.8,168.5,-345.4,168.5,-338.6,176.6,-317.0,258.9,-312.5,274.3,-298.9,308.5,-286.4,332.9,-259.6,371.9,-229.0,407.5,-190.6,440.6,-27.5,569.2,9.6,599.3,38.9,620.2,77.9,645.5,111.4,664.8,165.6,691.0,215.1,713.2,288.6,748.0,320.1,760.7,337.8,760.8,356.6,757.0,373.7,747.1,382.8,738.3,388.8,729.7,394.9,716.9,398.4,704.4,400.4,692.9,398.8,673.7,394.9,659.8,389.4,646.4,381.4,634.4,370.1,623.5,356.0,614.0,341.2,607.5,319.5,604.3,147.9,590.6,126.7,587.8,117.6,585.8,108.0,582.3,15.8,524.7,6.5,517.7,0.2,509.7,-6.5,492.6,-27.9,392.2,-26.5,384.3,-21.6,379.0,-14.1,376.8,62.4,365.4,71.5,361.6,77.2,358.6,83.3,352.4,89.4,340.9,90.8,326.8,91.0,257.3,85.4,245.4,78.5,238.3,68.1,234.3,53.8,231.2,41.4,229.5,24.8,229.0,8.4,230.2,-151.3,254.7,-165.1,255.7,-182.6,255.1,-199.7,252.1,-211.4,248.2,-219.2,241.1,-227.3,232.4,-271.1,152.8,-293.8,116.2,-298.6,105.4,-301.9,91.1,-303.0,78.8,-303.2,64.2,-300.8,54.2,-294.9,46.9,-287.6,43.3,-270.9,40.3];
 const Y0 = 0.45;
@@ -112,6 +124,28 @@ export class Track {
     this.ms = performance.now() - t0;
   }
   mat(o) { const m = new THREE.MeshStandardMaterial(o); return m; }
+  get kit() { return !this.yas && MODELS.has('trackkit'); }
+  // экземпляры модели из набора: list = [[x, y, z, yaw, s]]; кусками по 240 м, дальние куски скрываются (far, м)
+  placeKit(name, list, far = 600, shadow = true) {
+    const parts = kitParts(name); if (!parts || !list.length) return false;
+    const cells = new Map(); for (const it of list) { const k = Math.floor(it[0] / 240) * 10007 + Math.floor(it[2] / 240); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(it); }
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), O = new THREE.Vector3();
+    for (const L of cells.values()) { const grp = new THREE.Group(); let cx = 0, cz = 0; for (const it of L) { cx += it[0] / L.length; cz += it[2] / L.length; }
+      for (const [g, m] of parts) { const im = new THREE.InstancedMesh(g, m, L.length); L.forEach(([x, y, z, a, sc = 1], k) => im.setMatrixAt(k, M.compose(V.set(x, y, z), Q.setFromAxisAngle(U, a), O.set(sc, sc, sc)))); im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im); }
+      this.group.add(grp); (this.chunks || (this.chunks = [])).push({ grp, x: cx, z: cz, r2: (far + 120) ** 2 }); }
+    return true;
+  }
+  // вдоль участка i0..i1 на боковом смещении lat(i): куски длиной len (по хорде), лицом (+Z модели) к трассе
+  lineUp(i0, i1, lat, len, gap = 0.05) {
+    const S = this.S, n = this.n, out = []; let st = null, sp = null;
+    for (let i = i0; i <= i1; i++) { const j = ((i % n) + n) % n, p = S[j], l = lat(j), q = [p.x + p.rx * l, p.z + p.rz * l];
+      if (!st) { st = q; sp = p; continue; }
+      for (let d = Math.hypot(q[0] - st[0], q[1] - st[1]); d >= len + gap; d = Math.hypot(q[0] - st[0], q[1] - st[1])) {
+        const ux = (q[0] - st[0]) / d, uz = (q[1] - st[1]) / d; let a = Math.atan2(-uz, ux); const sg = Math.sign(l) || 1;
+        if (Math.sin(a) * p.rx * sg + Math.cos(a) * p.rz * sg > 0) a += Math.PI;
+        out.push([st[0] + ux * len / 2, Y0 - 0.05 + (sp.y || 0), st[1] + uz * len / 2, a]); st = [st[0] + ux * (len + gap), st[1] + uz * (len + gap)]; sp = p; } }
+    return out;
+  }
   // свободно ли место сбоку от участка i0..i1 (на расстоянии до w м за отбойником) — не залезет ли постройка на другой участок трассы
   clearAt(i0, i1, sd, w) {
     const n = this.n;
@@ -256,7 +290,10 @@ export class Track {
     };
     const at = (x, z) => this.near(x, z).i;
     if (!this.yas) {   // своя трасса: главная трибуна у старта (напротив боксов) и трибуны снаружи самых крутых поворотов, где есть место
-      const used = []; const tryStand = (i0, i1, sd, rows) => { if (used.some(([a, b]) => i1 > a - 30 && i0 < b + 30)) return false; if (!this.clearAt(i0, i1, sd, rows * 0.85 + 8)) return false; stand(i0, i1, sd, rows); used.push([i0, i1]); return true; };
+      const kit = this.kit && kitParts('stadium') && kitParts('stand');
+      // модели: главная — модули трибуны «Race Track Stadium» (29 м), у поворотов — «Viewing Stand» (14 м)
+      const mod = (i0, i1, sd, rows) => { const big = rows !== 12, off = i => (sd > 0 ? this.WR : this.WL)[i] + 3.5; this.placeKit(big ? 'stadium' : 'stand', this.lineUp(i0, i1, i => sd * (off(i) + (big ? 4.6 : 3.1)), big ? 29.3 : 14.45, big ? 0.5 : 0.15), 1100); };
+      const used = []; const tryStand = (i0, i1, sd, rows) => { if (used.some(([a, b]) => i1 > a - 30 && i0 < b + 30)) return false; if (!this.clearAt(i0, i1, sd, rows * 0.85 + 8)) return false; (kit ? mod : stand)(i0, i1, sd, rows); used.push([i0, i1]); return true; };
       tryStand(n - 80, n + 50, -1, 16) || tryStand(n - 60, n + 30, -1, 10);
       const cand = []; for (let i = 0; i < n; i += 10) cand.push(i); cand.sort((p, q) => Math.abs(S[q].k) - Math.abs(S[p].k));
       let c = 0; for (const i of cand) { if (c >= 3 || Math.abs(S[i].k) < 1 / 300) break; if (tryStand(i - 35, i + 35, -Math.sign(S[i].k) || 1, 12)) c++; }
@@ -278,9 +315,12 @@ export class Track {
     const pl = this.mat({ color: 0x4a4b50, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
     this.group.add(new THREE.Mesh(ribbon(S, range(i0, i1), i => off(i) + 0.5, i => off(i) + 13, Y0 - 0.01, Y0 - 0.01, 1, 8), pl));
     const gt = canvasTex(1024, 128, (g, w, h) => { g.fillStyle = '#e9e9e6'; g.fillRect(0, 0, w, h); for (let k = 0; k < 8; k++) { const x = k * 128 + 10; g.fillStyle = '#25272c'; g.fillRect(x, 40, 108, 88); g.fillStyle = '#3a3d44'; for (let y = 44; y < 128; y += 8) g.fillRect(x + 4, y, 100, 3); g.fillStyle = '#d2151b'; g.fillRect(x, 26, 108, 10); g.fillStyle = '#fff'; g.font = '700 16px system-ui'; g.fillText(String(k + 1), x + 4, 22); } g.fillStyle = '#5c7891'; g.fillRect(0, 0, w, 18); });
-    const fr = ribbon(S, range(i0, i1), i => off(i) + 14, i => off(i) + 14, Y0, Y0 + 11, 1); { const u = fr.attributes.uv; for (let q = 0; q < u.count; q++) u.setXY(q, Math.floor(q / 2) * STEP / 32, q % 2); }
+    // модели боксов (гараж на два бокса, 59 м) — если за пит-лейном хватает места
+    const gk = this.kit && kitParts('garage') && this.clearAt(i0, i1, 1, 54);
+    if (gk) this.placeKit('garage', this.lineUp(i0 + 4, i1 - 22, i => off(i) + 32, 58.85, 0.1), 1400);
+    const fr = ribbon(S, range(i0, i1), i => off(i) + 14, i => off(i) + 14, Y0, Y0 + 11, 1); if (!gk) { { const u = fr.attributes.uv; for (let q = 0; q < u.count; q++) u.setXY(q, Math.floor(q / 2) * STEP / 32, q % 2); }
     const fm = this.mat({ map: gt, roughness: 0.6 }); const fmesh = new THREE.Mesh(fr, fm); fmesh.castShadow = true; this.group.add(fmesh);
-    this.group.add(new THREE.Mesh(ribbon(S, range(i0, i1), i => off(i) + 13, i => off(i) + 34, Y0 + 11, Y0 + 11, 1, 10), this.mat({ color: 0xf2f2ef, roughness: 0.7, side: THREE.DoubleSide })));
+    this.group.add(new THREE.Mesh(ribbon(S, range(i0, i1), i => off(i) + 13, i => off(i) + 34, Y0 + 11, Y0 + 11, 1, 10), this.mat({ color: 0xf2f2ef, roughness: 0.7, side: THREE.DoubleSide }))); }
     // башня дирекции гонки
     const p = S[(i1 - 6) % n], w = off(i1 - 6) + 24, tw = this.facade(12, 30, 12, 21); tw.rotateY(Math.atan2(p.tx, p.tz)); tw.translate(p.x + p.rx * w, Y0, p.z + p.rz * w);
     const tm = new THREE.Mesh(tw, this.mat({ map: PHOTO.fac1_d || TEX.facade, emissiveMap: PHOTO.fac1_e || TEX.facadeLit, emissive: 0xffe0b0, emissiveIntensity: 0.8, metalness: 0.6, roughness: 0.3 })); tm.castShadow = true; this.group.add(tm);
@@ -288,6 +328,11 @@ export class Track {
   // ---------- мачты освещения вдоль трассы ----------
   buildPoles() {
     const S = this.S, n = this.n, list = [];
+    if (this.kit && kitParts('mast')) {   // мачты освещения (модель): через ~120 м, по очереди с двух сторон
+      const L = []; for (let i = 10, sd = 1; i < n; i += 60, sd = -sd) { const p = S[i]; if (p.y > 0.2 || S[(i + 6) % n].y > 0.2 || S[(i - 6 + n) % n].y > 0.2) continue; const w = sd * ((sd > 0 ? this.WR : this.WL)[i] + 3.2), x = p.x + p.rx * w, z = p.z + p.rz * w, q = this.near(x, z), di = Math.abs(q.i - i); if (Math.min(di, n - di) > 20) continue;
+        L.push([x, Y0 - 0.05, z, Math.atan2(-p.rx * sd, -p.rz * sd), 1.25]); }
+      this.placeKit('mast', L, 1300); return;
+    }
     for (let i = 0, sd = 1; i < n; i += 26, sd = -sd) { if (S[i].y > 0.2 || S[(i + 6) % n].y > 0.2 || S[(i - 6 + n) % n].y > 0.2) continue; const w = sd * ((sd > 0 ? this.WR : this.WL)[i] + 2.2), p = S[i]; list.push([p.x + p.rx * w, p.z + p.rz * w, Math.atan2(p.tx, p.tz) + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)]); }
     const pg = new THREE.CylinderGeometry(0.16, 0.24, 18, 8); pg.translate(0, Y0 + 9, 0);
     const hg = new THREE.BoxGeometry(2.4, 0.7, 0.5); hg.translate(0, Y0 + 18, 0.6);
@@ -408,12 +453,17 @@ export class Track {
   buildBarriers() {
     const S = this.S, n = this.n, list = [];
     const tex = canvasTex(1024, 64, (g, w, h) => { const C = ['#c8202a', '#f2f2ee', '#1d4fbf', '#f2f2ee']; for (let k = 0; k < 8; k++) { g.fillStyle = C[k % 4]; g.fillRect(k * 128, 0, 128, h); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(k * 128, 0, 4, h); g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(k * 128 + 6, 6, 116, 6); } grain(g, w, h, 4000, 0.08); });
-    for (const sd of [1, -1]) { const GG = sd > 0 ? this.GR : this.GL, W = sd > 0 ? this.WR : this.WL;
-      let i = 0; while (i < n) { if (GG[i] < 0.45) { i++; continue; } let j = i; while (j < n - 1 && GG[j + 1] >= 0.45) j++; if (j - i > 6) {
-        const r = range(i, j), f = q => sd * (W[q % n] - 1.3), b = q => sd * (W[q % n] - 0.05);
+    // модели: блоки TECPRO (Dylan Jade) и шинные стенки в ленте (Cherk) — по очереди в разных зонах вылета
+    const kit = this.kit && kitParts('tecpro') && kitParts('tyres'), tp = [], ty = []; let zone = 0;
+    for (const sd of [1, -1]) { const GG = sd > 0 ? this.GR : this.GL, W = sd > 0 ? this.WR : this.WL, Wc = sd > 0 ? this.WRc : this.WLc;
+      let i = 0; while (i < n) { if (GG[i] < 0.45) { i++; continue; } let j = i; while (j < n - 1 && GG[j + 1] >= 0.45) j++; if (j - i > 6) {   // модели — вблизи; лента-упрощение внутри них видна только издалека
+        if (!kit) {} else if (zone++ % 3 === 2) { ty.push(...this.lineUp(i, j, q => sd * (W[q] - 1.05), 5.06, 0.08)); for (let q = i; q <= j; q++) Wc[q] = Math.min(Wc[q], W[q] - 2.05); }
+        else tp.push(...this.lineUp(i, j, q => sd * (W[q] - 1.0), 2.76, 0.03));
+        const r = range(i, j), f = q => sd * (W[q % n] - (kit ? 0.95 : 1.3)), b = q => sd * (W[q % n] - 0.05);
         const face = ribbon(S, r, f, f, Y0, Y0 + 1.0, 2.8), top = ribbon(S, r, sd > 0 ? f : b, sd > 0 ? b : f, Y0 + 1.0, Y0 + 1.0, 2.8);
         if (sd < 0) { const ix = face.index.array; for (let q = 0; q < ix.length; q += 3) { const t = ix[q]; ix[q] = ix[q + 1]; ix[q + 1] = t; } face.computeVertexNormals(); }
         const uv = face.attributes.uv; for (let q = 0; q < uv.count; q++) uv.setXY(q, Math.floor(q / 2) * STEP / 11.2, q % 2); list.push(face, top); } i = j + 1; } }
+    if (kit) { this.placeKit('tecpro', tp, 260); this.placeKit('tyres', ty, 260); }
     if (!list.length) return; const m = new THREE.Mesh(mergeGeometries(list), this.mat({ map: tex, roughness: 0.55 })); m.castShadow = true; this.group.add(m);
   }
   // ---------- щиты 150 / 100 / 50 м перед торможением ----------
@@ -424,11 +474,12 @@ export class Track {
       if (ok && !picks.some(p => Math.abs(p.e - e) < 100)) picks.push({ e: (e + n) % n, sd: -Math.sign(ks[i]) || 1 }); }
     if (!picks.length) return;
     const mats = [150, 100, 50].map(v => this.mat({ map: canvasTex(128, 96, (g, w, h) => { g.fillStyle = '#1d4fbf'; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(6, 6, w - 12, h - 12); g.fillStyle = '#111'; g.font = '700 58px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(v, w / 2, h / 2 + 3); }), roughness: 0.6 }));
-    const geo = [[], [], []], post = [];
+    const geo = [[], [], []], post = [], kit = this.kit && kitParts('b50'), kb = [[], [], []];
     for (const { e, sd } of picks) [25, 50, 75].forEach((d, k) => { const i = (e - d + n) % n, p = S[i]; if (p.y > 0.2) return; const W = (sd > 0 ? this.WR : this.WL)[i] + 0.7, x = p.x + p.rx * sd * W, z = p.z + p.rz * sd * W, a = Math.atan2(p.tx, p.tz) + Math.PI;
-      const b = new THREE.PlaneGeometry(1.5, 1.1); b.rotateY(a); b.translate(x, Y0 + 2.4, z); geo[2 - k].push(b);
+      if (kit) kb[2 - k].push([x, Y0 + 1.75, z, Math.atan2(-p.tx, -p.tz), 1.7]); else { const b = new THREE.PlaneGeometry(1.5, 1.1); b.rotateY(a); b.translate(x, Y0 + 2.4, z); geo[2 - k].push(b); }
       const pp = new THREE.BoxGeometry(0.1, 2, 0.1); pp.translate(x, Y0 + 1, z); post.push(pp); });
     geo.forEach((g, k) => { if (g.length) this.group.add(new THREE.Mesh(mergeGeometries(g), mats[k])); });
+    if (kit) ['b50', 'b100', 'b150'].forEach((nm, k) => this.placeKit(nm, kb[k], 500, false));
     if (post.length) this.group.add(new THREE.Mesh(mergeGeometries(post), this.mat({ color: 0x6a6e74, metalness: 0.6, roughness: 0.4 })));
   }
   // ---------- арки над трассой: старт со светофором и рекламные на длинных прямых ----------
@@ -446,7 +497,10 @@ export class Track {
       for (const f of [1, -1]) { const pg = new THREE.PlaneGeometry(kind === 'start' ? 6 : span - 1.2, kind === 'start' ? 1.15 : 1.15); if (f < 0) pg.rotateY(Math.PI); pg.translate(0, 0, -0.47 * f); panels.push([put(pg, cx, H), kind]); } }
     this.group.add(Object.assign(new THREE.Mesh(mergeGeometries(parts), steel), { castShadow: true }));
     const by = k => panels.filter(q => q[1] === k).map(q => q[0]);
-    if (by('start').length) this.group.add(new THREE.Mesh(mergeGeometries(by('start')), lights));
+    // светофор старта — модель (пять секций), иначе рисованная панель
+    const sl = this.kit && kitParts('slights') && spots.filter(q => q[1] === 'start').map(([i]) => { const p = S[i % n], c = (this.WR[i % n] - this.WL[i % n]) / 2; return [p.x + p.rx * c, Y0 + p.y + 8.2 - 0.65 - 1.5 * 2.4 + 0.05, p.z + p.rz * c, Math.atan2(-p.tx, -p.tz), 2.4]; });
+    if (sl?.length) this.placeKit('slights', sl, 900, false);
+    else if (by('start').length) this.group.add(new THREE.Mesh(mergeGeometries(by('start')), lights));
     if (by('ad').length) this.group.add(new THREE.Mesh(mergeGeometries(by('ad')), ad));
   }
   // ---------- посты маршалов за отбойником ----------
@@ -456,6 +510,7 @@ export class Track {
     if (!list.length) return; const box = new THREE.BoxGeometry(2.2, 2.4, 1.8); box.translate(0, Y0 + 1.2, 0); const roof = new THREE.BoxGeometry(2.6, 0.18, 2.2); roof.translate(0, Y0 + 2.5, 0);
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), O = new THREE.Vector3(1, 1, 1);
     for (const [g, c] of [[box, 0xe8661a], [roof, 0xf2f2ef]]) { const im = new THREE.InstancedMesh(g, this.mat({ color: c, roughness: 0.6 }), list.length); list.forEach(([x, z, a], k) => { M.compose(V.set(x, 0, z), Q.setFromAxisAngle(U, a), O); im.setMatrixAt(k, M); }); im.castShadow = true; this.group.add(im); }
+    if (this.kit) { const cs = []; for (const [x, z, a] of list) for (const d of [-2.2, -1.6, 2.0]) cs.push([x + Math.cos(a) * d, Y0 - 0.05, z - Math.sin(a) * d, rnd() * 6, 1]); this.placeKit('cone', cs, 250, false); }
   }
   // ---------- лес: силуэты деревьев вдали, рядом с машиной — полные 3D-деревья ----------
   buildTrees() {
@@ -511,7 +566,7 @@ export class Track {
     if (hit) { P.u = -x; P.s = z; P.vx = Vx * fx + Vz * fz; P.vy = Vx * Math.cos(P.psi) - Vz * Math.sin(P.psi); P.r *= 0.6; }
     return hit;
   }
-  update(dt, t, x, z, P) { for (const f of this.anim) f(dt, t); if (this.forest && (this.lodT = (this.lodT || 0) - dt) <= 0) { this.lodT = 0.3; this.treeLOD(x, z); } }
+  update(dt, t, x, z, P) { for (const f of this.anim) f(dt, t); if ((this.lodT = (this.lodT || 0) - dt) <= 0) { this.lodT = 0.3; if (this.forest) this.treeLOD(x, z); for (const c of this.chunks || []) c.grp.visible = (c.x - x) ** 2 + (c.z - z) ** 2 < c.r2; } }
   show(v) { this.group.visible = v; }
   mapMode() {}
   nearestSample(x, z) { return this.near(x, z).p; }

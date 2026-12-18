@@ -916,9 +916,11 @@ function tvGestures(el, onTap) {
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('wheel', e => { e.preventDefault(); tv.idle = 0; tv.goal.d = Math.max(50, Math.min(9000, tv.goal.d * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
 }
+const kitLoad = () => kitLoad.p || (kitLoad.p = loadModels([['trackkit', 'models/trackkit.glb']]).catch(() => {}));
 function openTracks(sel) {
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
+  if (!MODELS.has('trackkit')) kitLoad();
   if (typeof sel === 'string') tkSel = sel; if (!allTracks().some(d => d.id === tkSel)) tkSel = PRESETS[0].id;
   tkTab = myTracks().some(d => d.id === tkSel) ? 'my' : 'game';
   for (const id of ['menu', 'over', 'rres', 'tked']) $(id).hidden = true; $('trkm').hidden = false; tv.key = null; tv.idle = 0; tkList(); tkShow(true);
@@ -1013,6 +1015,8 @@ $('rr-x').onclick = () => { $('rres').hidden = true; };
 function startTrack(def = PRESETS[0], mode = 'hot', opt = {}) {
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
+  // модели трассы (трибуны, боксы, барьеры) — один раз перед первой постройкой
+  if (!MODELS.has('trackkit') && !startTrack.tried) { if (startTrack.busy) return; startTrack.busy = true; note('Загружаю трибуны и боксы…'); kitLoad().finally(() => { startTrack.busy = false; startTrack.tried = true; startTrack(def, mode, opt); }); return; }
   leaveWorld(); dragClear(); audio.init(); $('fade').classList.add('on');
   const T = useTrack(def);
   if (!T.built) note('Строю трассу «' + def.name + '»…');
