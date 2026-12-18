@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX, PHOTO } from './textures.js';
 import { SEA_Y } from './road.js';
-import { STEP, sampleLoop } from './tracks.js';
+import { STEP, sampleLoop, trackPoints, BRIDGE_H } from './tracks.js';
 
 const RAW = [-13.9,3.3,225.7,-29.1,238.3,-33.4,247.9,-43.3,254.4,-56.9,255.6,-70.5,252.1,-84.7,213.7,-247.7,207.2,-265.5,198.2,-278.7,183.2,-291.2,170.6,-297.4,102.7,-318.6,80.2,-330.0,63.4,-341.5,48.2,-355.8,36.7,-369.3,28.2,-380.5,17.9,-405.2,14.2,-424.0,13.9,-444.4,18.0,-468.7,25.7,-494.2,42.6,-559.0,48.6,-607.0,49.2,-641.1,46.2,-670.7,27.4,-822.8,15.0,-918.7,12.5,-929.8,10.2,-938.8,3.0,-948.0,-9.2,-958.2,-16.6,-960.7,-25.1,-961.6,-33.2,-960.3,-41.9,-956.8,-48.4,-950.3,-52.3,-944.2,-57.3,-933.9,-72.2,-889.7,-86.3,-825.6,-206.2,-468.4,-252.9,-330.0,-278.8,-252.9,-298.3,-193.0,-318.5,-118.8,-361.3,18.0,-402.1,141.2,-406.9,153.2,-408.1,162.2,-406.9,167.5,-402.3,172.7,-392.0,173.0,-353.8,168.5,-345.4,168.5,-338.6,176.6,-317.0,258.9,-312.5,274.3,-298.9,308.5,-286.4,332.9,-259.6,371.9,-229.0,407.5,-190.6,440.6,-27.5,569.2,9.6,599.3,38.9,620.2,77.9,645.5,111.4,664.8,165.6,691.0,215.1,713.2,288.6,748.0,320.1,760.7,337.8,760.8,356.6,757.0,373.7,747.1,382.8,738.3,388.8,729.7,394.9,716.9,398.4,704.4,400.4,692.9,398.8,673.7,394.9,659.8,389.4,646.4,381.4,634.4,370.1,623.5,356.0,614.0,341.2,607.5,319.5,604.3,147.9,590.6,126.7,587.8,117.6,585.8,108.0,582.3,15.8,524.7,6.5,517.7,0.2,509.7,-6.5,492.6,-27.9,392.2,-26.5,384.3,-21.6,379.0,-14.1,376.8,62.4,365.4,71.5,361.6,77.2,358.6,83.3,352.4,89.4,340.9,90.8,326.8,91.0,257.3,85.4,245.4,78.5,238.3,68.1,234.3,53.8,231.2,41.4,229.5,24.8,229.0,8.4,230.2,-151.3,254.7,-165.1,255.7,-182.6,255.1,-199.7,252.1,-211.4,248.2,-219.2,241.1,-227.3,232.4,-271.1,152.8,-293.8,116.2,-298.6,105.4,-301.9,91.1,-303.0,78.8,-303.2,64.2,-300.8,54.2,-294.9,46.9,-287.6,43.3,-270.9,40.3];
 const Y0 = 0.45;
@@ -24,7 +24,7 @@ function ribbon(S, rows, u0, u1, y0, y1, rep, world = 0) {
   const pos = [], uv = [], idx = []; let k = 0;
   for (const i of rows) {
     const j = ((i % S.length) + S.length) % S.length, p = S[j], a = u0(j), b = u1(j), s = i * STEP;
-    for (const [u, t, y] of [[a, 0, y0], [b, 1, y1]]) { const x = p.x + p.rx * u, z = p.z + p.rz * u; pos.push(x, typeof y === 'function' ? y(j) : y, z); uv.push(world ? x / world : t, world ? z / world : s / rep); }
+    for (const [u, t, y] of [[a, 0, y0], [b, 1, y1]]) { const x = p.x + p.rx * u, z = p.z + p.rz * u; pos.push(x, (typeof y === 'function' ? y(j) : y) + (p.y || 0), z); uv.push(world ? x / world : t, world ? z / world : s / rep); }
     if (k) { const q = (k - 1) * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } k++;
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
@@ -46,8 +46,9 @@ export class Track {
   // ---------- осевая: сглаженная замкнутая кривая, точки через 2 м ----------
   centerline() {
     if (this.S) return;
-    const { S, n, L } = sampleLoop(this.def.pts); this.S = S; this.n = n; this.L = L;
+    const r = trackPoints(this.def), { S, n, L } = sampleLoop(r.pts, STEP, r.ys); this.S = S; this.n = n; this.L = L;
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of S) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+    this.elev = S.some(p => p.y > 0.3);
     this.box = { x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 };
     // сетка для быстрого поиска ближайшей точки осевой
     this.grid = new Map(); const C = 16;
@@ -70,8 +71,9 @@ export class Track {
     // соседние участки трассы: стена не дальше середины между осевыми
     for (let i = 0; i < n; i++) { const p = S[i], C = 16, gx = Math.floor(p.x / C), gz = Math.floor(p.z / C);
       for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) { const a = this.grid.get((gx + dx) * 10007 + gz + dz); if (!a) continue;
-        for (const j of a) { const di = Math.abs(i - j); if (Math.min(di, n - di) < 45) continue; const q = S[j], ddx = q.x - p.x, ddz = q.z - p.z, al = ddx * p.tx + ddz * p.tz; if (Math.abs(al) > 30) continue;
+        for (const j of a) { const di = Math.abs(i - j); if (Math.min(di, n - di) < 45) continue; const q = S[j], ddx = q.x - p.x, ddz = q.z - p.z, al = ddx * p.tx + ddz * p.tz; if (Math.abs(al) > 30 || Math.abs(q.y - p.y) > 5) continue;
           const lat = ddx * p.rx + ddz * p.rz, lim = Math.max(this.hw + 1.6, Math.abs(lat) / 2 - 0.6); if (lat > 0) WR[i] = Math.min(WR[i], lim); else WL[i] = Math.min(WL[i], lim); } } }
+    for (let i = 0; i < n; i++) if (S[i].y > 0.25) { const lim = this.hw + 1.4 + Math.max(0, 1 - S[i].y / 1.5) * 8; WR[i] = Math.min(WR[i], lim); WL[i] = Math.min(WL[i], lim); }   // на мосту и подъёмах — узкие бортики
     for (const [a, b] of this.tight || []) for (let i = a; i <= b; i++) { const j = (i + n) % n; WR[j] = Math.min(WR[j], 12); WL[j] = Math.min(WL[j], 12); }
     this.WR = smooth(WR, 3); this.WL = smooth(WL, 3);
   }
@@ -81,7 +83,7 @@ export class Track {
     this.centerline();
     if (this.yas) { this.hotelI = this.near(-110, 252).i; this.tight = [[this.hotelI - 40, this.hotelI + 40]]; }
     this.walls();
-    this.buildSurface(); this.buildWalls(); this.buildGround(); if (this.yas) this.buildHotel(); this.buildStands(); if (this.clearAt(this.n - 70, this.n + 90, 1, 36)) this.buildPits(); this.buildPoles(); this.buildPalms(); this.buildSkyline(); if (this.yas) this.buildMarina();
+    this.buildSurface(); this.buildWalls(); this.buildGround(); if (this.yas) this.buildHotel(); this.buildStands(); if (this.clearAt(this.n - 70, this.n + 90, 1, 36)) this.buildPits(); this.buildPoles(); if (this.elev) this.buildBridges(); this.buildPalms(); this.buildSkyline(); if (this.yas) this.buildMarina();
     this.lines = [{ pts: this.S.filter((p, i) => i % 4 === 0).flatMap(p => [p.x, p.z]), closed: true, name: this.def.name }];
     const st = this.S[this.n - 6]; this.marina = { x: st.x, z: st.z };
     const lab = (i, name, kind = 'poi') => { const p = this.S[(i + this.n) % this.n]; return { name, x: p.x, z: p.z, kind }; };
@@ -94,7 +96,7 @@ export class Track {
   // свободно ли место сбоку от участка i0..i1 (на расстоянии до w м за отбойником) — не залезет ли постройка на другой участок трассы
   clearAt(i0, i1, sd, w) {
     const n = this.n;
-    for (let i = i0; i <= i1; i += 4) { const j = ((i % n) + n) % n, p = this.S[j];
+    for (let i = i0; i <= i1; i += 4) { const j = ((i % n) + n) % n, p = this.S[j]; if (p.y > 0.2) return false;
       for (const e of [2, w * 0.5, w]) { const l = sd * ((sd > 0 ? this.WR : this.WL)[j] + e), q = this.near(p.x + p.rx * l, p.z + p.rz * l), di = Math.abs(q.i - j); if (Math.min(di, n - di) > 25 && q.d < this.hw + 4 + w) return false; } }
     return true;
   }
@@ -152,7 +154,7 @@ export class Track {
     // стойки сетки
     const pg = new THREE.CylinderGeometry(0.05, 0.06, 3.2, 6); pg.translate(0, Y0 + 1.05 + 1.6, 0);
     const cnt = Math.floor(n / 2.5) * 2, posts = new THREE.InstancedMesh(pg, this.mat({ color: 0x5a5e64, metalness: 0.6, roughness: 0.4 }), cnt), M = new THREE.Matrix4(); let c = 0;
-    for (let i = 0; i < n && c < cnt - 1; i += 2.5) { const p = S[Math.floor(i)]; for (const sd of [1, -1]) { const w = sd * ((sd > 0 ? this.WR : this.WL)[Math.floor(i)] + 0.25); M.makeTranslation(p.x + p.rx * w, 0, p.z + p.rz * w); posts.setMatrixAt(c++, M); } }
+    for (let i = 0; i < n && c < cnt - 1; i += 2.5) { const p = S[Math.floor(i)]; for (const sd of [1, -1]) { const w = sd * ((sd > 0 ? this.WR : this.WL)[Math.floor(i)] + 0.25); M.makeTranslation(p.x + p.rx * w, p.y, p.z + p.rz * w); posts.setMatrixAt(c++, M); } }
     posts.count = c; G.add(posts);
   }
   // ---------- земля: остров вокруг трассы, марина, море ----------
@@ -265,7 +267,7 @@ export class Track {
   // ---------- мачты освещения вдоль трассы ----------
   buildPoles() {
     const S = this.S, n = this.n, list = [];
-    for (let i = 0, sd = 1; i < n; i += 26, sd = -sd) { const w = sd * ((sd > 0 ? this.WR : this.WL)[i] + 2.2), p = S[i]; list.push([p.x + p.rx * w, p.z + p.rz * w, Math.atan2(p.tx, p.tz) + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)]); }
+    for (let i = 0, sd = 1; i < n; i += 26, sd = -sd) { if (S[i].y > 0.2 || S[(i + 6) % n].y > 0.2 || S[(i - 6 + n) % n].y > 0.2) continue; const w = sd * ((sd > 0 ? this.WR : this.WL)[i] + 2.2), p = S[i]; list.push([p.x + p.rx * w, p.z + p.rz * w, Math.atan2(p.tx, p.tz) + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)]); }
     const pg = new THREE.CylinderGeometry(0.16, 0.24, 18, 8); pg.translate(0, Y0 + 9, 0);
     const hg = new THREE.BoxGeometry(2.4, 0.7, 0.5); hg.translate(0, Y0 + 18, 0.6);
     const pm = new THREE.InstancedMesh(pg, this.mat({ color: 0x8a8e94, metalness: 0.7, roughness: 0.35 }), list.length), hm = new THREE.InstancedMesh(hg, this.mat({ color: 0x222, emissive: 0xfff2dc, emissiveIntensity: 2.2 }), list.length);
@@ -305,13 +307,46 @@ export class Track {
       const ry = rr(0, 6.28); for (const g of [hull, cab]) { const q = g.clone(); q.rotateY(ry); q.translate(x, SEA_Y + 0.5, z); boats.push(q); } }
     if (boats.length) this.group.add(new THREE.Mesh(mergeGeometries(boats), this.mat({ color: 0xf4f4f2, roughness: 0.4, metalness: 0.1 })));
   }
+  // ---------- мосты и подъёмы: плита снизу, борта, опоры (не встают на трассу внизу) ----------
+  buildBridges() {
+    const S = this.S, n = this.n, el = i => S[(i + n) % n].y > 0.12, rows = [];
+    for (let i = 0; i < n; i++) if (el(i) || el(i - 2) || el(i + 2)) rows.push(i);
+    if (!rows.length) return;
+    // непрерывные участки
+    const runs = []; let a = rows[0], b = rows[0]; for (const i of rows.slice(1)) { if (i === b + 1) b = i; else { runs.push([a, b]); a = b = i; } } runs.push([a, b]);
+    const W = (i, sd) => (sd > 0 ? this.WR : this.WL)[(i + n) % n] + 0.5, conc = this.mat({ map: PHOTO.concrete_d || null, color: 0xb4b0a8, roughness: 0.85, side: THREE.DoubleSide }), G = [];
+    for (const [i0, i1] of runs) { const r = range(i0, i1);
+      G.push(ribbon(S, r, i => -W(i, -1), i => W(i, 1), Y0 - 1.1, Y0 - 1.1, 8));   // низ плиты
+      for (const sd of [1, -1]) { const lat = i => sd * W(i, sd), bot = i => { const y = S[i].y; return Y0 - 0.06 - y + Math.max(0, Math.min(1, (y - 2.5) / 1.5)) * (y - 1.04); };
+        G.push(ribbon(S, r, lat, lat, bot, Y0 + 1.05, 8)); }   // борт: на низких участках до земли, выше — только край плиты
+    }
+    const m = new THREE.Mesh(mergeGeometries(G), conc); m.castShadow = true; this.group.add(m);
+    // опоры каждые ~18 м там, где мост выше 3 м; не ставим на другую трассу внизу
+    const pg = new THREE.CylinderGeometry(0.75, 0.9, 1, 14); pg.translate(0, 0.5, 0); const cap = new THREE.BoxGeometry(1, 0.9, 2.2); cap.translate(0, -0.45, 0);
+    const list = [];
+    for (let i = 0; i < n; i += 9) { const p = S[i]; if (p.y < 3) continue;
+      for (const lat of [-this.hw * 0.55, this.hw * 0.55]) { const x = p.x + p.rx * lat, z = p.z + p.rz * lat, q = this.near(x, z), di = Math.abs(q.i - i), other = Math.min(di, n - di) > 30 && S[q.i].y < 2;
+        let clash = other && q.d < this.hw + 3; if (!clash) for (let j = 0; j < n; j += 3) { const o = S[j], dj = Math.abs(j - i); if (Math.min(dj, n - dj) < 30 || o.y > 2) continue; if ((o.x - x) ** 2 + (o.z - z) ** 2 < (this.hw + 3) ** 2) { clash = true; break; } }
+        if (!clash) list.push([x, z, p.y, Math.atan2(p.tx, p.tz)]); } }
+    if (!list.length) return;
+    const pm = new THREE.InstancedMesh(pg, conc, list.length), cm = new THREE.InstancedMesh(cap, conc, list.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), O = new THREE.Vector3();
+    list.forEach(([x, z, y, r], k) => { M.compose(V.set(x, Y0 - 0.06, z), Q.setFromAxisAngle(U, r), O.set(1, y - 1.1 + 0.06, 1)); pm.setMatrixAt(k, M); M.compose(V.set(x, Y0 + y - 1.1, z), Q.setFromAxisAngle(U, r), O.set(2.2, 1, 1)); cm.setMatrixAt(k, M); });
+    pm.castShadow = cm.castShadow = true; this.group.add(pm, cm);
+  }
   // ---------- интерфейс открытого мира ----------
+  // высота осевой в точке (мост, подъёмы); hint держит «свой» уровень там, где трасса проходит над собой
+  yAt(x, z, hint) {
+    const q = this.near(x, z, hint ?? -1), a = q.p; if (!this.elev) return { q, y: 0, g: 0 };
+    const b = this.S[(q.i + 1) % this.n], c = this.S[(q.i - 1 + this.n) % this.n], al = (x - a.x) * a.tx + (z - a.z) * a.tz, f = al >= 0 ? Math.min(1, al / STEP) : Math.min(1, -al / STEP);
+    return { q, y: al >= 0 ? a.y + (b.y - a.y) * f : a.y + (c.y - a.y) * f, g: (b.y - c.y) / (2 * STEP) };
+  }
   frame(P, o) {
-    const x = -P.u, z = P.s;
-    o.x = 0; o.z = z; o.y = Y0; o.h = 0; o.fx = 0; o.fz = 1; o.rx = -1; o.rz = 0; o.k = 0; o.grade = 0; o.roll = 0; o.tun = false; o.br = false; o.off = 0; o.riv = 0; o.road = true; o.sand = 0;
+    const x = -P.u, z = P.s, h = this.yAt(x, z, P._th); P._th = h.q.i; P._y = h.y;
+    const dir = Math.sin(P.psi || 0) * h.q.p.tx + Math.cos(P.psi || 0) * h.q.p.tz;
+    o.x = 0; o.z = z; o.y = Y0 + h.y; o.h = 0; o.fx = 0; o.fz = 1; o.rx = -1; o.rz = 0; o.k = 0; o.grade = h.g * dir; o.roll = 0; o.tun = false; o.br = false; o.off = 0; o.riv = 0; o.road = true; o.sand = 0;
     return o;
   }
-  height(x, z) { return Y0; }
+  height(x, z) { return Y0 + (this.elev ? this.yAt(x, z, this.hint).y : 0); }
   collide(P, len, wid) {
     let x = -P.u, z = P.s, hit = 0;
     const fx = Math.sin(P.psi), fz = Math.cos(P.psi), rad = wid * 0.5;
@@ -329,7 +364,7 @@ export class Track {
   show(v) { this.group.visible = v; }
   mapMode() {}
   nearestSample(x, z) { return this.near(x, z).p; }
-  travel(P, p) { P.u = -p.x; P.s = p.z; P.psi = Math.atan2(p.tx, p.tz); Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0, sink: 0 }); this.hint = -1; }
+  travel(P, p) { P.u = -p.x; P.s = p.z; P.psi = Math.atan2(p.tx, p.tz); Object.assign(P, { vx: 0, vy: 0, v: 0, r: 0, sink: 0 }); this.hint = -1; P._th = -1; }
   // старт: позиция на решётке (0 — поул)
-  spawn(P, slot = 0) { const g = this.grid0[slot], p = this.S[(g.i + this.n) % this.n]; P.u = -(p.x + p.rx * g.lat); P.s = p.z + p.rz * g.lat; P.psi = Math.atan2(p.tx, p.tz); this.hint = -1; }
+  spawn(P, slot = 0) { const g = this.grid0[slot], p = this.S[(g.i + this.n) % this.n]; P.u = -(p.x + p.rx * g.lat); P.s = p.z + p.rz * g.lat; P.psi = Math.atan2(p.tx, p.tz); this.hint = -1; P._th = -1; }
 }

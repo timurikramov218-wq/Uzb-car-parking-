@@ -16,8 +16,8 @@ import { EngineDSP, engineCfg, workletSrc } from './engine.js';
 import { mp, MAX_PLAYERS } from './mp.js';
 import { Ships } from './ships.js';
 import { World, HALF as WHALF } from './world.js';
-import { Track, YAS } from './track.js';
-import { PRESETS, checkTrack, sampleLoop } from './tracks.js';
+import { Track } from './track.js';
+import { PRESETS, PIECES, checkTrack, loopOf, layPieces, trackPoints, difficulty } from './tracks.js';
 import { launch, flyStep, flyPose } from './flight.js';
 import { newState, step, rail, applyCar, CAR_SPECS, SPEC, TUNE, perf } from './physics.js';
 import { Skids, Smoke } from './fx.js';
@@ -853,86 +853,113 @@ for (const b of document.querySelectorAll('#tx-parts button')) b.onclick = () =>
 };
 
 // ---------- гоночные трассы: круги на время ----------
-// ---------- гоночные трассы: готовые и свои (редактор), круги на время и онлайн-гонки с друзьями ----------
+// ---------- гоночные трассы: готовые и свои (конструктор из кусков), круги на время и онлайн-гонки с друзьями ----------
 let lap = null;
 const fmtLap = t => t == null ? '—' : `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0').replace('.', ',')}`;
 const kmStr = L => (L / 1000).toFixed(2).replace('.', ',') + ' км';
 const lapsWord = n => n + (n % 10 === 1 && n % 100 !== 11 ? ' круг' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? ' круга' : ' кругов');
 const myTracks = () => (save.myTracks = save.myTracks || []);
-const allTracks = () => [YAS, ...PRESETS, ...myTracks()];
+const allTracks = () => [...PRESETS, ...myTracks()];
 const tkPre = id => (id === 'yas' ? 'yas' : 'trk:' + id) + '_';
 const lapKey = () => tkPre(track.id) + save.car + (TUNE[save.car] ? '_' + ['eng', 'tire', 'wt', 'gear'].map(k => TUNE[save.car][k] || 0).join('') : '');
 const bestOf = def => save.laps?.[tkPre(def.id) + save.car]?.t ?? null;
-// осевые для мини-карт (считаются один раз)
-const tkLine = new Map();
-function tkShape(def) { let q = tkLine.get(def.id); if (!q || q.pts !== def.pts) { const r = sampleLoop(def.pts, 6); q = { pts: def.pts, S: r.S, L: r.L }; tkLine.set(def.id, q); } return q; }
-const sameDef = (a, b) => a.id === b.id && a.hw === b.hw && a.light === b.light && JSON.stringify(a.pts) === JSON.stringify(b.pts);
+const defKey = d => JSON.stringify(d.pieces || d.pts);
+const sameDef = (a, b) => a.id === b.id && a.hw === b.hw && a.light === b.light && defKey(a) === defKey(b);
+// осевая и проверка трассы (длина, повороты, мосты, сложность) — считаются один раз
+const tkInfo = new Map();
+function tkShape(def) { const key = def.id + '|' + def.hw + '|' + defKey(def); let q = tkInfo.get(def.id); if (!q || q.key !== key) { const c = checkTrack(def); q = { key, S: c.S || loopOf(def, 4).S, L: c.L, c, diff: difficulty(c) }; tkInfo.set(def.id, q); } return q; }
 // одна построенная трасса за раз: при выборе другой старая освобождает видеопамять
 function useTrack(def) {
   if (track && sameDef(track.def, def)) return track;
   if (track) { if (WM === track) leaveWorld(); track.dispose(); }
   track = new Track(scene, road, def); return track;
 }
-// схема трассы на холсте: длинная сторона — по горизонтали, оранжевая точка и стрелка — старт и направление
-function drawShape(c, def, lw = 4, pad = 14) {
-  const g = c.getContext('2d'), W = c.width, H = c.height; g.clearRect(0, 0, W, H);
-  const S = tkShape(def).S; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of S) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
-  const rot = (z1 - z0) > (x1 - x0), a = rot ? [z0, z1, x0, x1] : [x0, x1, z0, z1], k = Math.min((W - pad * 2) / (a[1] - a[0] || 1), (H - pad * 2) / (a[3] - a[2] || 1));
-  const to = p => rot ? [W / 2 + (p.z - (z0 + z1) / 2) * k, H / 2 + (p.x - (x0 + x1) / 2) * k] : [W / 2 + (p.x - (x0 + x1) / 2) * k, H / 2 + (p.z - (z0 + z1) / 2) * k];
-  for (const [w, col] of [[lw * 2.6, 'rgba(255,255,255,0.14)'], [lw, '#fff']]) { g.beginPath(); S.forEach((p, i) => { const [x, y] = to(p); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.lineWidth = w; g.strokeStyle = col; g.lineJoin = 'round'; g.stroke(); }
-  const [sx, sy] = to(S[0]), [nx, ny] = to(S[Math.min(S.length - 1, 4)]), an = Math.atan2(ny - sy, nx - sx), r = lw * 1.7;
-  g.fillStyle = '#ff5a28'; g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.moveTo(sx + Math.cos(an) * r * 3, sy + Math.sin(an) * r * 3); g.lineTo(sx + Math.cos(an + 2.5) * r * 1.6, sy + Math.sin(an + 2.5) * r * 1.6); g.lineTo(sx + Math.cos(an - 2.5) * r * 1.6, sy + Math.sin(an - 2.5) * r * 1.6); g.fill();
+// схема трассы как в гоночных играх: асфальт с белыми краями, поребрики в поворотах, мост поверх нижнего уровня с тенью, клетчатый старт
+function drawTrackArt(c, def, o = {}) {
+  const g = c.getContext('2d'), W = c.width, H = c.height, pad = o.pad ?? 16; if (!o.raw) g.clearRect(0, 0, W, H);
+  const S = o.S || tkShape(def).S; if (!S?.length) return; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of S) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }
+  const k = o.k || Math.min((W - pad * 2) / (x1 - x0 || 1), (H - pad * 2) / (z1 - z0 || 1)), to = o.to || (p => [W / 2 + (p.x - (x0 + x1) / 2) * k, H / 2 + (p.z - (z0 + z1) / 2) * k]);
+  const rw = Math.max(o.min ?? 3, (def.hw || 9) * 2 * k);
+  const path = (from, to_, close) => { g.beginPath(); for (let i = from; i <= to_; i++) { const [x, y] = to(S[i % S.length]); i === from ? g.moveTo(x, y) : g.lineTo(x, y); } if (close) g.closePath(); };
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  // земля: всё кольцо
+  path(0, S.length, true); g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = rw + 8; g.stroke();
+  g.strokeStyle = '#eef0f2'; g.lineWidth = rw + Math.max(2, rw * 0.22); g.stroke();
+  // поребрики: красные штрихи по белому краю в резких поворотах
+  if (rw > 5) { g.setLineDash([rw * 0.3, rw * 0.3]); g.lineCap = 'butt'; for (let i = 0; i < S.length; i++) { if (Math.abs(S[i].k) < 1 / 70) continue; let j = i; while (j < S.length && Math.abs(S[j].k) >= 1 / 70) j++;
+    path(Math.max(0, i - 3), Math.min(S.length, j + 3)); g.strokeStyle = '#d2151b'; g.lineWidth = rw + Math.max(2, rw * 0.22); g.stroke(); i = j; } g.setLineDash([]); g.lineCap = 'round'; }
+  path(0, S.length, true); g.strokeStyle = o.asph || '#2b2e34'; g.lineWidth = rw; g.stroke();
+  // мосты поверх: тень, светлые борта, асфальт
+  for (let i = 0; i < S.length; i++) { if (S[i].y < 1.5) continue; let j = i; while (j < S.length && S[j].y >= 1.5) j++;
+    g.save(); g.translate(rw * 0.25, rw * 0.35); path(i, j); g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = rw + 6; g.stroke(); g.restore();
+    path(i, j); g.strokeStyle = '#c9ccd2'; g.lineWidth = rw + Math.max(3, rw * 0.4); g.stroke(); g.strokeStyle = o.asph || '#2b2e34'; g.lineWidth = rw; g.stroke(); i = j; }
+  if (o.line !== false) { path(0, S.length, true); g.setLineDash([Math.max(3, rw * 0.6), Math.max(4, rw * 0.8)]); g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = Math.max(1, rw * 0.06); g.stroke(); g.setLineDash([]); }
+  // старт: клетчатая полоса и стрелка
+  const a = S[0], [sx, sy] = to(a), an = Math.atan2(a.tz, a.tx), q = Math.max(2, rw / 4);
+  g.save(); g.translate(sx, sy); g.rotate(an); for (let j = -2; j < 2; j++) for (let m = 0; m < 2; m++) { g.fillStyle = (j + m) % 2 ? '#111' : '#fff'; g.fillRect(m * q - q, j * rw / 4, q, rw / 4); }
+  const ah = Math.max(7, rw * 0.7); g.fillStyle = '#ff5a28'; g.beginPath(); g.moveTo(rw * 0.6 + ah * 1.6, 0); g.lineTo(rw * 0.6 + ah * 0.4, -ah * 0.6); g.lineTo(rw * 0.6 + ah * 0.4, ah * 0.6); g.fill(); g.restore();
 }
-let tkSel = 'yas', tkLaps = 3;
+const diffBars = n => '<i class="df">' + [1, 2, 3, 4, 5].map(i => `<b class="${i <= n ? 'on' : ''}"></b>`).join('') + '</i>';
+const DIFF_N = ['', 'Лёгкая', 'Средняя', 'Сложная', 'Очень сложная', 'Экстрим'];
+let tkSel = PRESETS[0].id, tkLaps = 3, tkMode = 'hot', tkTab = 'game';
 function openTracks(sel) {
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
-  if (typeof sel === 'string') tkSel = sel; if (!allTracks().some(d => d.id === tkSel)) tkSel = 'yas';
+  if (typeof sel === 'string') tkSel = sel; if (!allTracks().some(d => d.id === tkSel)) tkSel = PRESETS[0].id;
+  tkTab = myTracks().some(d => d.id === tkSel) ? 'my' : 'game';
   for (const id of ['menu', 'over', 'rres', 'tked']) $(id).hidden = true; $('trkm').hidden = false; tkList(); tkShow();
 }
 function tkList() {
   const box = $('tk-list'); box.innerHTML = '';
-  for (const d of allTracks()) {
-    const b = document.createElement('button'); b.className = 'tk-card' + (d.id === tkSel ? ' on' : '');
-    const c = document.createElement('canvas'); c.width = 168; c.height = 96; drawShape(c, d, 3, 10);
-    const t = document.createElement('div'), nb = document.createElement('b'), sm = document.createElement('small'); nb.textContent = d.name; sm.textContent = (d.mine ? 'Моя · ' : '') + kmStr(tkShape(d).L); t.append(nb, sm);
+  [...$('tk-tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === tkTab));
+  const list = tkTab === 'my' ? myTracks() : PRESETS;
+  list.forEach((d, n) => {
+    const b = document.createElement('button'), I = tkShape(d); b.className = 'tk-card' + (d.id === tkSel ? ' on' : '');
+    const c = document.createElement('canvas'); c.width = 216; c.height = 132; drawTrackArt(c, d, { pad: 12, min: 4, line: false });
+    const t = document.createElement('div'); t.className = 'tk-ct'; t.innerHTML = `<small>${String(n + 1).padStart(2, '0')}</small><b></b><span>${kmStr(I.L)} · ${DIFF_N[I.diff]}</span>${diffBars(I.diff)}`; t.querySelector('b').textContent = d.name;
+    const best = bestOf(d); if (best != null) { const r = document.createElement('em'); r.textContent = fmtLap(best); t.append(r); }
     b.append(c, t); b.onclick = () => { tkSel = d.id; tkList(); tkShow(); }; box.append(b);
-  }
-  const add = document.createElement('button'); add.className = 'tk-card tk-add'; add.innerHTML = '<i>+</i><div><b>Построить свою</b><small>Редактор трасс</small></div>'; add.onclick = () => openEditor(null); box.append(add);
+  });
+  if (tkTab === 'my' && !list.length) { const e = document.createElement('p'); e.className = 'tk-empty'; e.textContent = 'Своих трасс пока нет. Нажми «Конструктор» и собери трассу из кусков: прямые, повороты, углы, шпильки, шиканы и мосты.'; box.append(e); }
   box.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
-const tkDef = () => allTracks().find(d => d.id === tkSel) || YAS;
+const tkDef = () => allTracks().find(d => d.id === tkSel && (tkTab === 'my') === !!d.mine) || null;
 function tkShow() {
-  const d = tkDef(), L = tkShape(d).L, b = bestOf(d);
-  drawShape($('tk-map'), d, 6, 26);
-  $('tk-name').textContent = d.name;
-  $('tk-info').textContent = (d.sub ? d.sub + ' · ' : '') + kmStr(L) + ' · ширина ' + Math.round((d.hw || 9) * 2) + ' м · ' + (d.light === 'yas' ? 'закат' : 'день');
-  $('tk-best').textContent = b != null ? 'Твой лучший круг на этой машине: ' + fmtLap(b) : 'Лучшего круга на этой машине пока нет';
-  $('tk-race').querySelector('span').textContent = mp.live ? 'Гонка с друзьями · ' + mp.count + ' в комнате' : 'Гонка с друзьями';
-  $('tk-edit').querySelector('span').textContent = d.mine ? 'Изменить' : 'Копия в редактор';
-  $('tk-del').hidden = !d.mine;
+  const d = tkDef(); $('tk-side').classList.toggle('none', !d); if (!d) return;
+  const I = tkShape(d), b = bestOf(d);
+  drawTrackArt($('tk-map'), d, { pad: 34, min: 6 });
+  $('tk-name').textContent = d.name; $('tk-sub').textContent = d.sub || 'Своя трасса';
+  $('tk-stats').innerHTML = [['Длина', kmStr(I.L)], ['Поворотов', I.c.turns], ['Мостов', I.c.bridges || '—'], ['Сложность', diffBars(I.diff) + `<small>${DIFF_N[I.diff]}</small>`], ['Время', d.light === 'yas' ? 'Закат' : 'День'], ['Рекорд', b != null ? fmtLap(b) : '—']]
+    .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
+  [...$('tk-mode').children].forEach(x => x.classList.toggle('on', x.dataset.m === tkMode));
   [...$('tk-laps').children].forEach(x => x.classList.toggle('on', +x.dataset.n === tkLaps));
+  $('tk-lr').hidden = tkMode !== 'race';
+  $('tk-go').querySelector('span').textContent = tkMode === 'race' ? (mp.live && remotes.size ? 'Старт гонки · ' + (remotes.size + 1) + ' игрока' : 'Старт гонки') : 'Старт';
+  $('tk-mp').textContent = tkMode === 'race' ? (mp.live && remotes.size ? 'В комнате ' + (remotes.size + 1) + ' — все поедут на этой трассе' : 'Сначала нажми «Онлайн» в гараже и позови друзей') : 'Один, на время · лучший круг сохраняется';
+  $('tk-edit').querySelector('span').textContent = d.mine ? 'Изменить' : 'Копия в конструктор';
+  $('tk-del').hidden = !d.mine;
 }
 for (const n of [1, 2, 3, 5]) { const x = document.createElement('button'); x.dataset.n = n; x.textContent = lapsWord(n); x.onclick = () => { tkLaps = n; tkShow(); }; $('tk-laps').append(x); }
+for (const x of $('tk-mode').children) x.onclick = () => { tkMode = x.dataset.m; tkShow(); };
+for (const x of $('tk-tabs').children) x.onclick = () => { tkTab = x.dataset.t; const L = tkTab === 'my' ? myTracks() : PRESETS; if (!L.some(d => d.id === tkSel)) tkSel = L[0]?.id; tkList(); tkShow(); };
 $('btn-track').onclick = () => openTracks();
 $('tk-back').onclick = () => { $('trkm').hidden = true; $('menu').hidden = false; };
-$('tk-go').onclick = () => startTrack(tkDef(), 'hot');
-$('tk-race').onclick = () => { if (!mp.live || !remotes.size) { note('Сначала нажми «Онлайн» в гараже и позови друзей — потом запускай гонку'); return; } raceSend(tkDef()); };
-$('tk-edit').onclick = () => openEditor(tkDef());
+$('tk-new').onclick = () => openEditor(null);
+$('tk-go').onclick = () => { const d = tkDef(); if (!d) return; if (tkMode !== 'race') { startTrack(d, 'hot'); return; } if (!mp.live || !remotes.size) { note('Сначала нажми «Онлайн» в гараже и позови друзей — потом запускай гонку'); return; } raceSend(d); };
+$('tk-edit').onclick = () => { const d = tkDef(); if (d) openEditor(d); };
 $('tk-del').onclick = () => {
-  const d = tkDef(); if (!d.mine || !confirm('Удалить трассу «' + d.name + '»?')) return;
+  const d = tkDef(); if (!d?.mine || !confirm('Удалить трассу «' + d.name + '»?')) return;
   save.myTracks = myTracks().filter(x => x.id !== d.id); for (const k of Object.keys(save.laps || {})) if (k.startsWith(tkPre(d.id))) delete save.laps[k];
-  persist(); tkSel = 'yas'; tkList(); tkShow();
+  persist(); tkSel = myTracks()[0]?.id || PRESETS[0].id; if (!myTracks().length) tkTab = 'game'; tkList(); tkShow();
 };
 // ---- онлайн-гонка: кто нажал «Гонка», тот рассылает трассу, число кругов и места на старте; у всех отсчёт 3-2-1 ----
 function raceSend(def) {
   const ids = [mp.uid, ...[...remotes.keys()].filter(u => u !== mp.uid)].slice(0, 4), slots = {}; ids.forEach((u, i) => { slots[u] = i; });
-  const m = { t: 'race', rid: Math.random().toString(36).slice(2, 8), laps: tkLaps, slots, def: { id: def.id, name: def.name, hw: def.hw, light: def.light, yas: def.yas ? 1 : 0, pts: def.yas ? 0 : def.pts } };
+  const m = { t: 'race', rid: Math.random().toString(36).slice(2, 8), laps: tkLaps, slots, def: { id: def.id, name: def.name, hw: def.hw, light: def.light, ...(def.pieces ? { pieces: def.pieces } : { pts: def.pts }) } };
   mp.send(m); raceGo(m, true);
 }
 function raceGo(m, mine) {
-  const d = m.def, def = d.yas ? YAS : allTracks().find(x => sameDef(x, { ...d, pts: d.pts })) || { id: d.id, name: d.name, hw: d.hw, light: d.light, pts: d.pts };
+  const d = m.def, def = allTracks().find(x => sameDef(x, d)) || { id: d.id, name: d.name, hw: d.hw, light: d.light, ...(d.pieces ? { pieces: d.pieces } : { pts: d.pts }) };
   if (!mine) { for (const id of ['mpm', 'pick', 'dragm']) $(id).hidden = true; if (picking) pickPropsClear(); picking = false; note('Гонка: «' + def.name + '» · ' + lapsWord(m.laps)); }
   tkLaps = m.laps; startTrack(def, 'race', { rid: m.rid, laps: m.laps, slot: m.slots?.[mp.uid] ?? 3 });
 }
@@ -965,7 +992,7 @@ setInterval(() => { if (!$('rres').hidden) raceRes(); }, 500);
 $('rr-again').onclick = () => { $('rres').hidden = true; if (mp.live && remotes.size) raceSend(track.def); else startTrack(track.def, 'hot'); };
 $('rr-tracks').onclick = () => { const id = track.id; toMenu(); openTracks(id); };
 $('rr-x').onclick = () => { $('rres').hidden = true; };
-function startTrack(def = YAS, mode = 'hot', opt = {}) {
+function startTrack(def = PRESETS[0], mode = 'hot', opt = {}) {
   tuneSnap();
   if (!garage || !worldReady || document.getElementById('boot')) return;
   leaveWorld(); dragClear(); audio.init(); $('fade').classList.add('on');
@@ -1025,22 +1052,44 @@ function lapStep(dt) {
     else setT('lp-d', '');
   } else setT('lp-t', fmtLap(0));
 }
-// ---------- редактор трасс: точки по полю пальцем, трасса сглаживается сама ----------
-const ed = { def: null, sel: -1, undo: [], v: { cx: 0, cz: 0, k: 0.5 }, chk: null, ptrs: new Map(), drag: null, dirty: false };
+// ---------- конструктор трасс: трасса собирается из кусков снизу, конец сам соединяется со стартом ----------
+const ed = { def: null, sel: -1, undo: [], v: { cx: 0, cz: 0, k: 0.5 }, chk: null, lay: null, ptrs: new Map(), drag: null, dirty: false };
 const edC = $('ed-c');
 function openEditor(src, keep) {
   tuneSnap();
   if (!keep) {
-    ed.def = src ? { id: src.mine ? src.id : null, name: src.mine ? src.name : src.name + ' · копия', hw: src.hw || 9, light: src.light === 'yas' ? 'yas' : 'trkday', pts: src.pts.slice() } : { id: null, name: '', hw: 9, light: 'trkday', pts: [] };
+    ed.def = src?.pieces ? { id: src.mine ? src.id : null, name: src.mine ? src.name : src.name + ' · копия', hw: src.hw || 9, light: src.light === 'yas' ? 'yas' : 'trkday', pieces: src.pieces.slice() } : { id: null, name: src?.mine ? src.name : '', hw: 9, light: 'trkday', pieces: [] };
     ed.sel = -1; ed.undo = []; ed.dirty = false; ed.fit = true;
   }
   for (const id of ['menu', 'trkm', 'over', 'rres']) $(id).hidden = true; $('tked').hidden = false;
   $('ed-name').value = ed.def.name; edSegs(); edResize(); edCheck();
 }
+// палитра кусков: иконка — форма куска сверху, мост — с опорами
+(function edPalette() {
+  const box = $('ed-pal');
+  for (const P of PIECES) {
+    const b = document.createElement('button'); b.className = 'ed-pc'; b.dataset.id = P.id;
+    const c = document.createElement('canvas'); c.width = 120; c.height = 84; const lay = layPieces([P.id]), g = c.getContext('2d');
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < lay.pts.length; i += 2) { x0 = Math.min(x0, lay.pts[i]); x1 = Math.max(x1, lay.pts[i]); z0 = Math.min(z0, lay.pts[i + 1]); z1 = Math.max(z1, lay.pts[i + 1]); }
+    const k = Math.min(84 / Math.max(40, x1 - x0), 56 / Math.max(30, z1 - z0)), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, to = i => [60 + (lay.pts[i * 2] - cx) * k, 42 + (lay.pts[i * 2 + 1] - cz) * k];
+    g.lineJoin = g.lineCap = 'round';
+    if (P.kind === 'br' || P.kind === 'up' || P.kind === 'dn') { g.fillStyle = '#7c8088'; for (let i = 0; i < lay.ys.length; i += 4) if (lay.ys[i] > 3) { const [x, y] = to(i); g.fillRect(x - 1.5, y + 4, 3, 7); } }
+    for (const [w, col] of [[14, '#eef0f2'], [10, '#2b2e34']]) { g.beginPath(); for (let i = 0; i < lay.ys.length; i++) { const [x, y] = to(i); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.lineWidth = w; g.strokeStyle = col; g.stroke(); }
+    const [ex, ey] = to(lay.ys.length - 1), a = lay.end.a; g.fillStyle = '#ff5a28'; g.beginPath(); g.moveTo(ex + Math.cos(a) * 9, ey + Math.sin(a) * 9); g.lineTo(ex + Math.cos(a + 2.4) * 6, ey + Math.sin(a + 2.4) * 6); g.lineTo(ex + Math.cos(a - 2.4) * 6, ey + Math.sin(a - 2.4) * 6); g.fill();
+    const t = document.createElement('div'); t.innerHTML = '<b></b><small></small>'; t.querySelector('b').textContent = P.name; t.querySelector('small').textContent = P.sub;
+    b.append(c, t); b.onclick = () => edAddPiece(P.id); box.append(b);
+  }
+})();
+function edAddPiece(id) {
+  if (ed.def.pieces.length >= 70) { note('Максимум 70 кусков'); return; }
+  edPush(); const at = ed.sel >= 0 ? ed.sel + 1 : ed.def.pieces.length; ed.def.pieces.splice(at, 0, id); ed.sel = ed.sel >= 0 ? at : -1; edCheck(true);
+}
+function edLayout() { const r = trackPoints(ed.def); return r; }
 function edFit() {
-  const p = ed.def.pts, W = innerWidth, H = innerHeight; let x0 = -400, x1 = 400, z0 = -400, z1 = 400;
-  if (p.length >= 4) { x0 = z0 = 1e9; x1 = z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); } x0 -= 80; x1 += 80; z0 -= 80; z1 += 80; }
-  ed.v.cx = (x0 + x1) / 2; ed.v.cz = (z0 + z1) / 2; ed.v.k = Math.min(W * 0.86 / (x1 - x0), (H - 190) / (z1 - z0)); ed.v.cy = 18;
+  const r = ed.def.pieces.length ? edLayout() : { pts: [0, 0] }, p = r.pts, W = innerWidth, H = innerHeight; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+  const m = 140; x0 -= m; x1 += m; z0 -= m; z1 += m; if (x1 - x0 < 700) { const c = (x0 + x1) / 2; x0 = c - 350; x1 = c + 350; } if (z1 - z0 < 500) { const c = (z0 + z1) / 2; z0 = c - 250; z1 = c + 250; }
+  ed.v.cx = (x0 + x1) / 2; ed.v.cz = (z0 + z1) / 2; ed.v.k = Math.min(W * 0.92 / (x1 - x0), (H - 300) / (z1 - z0)); ed.v.cy = -40;
 }
 function edResize() { const r = Math.min(2, devicePixelRatio || 1); edC.width = innerWidth * r; edC.height = innerHeight * r; if (ed.fit) { edFit(); ed.fit = false; } edDraw(); }
 addEventListener('resize', () => { if (!$('tked').hidden) edResize(); });
@@ -1051,84 +1100,85 @@ function edSegs() {
   mk($('ed-w'), [[7, 'Узкая'], [9, 'Обычная'], [11, 'Широкая']], ed.def.hw, v => { ed.def.hw = v; });
   mk($('ed-l'), [['trkday', 'День'], ['yas', 'Закат']], ed.def.light, v => { ed.def.light = v; });
 }
-function edPush() { ed.undo.push({ pts: ed.def.pts.slice(), hw: ed.def.hw, light: ed.def.light }); if (ed.undo.length > 60) ed.undo.shift(); ed.dirty = true; }
-function edCheck() {
-  const n = ed.def.pts.length / 2; ed.chk = n >= 4 ? checkTrack(ed.def) : null; const c = ed.chk;
-  if (n < 4) { $('ed-st').textContent = n ? 'Точек: ' + n : ''; $('ed-msg').textContent = 'Ставь точки по кругу — нужно минимум 4'; $('ed-msg').className = 'ed-msg'; }
-  else { $('ed-st').textContent = kmStr(c.L) + ' · точек: ' + n; $('ed-msg').textContent = c.msg || 'Трасса готова — можно проехать и сохранить'; $('ed-msg').className = 'ed-msg ' + (!c.ok ? 'bad' : c.msg ? 'warn' : 'ok'); }
-  const ok = !!c?.ok && n >= 4; $('ed-test').classList.toggle('off', !ok); $('ed-save').classList.toggle('off', !ok); $('ed-del').classList.toggle('off', !n); $('ed-undo').classList.toggle('off', !ed.undo.length);
+function edPush() { ed.undo.push({ pieces: ed.def.pieces.slice(), hw: ed.def.hw, light: ed.def.light, sel: ed.sel }); if (ed.undo.length > 80) ed.undo.shift(); ed.dirty = true; }
+function edCheck(follow) {
+  const n = ed.def.pieces.length; ed.lay = n ? edLayout() : null; ed.chk = n ? checkTrack(ed.def) : null; const c = ed.chk;
+  if (!n) { $('ed-st').innerHTML = ''; $('ed-msg').textContent = 'Нажимай на куски внизу — трасса строится от клетчатого старта'; $('ed-msg').className = 'ed-msg'; }
+  else { $('ed-st').innerHTML = `<b>${kmStr(c.L)}</b><small>${n} кусков · поворотов ${c.turns}${c.bridges ? ' · мостов ' + c.bridges : ''}</small>`;
+    $('ed-msg').textContent = c.ok ? (c.msg || 'Трасса готова — проедь её или сохрани') + (ed.lay.auto > 4 ? ' · пунктир — авто-соединение со стартом' : '') : c.msg; $('ed-msg').className = 'ed-msg ' + (!c.ok ? 'bad' : c.msg ? 'warn' : 'ok'); }
+  const ok = !!c?.ok; $('ed-test').classList.toggle('off', !ok); $('ed-save').classList.toggle('off', !ok); $('ed-del').classList.toggle('off', !n); $('ed-undo').classList.toggle('off', !ed.undo.length); $('ed-clear').classList.toggle('off', !n);
+  $('ed-del').textContent = ed.sel >= 0 ? 'Удалить кусок' : 'Убрать последний';
+  if (follow && ed.lay) { const e = ed.sel >= 0 ? ed.lay.parts[ed.sel][1] : ed.lay.parts.at(-1)[1], [sx, sy] = edTo(ed.lay.pts[e * 2], ed.lay.pts[e * 2 + 1]); if (sx < 40 || sx > innerWidth - 40 || sy < 120 || sy > innerHeight - 240) edFit(); }
   edDraw();
 }
 function edDraw() {
   const g = edC.getContext('2d'), r = edC.width / innerWidth, W = innerWidth, H = innerHeight, k = ed.v.k; g.setTransform(r, 0, 0, r, 0, 0);
-  g.fillStyle = '#16251a'; g.fillRect(0, 0, W, H);
-  // сетка: шаг подбирается под масштаб, подпись масштаба внизу слева
-  const st = [25, 50, 100, 250, 500].find(s => s * k >= 26) || 1000, [wx0, wz0] = edFrom(0, 0), [wx1, wz1] = edFrom(W, H);
-  g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,0.06)'; g.beginPath();
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#1d3022'); bg.addColorStop(1, '#14231a'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const st = [25, 50, 100, 250, 500].find(s => s * k >= 30) || 1000, [wx0, wz0] = edFrom(0, 0), [wx1, wz1] = edFrom(W, H);
+  g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,0.05)'; g.beginPath();
   for (let x = Math.floor(wx0 / st) * st; x <= wx1; x += st) { const [sx] = edTo(x, 0); g.moveTo(sx, 0); g.lineTo(sx, H); }
   for (let z = Math.floor(wz0 / st) * st; z <= wz1; z += st) { const [, sy] = edTo(0, z); g.moveTo(0, sy); g.lineTo(W, sy); }
   g.stroke();
-  const p = ed.def.pts, n = p.length / 2, c = ed.chk;
-  if (c) {
-    const S = c.S, line = (w, col, dash) => { g.beginPath(); S.forEach((q, i) => { const [x, y] = edTo(q.x, q.z); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.lineWidth = w; g.strokeStyle = col; g.setLineDash(dash || []); g.lineJoin = 'round'; g.stroke(); g.setLineDash([]); };
-    const hw = ed.def.hw * k; line(hw * 2 + 10 * k, 'rgba(120,120,120,0.35)'); line(hw * 2 + 2, '#e9e9e4'); line(Math.max(1, hw * 2 - 2), '#3a3c42'); line(1.5, 'rgba(255,255,255,0.35)', [8, 10]);
-    const mark = (list, col) => { if (!list.length) return; g.strokeStyle = col; g.lineWidth = hw * 2 + 6; g.lineCap = 'round'; g.beginPath(); for (const i of list) { const a = S[i], b = S[(i + 1) % S.length], [x0, y0] = edTo(a.x, a.z), [x1, y1] = edTo(b.x, b.z); g.moveTo(x0, y0); g.lineTo(x1, y1); } g.stroke(); g.lineCap = 'butt'; };
-    mark(c.tight.filter(i => !c.bad.includes(i)), 'rgba(255,170,40,0.55)'); mark(c.bad, 'rgba(255,50,40,0.75)');
-    // старт: клетчатая полоса поперёк и стрелка направления
-    const a = S[0], [sx, sy] = edTo(a.x, a.z), an = Math.atan2(a.tz, a.tx); g.save(); g.translate(sx, sy); g.rotate(an);
-    const cw = Math.max(3, hw / 4); for (let j = -4; j < 4; j++) for (let q = 0; q < 2; q++) { g.fillStyle = (j + q) % 2 ? '#111' : '#fff'; g.fillRect(q * cw - cw, j * hw / 4, cw, hw / 4); }
-    g.fillStyle = '#ff5a28'; g.beginPath(); g.moveTo(hw * 1.2 + 26, 0); g.lineTo(hw * 1.2 + 8, -9); g.lineTo(hw * 1.2 + 8, 9); g.fill(); g.restore();
-  } else if (n > 1) { g.strokeStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = 2; g.setLineDash([6, 6]); g.beginPath(); for (let i = 0; i < n; i++) { const [x, y] = edTo(p[i * 2], p[i * 2 + 1]); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.setLineDash([]); }
-  for (let i = 0; i < n; i++) { const [x, y] = edTo(p[i * 2], p[i * 2 + 1]), s = i === ed.sel;
-    g.fillStyle = s ? '#ff5a28' : i === 0 ? '#fff' : 'rgba(255,255,255,0.85)'; g.strokeStyle = s ? '#fff' : '#16251a'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, s ? 13 : 9, 0, Math.PI * 2); g.fill(); g.stroke();
-    if (i === 0) { g.fillStyle = '#fff'; g.font = '800 12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('СТАРТ', x, y - 18); } }
-  // масштаб
-  const bw = st * k; g.fillStyle = 'rgba(255,255,255,0.8)'; g.fillRect(16, 96, bw, 3); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.fillText(st + ' м', 16, 90);
-}
-function edHit(sx, sy) { const p = ed.def.pts; let b = -1, bd = 26 * 26; for (let i = 0; i < p.length / 2; i++) { const [x, y] = edTo(p[i * 2], p[i * 2 + 1]), d = (x - sx) ** 2 + (y - sy) ** 2; if (d < bd) { bd = d; b = i; } } return b; }
-function edAdd(sx, sy) {
-  const p = ed.def.pts, n = p.length / 2, [wx, wz] = edFrom(sx, sy); if (n >= 80) { note('Максимум 80 точек'); return; }
-  edPush();
-  if (n >= 3) {   // рядом с отрезком между точками — вставляем в него
-    let best = -1, bd = 34; for (let i = 0; i < n; i++) { const j = (i + 1) % n, [x0, y0] = edTo(p[i * 2], p[i * 2 + 1]), [x1, y1] = edTo(p[j * 2], p[j * 2 + 1]), dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((sx - x0) * dx + (sy - y0) * dy) / l2)), d = Math.hypot(x0 + dx * t - sx, y0 + dy * t - sy); if (d < bd) { bd = d; best = i; } }
-    if (best >= 0) { p.splice(best * 2 + 2, 0, Math.round(wx), Math.round(wz)); ed.sel = best + 1; edCheck(); return; }
+  const hw = ed.def.hw * k, rw = Math.max(4, hw * 2);
+  if (ed.chk?.S) {
+    const S = ed.chk.S, lay = ed.lay, Ls = S.length, P = lay.pts, np = P.length / 2;
+    // кусок под каждую точку осевой: по ближайшей точке раскладки
+    const pieceAt = []; { let j = 0; for (let i = 0; i < Ls; i++) { let bd = 1e18, bj = j; for (let d = -3; d < 12; d++) { const q = ((j + d) % np + np) % np, dd = (P[q * 2] - S[i].x) ** 2 + (P[q * 2 + 1] - S[i].z) ** 2; if (dd < bd) { bd = dd; bj = q; } } j = bj; pieceAt.push(bj); } }
+    const partOf = q => { if (lay.autoFrom && q >= lay.autoFrom) return -2; for (let p = 0; p < lay.parts.length; p++) if (q <= lay.parts[p][1]) return p; return -2; };
+    const fake = { ...ed.def, id: '_ed' }; drawTrackArt(edC, fake, { S, pad: 0, min: 4, raw: true, k, to: p => edTo(p.x, p.z) });
+    // подсветка: выбранный кусок, авто-соединение, ошибки
+    const seg = (test, col, w, dash) => { g.beginPath(); let on = false; for (let i = 0; i <= Ls; i++) { const p = S[i % Ls], [x, y] = edTo(p.x, p.z); if (test(i % Ls)) { on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; } else on = false; } g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash || []); g.stroke(); g.setLineDash([]); };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    if (lay.autoFrom) seg(i => partOf(pieceAt[i]) === -2, 'rgba(255,170,40,0.9)', Math.max(2, rw * 0.18), [8, 8]);
+    if (ed.sel >= 0) seg(i => partOf(pieceAt[i]) === ed.sel, 'rgba(255,90,40,0.55)', rw + 8);
+    const bad = new Set(ed.chk.bad); if (bad.size) seg(i => bad.has(i), 'rgba(255,40,30,0.8)', rw + 6);
+    // куда прицепится следующий кусок
+    const e = ed.sel >= 0 ? lay.parts[ed.sel][1] : (lay.parts.at(-1)?.[1] ?? 0), [ex, ey] = edTo(P[e * 2], P[e * 2 + 1]), e0 = Math.max(0, e - 1), a = Math.atan2(P[e * 2 + 1] - P[e0 * 2 + 1], P[e * 2] - P[e0 * 2]);
+    const pul = 0.5 + 0.5 * Math.sin(performance.now() / 260); g.save(); g.translate(ex, ey); g.rotate(a); g.fillStyle = `rgba(255,90,40,${0.75 + pul * 0.25})`; g.beginPath(); g.moveTo(22, 0); g.lineTo(4, -11); g.lineTo(8, 0); g.lineTo(4, 11); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 7 + pul * 3, 0, Math.PI * 2); g.stroke(); g.restore();
+  } else {   // пусто: клетчатый старт и стрелка
+    const [sx, sy] = edTo(0, 0); g.fillStyle = '#2b2e34'; g.fillRect(sx - 30, sy - rw / 2, 60, rw); for (let j = -2; j < 2; j++) for (let m = 0; m < 2; m++) { g.fillStyle = (j + m) % 2 ? '#111' : '#fff'; g.fillRect(sx - 6 + m * 6, sy + j * rw / 4, 6, rw / 4); }
+    g.fillStyle = '#ff5a28'; g.beginPath(); g.moveTo(sx + 52, sy); g.lineTo(sx + 36, sy - 10); g.lineTo(sx + 36, sy + 10); g.fill(); g.fillStyle = '#fff'; g.font = '800 12px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('СТАРТ', sx, sy - rw / 2 - 10);
   }
-  p.push(Math.round(wx), Math.round(wz)); ed.sel = n; edCheck();
+  const bw = st * k; g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillRect(16, 110, bw, 3); g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'left'; g.fillText(st + ' м', 16, 104);
+  if (!$('tked').hidden && ed.chk?.S) { cancelAnimationFrame(edDraw.raf); edDraw.raf = requestAnimationFrame(() => { if (!$('tked').hidden && !ed.drag) edDraw(); }); }
+}
+function edHitPiece(sx, sy) {
+  const lay = ed.lay; if (!lay) return -1; let best = -1, bd = 26 * 26;
+  lay.parts.forEach(([a, b], p) => { for (let i = a; i <= b; i++) { const [x, y] = edTo(lay.pts[i * 2], lay.pts[i * 2 + 1]), d = (x - sx) ** 2 + (y - sy) ** 2; if (d < bd) { bd = d; best = p; } } });
+  return best;
 }
 edC.addEventListener('pointerdown', e => {
   edC.setPointerCapture(e.pointerId); ed.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ed.ptrs.size === 2) { const [a, b] = [...ed.ptrs.values()]; ed.drag = { pinch: true, d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, k0: ed.v.k, w: edFrom((a.x + b.x) / 2, (a.y + b.y) / 2) }; return; }
   if (ed.ptrs.size > 2) return;
-  const h = edHit(e.clientX, e.clientY);
-  ed.drag = h >= 0 ? { pt: h, x0: e.clientX, y0: e.clientY, moved: false } : { pan: true, x0: e.clientX, y0: e.clientY, cx: ed.v.cx, cz: ed.v.cz, moved: false };
-  if (h >= 0) { ed.sel = h; edDraw(); }
+  ed.drag = { pan: true, x0: e.clientX, y0: e.clientY, cx: ed.v.cx, cz: ed.v.cz, moved: false };
 });
 edC.addEventListener('pointermove', e => {
   if (!ed.ptrs.has(e.pointerId)) return; ed.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); const D = ed.drag; if (!D) return;
-  if (D.pinch) { if (ed.ptrs.size < 2) return; const [a, b] = [...ed.ptrs.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; ed.v.k = Math.max(0.08, Math.min(6, D.k0 * Math.hypot(a.x - b.x, a.y - b.y) / D.d0)); const [wx, wz] = edFrom(mx, my); ed.v.cx += D.w[0] - wx; ed.v.cz += D.w[1] - wz; edDraw(); return; }
+  if (D.pinch) { if (ed.ptrs.size < 2) return; const [a, b] = [...ed.ptrs.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; ed.v.k = Math.max(0.05, Math.min(5, D.k0 * Math.hypot(a.x - b.x, a.y - b.y) / D.d0)); const [wx, wz] = edFrom(mx, my); ed.v.cx += D.w[0] - wx; ed.v.cz += D.w[1] - wz; edDraw(); return; }
   const dx = e.clientX - D.x0, dy = e.clientY - D.y0; if (!D.moved && Math.hypot(dx, dy) < 7) return;
-  if (D.pt != null) { if (!D.moved) edPush(); D.moved = true; const [wx, wz] = edFrom(e.clientX, e.clientY); ed.def.pts[D.pt * 2] = Math.round(wx); ed.def.pts[D.pt * 2 + 1] = Math.round(wz); edCheck(); }
-  else { D.moved = true; ed.v.cx = D.cx - dx / ed.v.k; ed.v.cz = D.cz - dy / ed.v.k; edDraw(); }
+  D.moved = true; ed.v.cx = D.cx - dx / ed.v.k; ed.v.cz = D.cz - dy / ed.v.k; edDraw();
 });
 const edUp = e => {
   if (!ed.ptrs.delete(e.pointerId)) return; const D = ed.drag;
   if (D?.pinch) { if (!ed.ptrs.size) ed.drag = null; return; }
-  if (D && !D.moved && e.type === 'pointerup') { if (D.pan) edAdd(e.clientX, e.clientY); }
-  if (!ed.ptrs.size) ed.drag = null;
+  if (D && !D.moved && e.type === 'pointerup') { const p = edHitPiece(e.clientX, e.clientY); ed.sel = p === ed.sel ? -1 : p; edCheck(); }   // нажатие на кусок — выбрать (новые куски встают после него)
+  if (!ed.ptrs.size) { ed.drag = null; edDraw(); }
 };
 edC.addEventListener('pointerup', edUp); edC.addEventListener('pointercancel', edUp);
-edC.addEventListener('wheel', e => { e.preventDefault(); const w = edFrom(e.clientX, e.clientY); ed.v.k = Math.max(0.08, Math.min(6, ed.v.k * Math.exp(-e.deltaY * 0.0015))); const w2 = edFrom(e.clientX, e.clientY); ed.v.cx += w[0] - w2[0]; ed.v.cz += w[1] - w2[1]; edDraw(); }, { passive: false });
-$('ed-undo').onclick = () => { const u = ed.undo.pop(); if (!u) return; Object.assign(ed.def, u); ed.sel = -1; edSegs(); edCheck(); };
-$('ed-del').onclick = () => { const p = ed.def.pts, n = p.length / 2; if (!n) return; edPush(); const i = ed.sel >= 0 && ed.sel < n ? ed.sel : n - 1; p.splice(i * 2, 2); ed.sel = -1; edCheck(); };
-$('ed-clear').onclick = () => { if (!ed.def.pts.length || !confirm('Стереть все точки?')) return; edPush(); ed.def.pts = []; ed.sel = -1; edCheck(); };
+edC.addEventListener('wheel', e => { e.preventDefault(); const w = edFrom(e.clientX, e.clientY); ed.v.k = Math.max(0.05, Math.min(5, ed.v.k * Math.exp(-e.deltaY * 0.0015))); const w2 = edFrom(e.clientX, e.clientY); ed.v.cx += w[0] - w2[0]; ed.v.cz += w[1] - w2[1]; edDraw(); }, { passive: false });
+$('ed-undo').onclick = () => { const u = ed.undo.pop(); if (!u) return; Object.assign(ed.def, { pieces: u.pieces, hw: u.hw, light: u.light }); ed.sel = Math.min(u.sel, u.pieces.length - 1); edSegs(); edCheck(); };
+$('ed-del').onclick = () => { const p = ed.def.pieces, n = p.length; if (!n) return; edPush(); const i = ed.sel >= 0 && ed.sel < n ? ed.sel : n - 1; p.splice(i, 1); ed.sel = ed.sel >= 0 ? Math.min(i, p.length - 1) : -1; edCheck(); };
+$('ed-clear').onclick = () => { if (!ed.def.pieces.length || !confirm('Стереть всю трассу?')) return; edPush(); ed.def.pieces = []; ed.sel = -1; edCheck(); };
 $('ed-fit').onclick = () => { edFit(); edDraw(); };
 $('ed-name').oninput = () => { ed.def.name = $('ed-name').value.slice(0, 24); ed.dirty = true; };
-$('ed-back').onclick = () => { if (ed.dirty && ed.def.pts.length >= 8 && !confirm('Выйти без сохранения?')) return; openTracks(); };
+$('ed-back').onclick = () => { if (ed.dirty && ed.def.pieces.length && !confirm('Выйти без сохранения?')) return; openTracks(); };
 const edName = () => ed.def.name.trim() || 'Моя трасса ' + (myTracks().length + 1);
-$('ed-test').onclick = () => { if (!ed.chk?.ok) { note(ed.chk?.msg || 'Нужно минимум 4 точки'); return; } startTrack({ id: 'test', name: edName(), hw: ed.def.hw, light: ed.def.light, pts: ed.def.pts.slice() }, 'hot', { test: true }); };
+$('ed-test').onclick = () => { if (!ed.chk?.ok) { note(ed.chk?.msg || 'Добавь куски трассы'); return; } startTrack({ id: 'test', name: edName(), hw: ed.def.hw, light: ed.def.light, pieces: ed.def.pieces.slice() }, 'hot', { test: true }); };
 $('ed-save').onclick = () => {
-  if (!ed.chk?.ok) { note(ed.chk?.msg || 'Нужно минимум 4 точки'); return; }
-  const L = myTracks(), old = ed.def.id && L.find(x => x.id === ed.def.id), def = { id: old ? old.id : 'm' + Date.now().toString(36), name: edName(), sub: 'Своя трасса', hw: ed.def.hw, light: ed.def.light, pts: ed.def.pts.slice(), mine: true };
+  if (!ed.chk?.ok) { note(ed.chk?.msg || 'Добавь куски трассы'); return; }
+  const L = myTracks(), old = ed.def.id && L.find(x => x.id === ed.def.id), def = { id: old ? old.id : 'm' + Date.now().toString(36), name: edName(), sub: 'Своя трасса', hw: ed.def.hw, light: ed.def.light, pieces: ed.def.pieces.slice(), mine: true };
   if (old) { if (!sameDef(old, def)) for (const k of Object.keys(save.laps || {})) if (k.startsWith(tkPre(old.id))) delete save.laps[k]; L.splice(L.indexOf(old), 1, def); } else { if (L.length >= 30) { note('Можно хранить до 30 своих трасс'); return; } L.push(def); }
   ed.def.id = def.id; ed.def.name = def.name; ed.dirty = false; persist(); note('Трасса «' + def.name + '» сохранена'); openTracks(def.id);
 };
@@ -1596,7 +1646,8 @@ function remoteStep(R, dt) {
   R.ts += R.v * dt; R.s += R.v * dt; R.s += (R.ts - R.s) * Math.min(1, dt * 5); R.u += (R.tu - R.u) * Math.min(1, dt * 8);
   }
   let dh = R.th - R.h; dh -= Math.round(dh / (2 * Math.PI)) * 2 * Math.PI; R.h += dh * Math.min(1, dt * 8);
-  const f = R.w ? WM.frame({ u: R.u, s: R.s, psi: R.h }, frR) : road.frame(R.s, frR), F = R.fly;
+  const fo = R.fp || (R.fp = { _th: -1 }); fo.u = R.u; fo.s = R.s; fo.psi = R.h;
+  const f = R.w ? WM.frame(fo, frR) : road.frame(R.s, frR), F = R.fly; R.y = R.w ? fo._y || 0 : 0;
   m.position.set(f.x + f.rx * R.u, f.y + 0.02, f.z + f.rz * R.u);
   m.rotation.set(-Math.atan(f.grade) + (F ? F[0] : 0), f.h + R.h, F ? F[1] : 0);
   if (F) flyPose(m, { h: F[2] }, m.userData.hgt || 1.3);
@@ -1610,6 +1661,7 @@ function remoteStep(R, dt) {
 function remoteContact() { for (const R of remotes.values()) remoteHit(R); }
 function remoteHit(R) {
   if (!R.mesh || !mp.live || !R.active || P.crashed || R.crashed || wkey() !== (R.w || 0)) return;
+  if (WM?.isTrack && Math.abs((R.y || 0) - (P._y || 0)) > 3) return;   // один на мосту, другой под ним
   const L = car.userData.len, W = car.userData.wid, u = R.mesh.userData;
   const ds = R.s - P.s, du = R.u - P.u, penS = (L + u.len) / 2 - 0.15 - Math.abs(ds), penU = (W + u.wid) / 2 - 0.1 - Math.abs(du);
   if (penS <= 0 || penU <= 0) return;
@@ -2531,7 +2583,7 @@ const bootUI = (() => {
   selectCar(MODELS.has(sel) ? sel : DEF_CAR);
   const seaMat = makeSeaMat();
   sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), seaMat); sea.renderOrder = 2; scene.add(sea);
-  ships = new Ships(scene, road); world = new World(scene, road); world.traffic = traffic; track = new Track(scene, road);
+  ships = new Ships(scene, road); world = new World(scene, road); world.traffic = traffic; track = null;
   ring = farMountains(); scene.add(ring);
   applyGfx();
   pickBiome(BIOMES[save.start] ? save.start : randBiome()); updateEnv(0);
@@ -2546,5 +2598,5 @@ const bootUI = (() => {
   worldP.then(() => { road.prime(P.s); worldReady = true; runBtn.textContent = runLbl; runBtn.disabled = !!want; });
   // ссылка-приглашение ?room=КОД — сразу входим в комнату друга
   { const room = new URLSearchParams(location.search).get('room'); if (room) { $('mpm').hidden = false; $('mp-code').value = room.toUpperCase().slice(0, 4); mp.join(room); mpUI(); try { history.replaceState(null, '', location.pathname); } catch {} } }
-  window.__sm = { world, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, YAS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
+  window.__sm = { world, track: () => track, startTrack, openTracks, openEditor, ed, raceGo, PRESETS, lapState: () => lap, lapStep: dt => lapStep(dt), startWorld, startDrag, openDrag, dragState: () => drag, dragStep: (n, dt) => { for (let i = 0; i < n && drag && playing; i++) { curL = LAT(); dragStep(dt); } }, save, mp, remotes, sunDir, pickBiome, loadCar: id => loadModels([[id, CARS[id].url]]), prepCar, selectCar, setPaint, grade, bloom, garage, skySys, car, P, road, traffic, ships, input, startRun, renderer, scene, camera, snap: () => { snapCam = true; }, applyGfx, camName: () => CAMS[save.cam].name, flashLights, getCar: () => car, audio, fire, seat: SEAT, tuner, tunePick };
 })();
