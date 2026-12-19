@@ -121,6 +121,21 @@ if (C.paintAtlas) {
       let a = Math.max(0, Math.min(1, (tol * 1.6 - d) / (tol * 0.6))) * Math.max(0, Math.min(1, (lr - 0.5) / 0.15)) * Math.max(0, Math.min(1, (2.2 - lr) / 0.3));
       o[i*4] = data[i*3]; o[i*4+1] = data[i*3+1]; o[i*4+2] = data[i*3+2]; o[i*4+3] = Math.round(255 * a); cnt += a;
       if (a > 0.9) { linL += 0.2126 * Math.pow(r, 2.2) + 0.7152 * Math.pow(g, 2.2) + 0.0722 * Math.pow(b, 2.2); linN++; } }
+    // закрываем дыры маски (тёмные стыки панелей, тени, шум): расширение и сжатие альфы, но только по малонасыщенным
+    // пикселям — салатовые полосы, логотипы и т.п. остаются вне краски; тёмные стыки затем просто темнее в шейдере
+    const R = C.paintAtlas.close || 0, W = info.width, H = info.height;
+    if (R) {
+      const A = new Float32Array(N); for (let i = 0; i < N; i++) A[i] = o[i*4+3] / 255;
+      const pass = (src, f) => { const t = new Float32Array(N), u = new Float32Array(N);
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = src[y*W+x]; for (let d = -R; d <= R; d++) { const xx = Math.min(W-1, Math.max(0, x+d)); m = f(m, src[y*W+xx]); } t[y*W+x] = m; }
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let m = t[y*W+x]; for (let d = -R; d <= R; d++) { const yy = Math.min(H-1, Math.max(0, y+d)); m = f(m, t[yy*W+x]); } u[y*W+x] = m; }
+        return u; };
+      const Cl = pass(pass(A, Math.max), Math.min);
+      let filled = 0;
+      for (let i = 0; i < N; i++) { const r = data[i*3]/255, g = data[i*3+1]/255, b = data[i*3+2]/255, sat = Math.max(r,g,b) - Math.min(r,g,b), l = 0.3*r+0.59*g+0.11*b;
+        if (Cl[i] > 0.85 && Cl[i] > A[i] && sat < (C.paintAtlas.closeSat || 0.08) && l > (C.paintAtlas.closeMinL || 0.04)) { o[i*4+3] = Math.round(255 * Cl[i]); filled++; } }
+      console.log('paint mask closed', filled);
+    }
     const png = await sharp(o, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
     t.setImage(new Uint8Array(png)).setMimeType('image/png'); fs.writeFileSync('ac/paintmask_' + m.getName().replace(/\W/g, '').slice(-12) + '.png', png);
     console.log('paint atlas', m.getName(), 'coverage', (cnt / N).toFixed(3), 'linear lum', (linL / linN).toFixed(4));

@@ -593,7 +593,8 @@ export function buildM4CSL(id = 'm4csl', len = 4.80) {
     else if (/Lights/.test(n)) { c.setRGB(0.12, 0.12, 0.13); m.metalness = 0.9; m.roughness = 0.12; K.lights.push(o); }
     else if (/silver\.001|^mirror/.test(n)) { c.setRGB(0.7, 0.7, 0.72); m.metalness = 1; m.roughness = 0.12; }
     else if (/^M4xNME_(Black|Black\.00\d|mechanical|Grille\d(\.\d+)?)$/.test(n)) { c.setRGB(0.02, 0.02, 0.022); m.metalness = 0.15; m.roughness = 0.4; }   // чёрный пластик/глянец
-    else if (/Leather|stitch|Colorable|Blackint/.test(n)) { m.metalness = 0; m.roughness = 0.8; }
+    else if (/Buttons|silver\.004|Badge|hud/.test(n)) { c.setRGB(0.06, 0.06, 0.065); m.metalness = 0.4; m.roughness = 0.45; m.envMapIntensity = 0.6; }   // руль, кнопки, вставки салона — без слепящего хрома
+    else if (/Leather|stitch|Colorable|Blackint/.test(n)) { m.metalness = 0; m.roughness = 0.8; m.envMapIntensity = 0.5; }
     else if (m.metalness > 0.9 && m.roughness < 0.05) { m.roughness = 0.2; }
   });
 }

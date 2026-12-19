@@ -718,7 +718,7 @@ function startWorld() {
     Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 });
     WM.spawn(P);
     { const R = mp.live && friends().find(o => o.w === 'w'); if (R) { const h = R.h; P.u = R.u + Math.sin(h) * 9 + Math.cos(h) * 4; P.s = R.s - Math.cos(h) * 9 + Math.sin(h) * 4; P.psi = h; } }   // рядом с другом
-    skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0; placePlayer.g = placePlayer.r = undefined;
+    skids.reset(); smoke.reset(); resetOrbit(); placePlayer.g = placePlayer.r = undefined;
     run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0, odo: 0 };
     runAt = performance.now(); playing = true; paused = false; lastBiome = ''; scene.add(car);
     $('menu').hidden = true; $('over').hidden = true; $('pause').hidden = true; $('hud').hidden = false; $('touch').hidden = !isTouch;
@@ -742,7 +742,7 @@ function startRun(net) {
   if (mp.live && !near && net !== true) mp.send({ t: 'go', b: save.start });
   runAt = performance.now();
   Object.assign(P, newState(), { s: s0, u: u0, vx: 22, v: 22, gear: 2, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0 });
-  skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0;
+  skids.reset(); smoke.reset(); resetOrbit();
   run = { s0, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
   road.prime(P.s);
   for (const c of traffic.cars) c.passed = false;
@@ -1043,7 +1043,7 @@ function startTrack(def = PRESETS[0], mode = 'hot', opt = {}) {
     wreck = 0; slowT = 0; timeScale = 1; picking = false; for (const id of ['pick', 'trkm', 'menu', 'over', 'pause', 'dragm', 'tked', 'rres']) $(id).hidden = true;
     Object.assign(P, newState(), { vx: 0, v: 0, gear: 1, yaw: 0, nitro: 1, crashed: false, crashT: 0, crashSpin: 0, fly: null, fvu: 0, sink: 0 });
     T.spawn(P, Math.min(11, opt.slot || 0));
-    skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0; placePlayer.g = placePlayer.r = undefined;
+    skids.reset(); smoke.reset(); resetOrbit(); placePlayer.g = placePlayer.r = undefined;
     run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0, odo: 0 };
     const b = save.laps?.[lapKey()], race = mode === 'race';
     T.title = T.yas ? ['Яс-Марина · Абу-Даби', race ? 'Гонка · ' + lapsWord(opt.laps) : 'Гоночная трасса 5,28 км · закат'] : [def.name, race ? 'Гонка · ' + lapsWord(opt.laps) : opt.test ? 'Пробный заезд · ' + kmStr(T.L) : 'Гоночная трасса · ' + kmStr(T.L)];
@@ -1394,7 +1394,7 @@ function startDrag() {
     inp: { up: false, down: false, left: false, right: false, nitro: false, hand: false }, oInp: { up: false, down: false, left: false, right: false, nitro: false, hand: false } });
   dragLamps(0);
   run = { s0: P.s, chainPts: 0, score: 0, mult: 1, combo: 0, comboT: 0, near: 0, oncomingT: 0, best: 0, t: 0, scrape: 0 };
-  skids.reset(); smoke.reset(); orbit.yaw = orbit.pitch = 0; road.prime(P.s);
+  skids.reset(); smoke.reset(); resetOrbit(); road.prime(P.s);
   $('dg-msg').className = 'dg-msg'; drag.msgT = 0;
   playing = true; paused = false; lastBiome = ''; scene.add(car); runAt = performance.now();
   $('hud').hidden = false; $('hud').classList.add('drag'); $('dg-hud').hidden = false; $('touch').hidden = !isTouch; $('touch').classList.add('drag'); $('touch').classList.toggle('man', P.manual);
@@ -1901,6 +1901,7 @@ const CAMS = [
   { name: 'Сзади близко', dist: 5.7, hgt: 2.05, look: 1.3, ahead: 15, fov: 62 },
   { name: 'Сзади далеко', dist: 8.4, hgt: 2.85, look: 1.4, ahead: 18, fov: 60 },
   { name: 'Кино', dist: 4.3, hgt: 1.25, look: 0.8, ahead: 11, fov: 64, film: true },   // низко и близко, приглушённый цвет, сильное размытие скорости
+  { name: 'Свой ракурс', dist: 6.2, hgt: 2.1, look: 1.3, ahead: 15, fov: 62, free: true },   // повернул пальцем — так и остаётся (запоминается)
   { name: 'Сверху', dist: 8.8, hgt: 4.9, look: 0.2, ahead: 26, fov: 58 },
   { name: 'Капот', inside: true, key: 'hood', z: 0.35, y: 1.22, fov: 70 },
   { name: 'Бампер', inside: true, key: 'bumper', z: 2.45, y: 0.55, fov: 72 },
@@ -1926,7 +1927,9 @@ function slowmo(d) { slowT = Math.max(slowT, d); lastSlow = t; }
 function cineBars() { return wreck > 0 ? 1 : (!playing && $('over').hidden) ? 0 : CAMS[save.cam]?.cine ? 0.85 : slowT > 0 ? 0.55 : 0; }
 const qTmp = new THREE.Quaternion(), camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(); let snapCam = true, shake = 0, camH = 0;
 const orbit = { yaw: 0, pitch: 0, drag: null, idle: 9, zoom: Math.min(2.2, Math.max(0.55, +save.zoom || 1)) };   // zoom: щипок двумя пальцами / колесо мыши
-function nextCam() { save.cam = (save.cam + 1) % CAMS.length; if (!camOK(save.cam)) save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; orbit.yaw = orbit.pitch = 0; if (playing) toast('Камера: ' + CAMS[save.cam].name + (CAMS[save.cam].free ? ' — крути пальцем' : '')); }
+// «Свой ракурс»: угол не возвращается назад и сохраняется между заездами
+function resetOrbit() { const fr = CAMS[save.cam]?.free && save.orbit; orbit.yaw = fr ? save.orbit.yaw : 0; orbit.pitch = fr ? save.orbit.pitch : 0; }
+function nextCam() { save.cam = (save.cam + 1) % CAMS.length; if (!camOK(save.cam)) save.cam = (save.cam + 1) % CAMS.length; persist(); snapCam = true; cine = null; $('cam-t').textContent = CAMS[save.cam].name; resetOrbit(); if (playing) toast('Камера: ' + CAMS[save.cam].name + (CAMS[save.cam].free ? ' — крути пальцем' : '')); }
 // фары: Авто (ночью и в тоннеле), Ближний, Дальний, Выкл
 const LIGHTS = ['Авто', 'Ближний', 'Дальний', 'Выкл'];
 function nextLights() { save.lights = (save.lights + 1) % LIGHTS.length; persist(); $('lights-t').textContent = LIGHTS[save.lights]; if (playing) toast('Фары: ' + LIGHTS[save.lights]); }
@@ -1960,7 +1963,7 @@ $('btn-bounce').onclick = toggleBounce; $('btn-bounce2').onclick = e => { e.stop
     orbit.yaw -= (e.clientX - d.x) * 0.008; orbit.pitch = Math.max(-0.35, Math.min(1.1, orbit.pitch + (e.clientY - d.y) * 0.006));
     d.x = e.clientX; d.y = e.clientY; orbit.idle = 0;
   });
-  const up = e => { pts.delete(e.pointerId); if (pts.size < 2 && pinch) { pinch = null; persist(); } if (orbit.drag && orbit.drag.id === e.pointerId) orbit.drag = null; };
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2 && pinch) { pinch = null; persist(); } if (orbit.drag && orbit.drag.id === e.pointerId) { orbit.drag = null; if (CAMS[save.cam].free) { save.orbit = { yaw: +orbit.yaw.toFixed(4), pitch: +orbit.pitch.toFixed(4) }; persist(); } } };
   cv.addEventListener('wheel', e => { if (!playing) return; e.preventDefault(); setZoom(orbit.zoom * Math.exp(e.deltaY * 0.0012)); persist(); }, { passive: false });
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   // в меню: крутить машину пальцем/мышью (как в автосалоне)
@@ -2018,7 +2021,7 @@ function updateCamera(dt) {
     camH = snapCam ? target : camH + dh * (1 - Math.exp(-dt * 6));
     const h = camH + orbit.yaw + Math.PI, pitch = orbit.pitch;
     const dist = C.dist * (C.film ? Math.max(0.9, car.userData.len / 4.7) : 1) * orbit.zoom + sp * (C.film ? 0.6 : 1.4) + Math.max(0, pitch) * 1.5 + THREE.MathUtils.clamp(P.ax * 0.05, -0.35, 0.5), hgt = C.hgt + sp * 0.3;
-    const la = C.free ? 0 : (C.ahead || 8) * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
+    const la = (C.ahead || 8) * Math.max(0, 1 - Math.abs(orbit.yaw) * 1.5);
     V2.set(x + Math.sin(camH) * la, y + C.look, z + Math.cos(camH) * la);
     const want = V1.set(x + Math.sin(h) * dist * Math.cos(pitch * 0.8), Math.max(y + 0.5, y + hgt * (0.55 + 0.45 * orbit.zoom) + Math.sin(pitch) * dist * 0.8), z + Math.cos(h) * dist * Math.cos(pitch * 0.8));
     if (WM) want.y = Math.max(want.y, WM.height(want.x, want.z) + 0.7);
@@ -2474,6 +2477,25 @@ const CARS = {
 const DEF_CAR = 'porsche';   // машина по умолчанию (самая лёгкая модель)
 const PAINTS = ['orig', '#f2f2ee', '#0b0c0f', '#7c8590', '#b5101b', '#ff6a12', '#e8c21a', '#1f6b3a', '#1d4fbf', '#5b2a86'];
 const carCache = {};
+// память: каждая машина — десятки текстур 1024² в видеопамяти; раньше все пролистанные в гараже машины оставались там навсегда
+// (после 8–10 машин iPad начинал задыхаться и лагать). Держим только текущую и предыдущую, остальные выгружаем.
+const recentCars = [];
+function releaseCars(keep) {
+  const prot = new Set([keep, save.car, ...[...remotes.values()].map(R => R.car)]);
+  const i = recentCars.indexOf(keep); if (i >= 0) recentCars.splice(i, 1); recentCars.unshift(keep);
+  for (let k = recentCars.length - 1; k >= 2; k--) { const id = recentCars[k]; if (prot.has(id)) continue; recentCars.splice(k, 1); freeCar(id); }
+}
+function freeCar(id) {
+  const src = MODELS.get(id); if (!src || !CARS[id]) return;
+  const c = carCache[id]; if (c === car) return;
+  if (c?.parent) c.parent.remove(c); delete carCache[id];
+  const texs = new Set(), mats = new Set();
+  const grab = o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) { mats.add(m); for (const k in m) if (m[k]?.isTexture) texs.add(m[k]); } };
+  src.traverse(o => { if (o.isMesh) { o.geometry.dispose(); grab(o); } });
+  const own = new Set(texs); c?.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) mats.add(m); });
+  for (const t of own) t.dispose(); for (const m of mats) m.dispose();
+  MODELS.delete(id);
+}
 // Где ставить камеры «Капот» и «Бампер» у конкретной машины: лучами сверху меряем профиль кузова
 // по продольной линии, находим капот и основание лобового стекла (там профиль резко идёт вверх).
 function carCams(c) {
@@ -2528,7 +2550,7 @@ function selectCar(id) {
   if (bounce.on) toggleBounce(); bounce.amp = 0; for (const b of ['btn-bounce', 'btn-bounce2']) $(b).hidden = !CARS[id].bounce;
   setPaint(save.paint?.[id] || '#f2f2ee', false);   // по умолчанию все машины белые
   if (TUNE_ON) applyLook(c, save.look?.[id]);
-  mpHello();
+  mpHello(); releaseCars(id);
 }
 if (save.paintV !== 2) { save.paint = {}; save.paintV = 2; persist(); }   // один раз сбрасываем старые цвета — стартуем с белых
 function setPaint(p, store = true) {
