@@ -31,7 +31,7 @@ export const CAR_SPECS = {
   x7:       { m: 2585, hp: 530, nm: 750,  vmax: 250, t100: 4.7, awd: 1, tg: 0.794 },
   vantage:  { m: 1530, hp: 510, nm: 625,  vmax: 314, t100: 4.0, awd: 0, tg: 1.299 },
   cayenne:  { m: 2220, hp: 640, nm: 850,  vmax: 300, t100: 3.3, awd: 1, tg: 1.206 },
-  rr:       { m: 2800, hp: 550, nm: 850,  vmax: 210, t100: 4.6, awd: 1, tg: 0.874 },
+  rr:       { m: 2585, hp: 530, nm: 750,  vmax: 250, t100: 4.6, awd: 1, tg: 0.841 },
   dbx:      { m: 2245, hp: 707, nm: 900,  vmax: 310, t100: 3.3, awd: 1, tg: 1.138 },
   urus:     { m: 2505, hp: 800, nm: 950,  vmax: 312, t100: 3.4, awd: 1, tg: 1.09 },
   sterrato: { m: 1470, hp: 610, nm: 560,  vmax: 260, t100: 3.4, awd: 1, tg: 1.008 },

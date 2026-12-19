@@ -624,10 +624,52 @@ export function buildVantage(id = 'vantage', len = 4.47) {
   });
 }
 
-// Range Rover Electric (2027): исходная модель как есть — та же сетка и атлас без переделок (tools/prep_rr_orig.mjs
-// только выносит колёса в WHEEL_xx, чтобы они крутились); заводской цвет Belgravia Green
+// Range Rover (2027): исходная модель как есть — сетка и атлас без переделок (tools/prep_rr_orig.mjs только выносит
+// колёса в WHEEL_xx). Всё остальное — в шейдере при рисовании, файл модели не меняется:
+//  · краска: зелёные пиксели атласа (по оттенку) перекрашиваются в выбранный цвет с сохранением светотени;
+//    при заводском цвете картинка совпадает с исходной один в один; лак и блеск — только на краске
+//  · стоп-сигналы и фары: красные/светлые пиксели в зоне фонарей и фар светятся вместе с тормозом и фарами игры
 export function buildRR(id = 'rr', len = 5.05) {
-  return buildGroupedCar(id, len, 0x34443f, (o, n, K) => { o.material = o.material.clone(); });
+  const ORIG = 0x34443f;
+  return buildGroupedCar(id, len, ORIG, (o, n, K) => {
+    if (o.userData.rrBox) return;
+    let inWheel = false; for (let q = o.parent; q; q = q.parent) if (/^WHEEL_/.test(q.name || '')) inWheel = true;
+    if (inWheel || !o.material.map) { o.material = o.material.clone(); return; }   // колёса — исходный материал
+    const map = o.material.map, m = K.paint;
+    m.map = map; m.metalness = 0; m.roughness = 0.55; m.clearcoat = 1; m.clearcoatRoughness = 0.05; m.envMapIntensity = 1.2;
+    const uOrig = { value: new THREE.Color(ORIG) }, uQ = { value: o.matrix.clone() };   // uQ: сжатые координаты меша → координаты модели
+    m.onBeforeCompile = sh => {
+      sh.uniforms.uOrig = uOrig; sh.uniforms.uQ = uQ;
+      sh.uniforms.uBrk = { get value() { return K.brake.emissiveIntensity; } };
+      sh.uniforms.uHead = { get value() { return K.headM.emissiveIntensity; } };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRrPos; uniform mat4 uQ;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRrPos = ( uQ * vec4( position, 1.0 ) ).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRrPos; uniform vec3 uOrig; uniform float uBrk, uHead;')
+        .replace('#include <map_fragment>', `
+          vec4 tc = texture2D( map, vMapUv );
+          vec3 c3 = tc.rgb, cs = pow( max( c3, 0.0 ), vec3( 1.0 / 2.2 ) );   // оттенок и насыщенность — в sRGB, как видит глаз
+          float mx = max( cs.r, max( cs.g, cs.b ) ), mn = min( cs.r, min( cs.g, cs.b ) ), dd = mx - mn;
+          float hue = 0.0;
+          if ( dd > 1e-4 ) { if ( mx == cs.r ) hue = mod( ( cs.g - cs.b ) / dd, 6.0 ); else if ( mx == cs.g ) hue = ( cs.b - cs.r ) / dd + 2.0; else hue = ( cs.r - cs.g ) / dd + 4.0; hue /= 6.0; }
+          float sv = dd / max( mx, 1e-4 );
+          float paintMk = smoothstep( 0.27, 0.32, hue ) * ( 1.0 - smoothstep( 0.5, 0.54, hue ) ) * smoothstep( 0.11, 0.16, sv ) * step( 0.06, mx );
+          const vec3 LW = vec3( 0.2126, 0.7152, 0.0722 );
+          float rr = clamp( pow( dot( c3, LW ) / dot( uOrig, LW ), 0.55 ), 0.35, 1.8 );
+          diffuseColor.rgb = max( c3 + paintMk * rr * ( diffuse - uOrig ), 0.0 );
+          float tailMk = step( vRrPos.z, -2.1 ) * step( 0.5, vRrPos.y ) * smoothstep( 0.02, 0.06, c3.r ) * step( 2.2 * max( c3.g, c3.b ), c3.r );
+          float headMk = step( 2.15, vRrPos.z ) * step( 0.7, vRrPos.y ) * step( vRrPos.y, 1.1 ) * step( 0.4, abs( vRrPos.x ) ) * smoothstep( 0.3, 0.6, dot( c3, LW ) ) * step( sv, 0.25 );`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.3, paintMk );')
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= paintMk;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vec3( 1.0, 0.05, 0.02 ) * tailMk * uBrk * 0.6 + vec3( 1.0, 0.97, 0.9 ) * headMk * uHead * 0.5;');
+    };
+    m.customProgramCacheKey = () => 'rrpaint';
+    o.material = m;
+    // невидимые метки фонарей и фар (координаты исходной модели) — по ним игра ставит ореолы стоп-сигналов и лучи фар
+    const mk = (x0, x1, y0, y1, z0, z1) => { const b = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), new THREE.MeshBasicMaterial({ visible: false }));
+      b.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); b.userData.rrBox = true; b.castShadow = false; o.parent.add(b); return b; };   // рядом с кузовом, в координатах модели
+    K.tails.push(mk(-1.0, 1.0, 0.95, 1.12, -2.53, -2.3));
+    K.heads.push(mk(-0.95, 0.95, 0.78, 1.0, 2.35, 2.58));
+  });
 }
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 

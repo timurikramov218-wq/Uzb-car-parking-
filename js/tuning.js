@@ -13,7 +13,7 @@ const ENGINE_NAME = {
   bentayga: ['BENTLEY', 'V8'], bmw: ['M POWER', 'S58 TWIN TURBO'], m6: ['M POWER', 'S63 V8'], m5: ['M POWER', 'S68 V8 HYBRID'],
   m5cs: ['M POWER', 'S63 V8'], x7: ['BMW', 'N63 V8'], maybach: ['MAYBACH', 'V8 BITURBO'], smaybach: ['MAYBACH', 'V12 BITURBO'],
   g63: ['AMG', 'V8 BITURBO'], gle: ['AMG', 'V8 BITURBO'], e63: ['BRABUS', '800'], brabus: ['AMG', 'V8 BITURBO'],
-  vantage: ['ASTON MARTIN', '4.0 V8'], cayenne: ['PORSCHE', '4.0 V8 TURBO'], rr: ['RANGE ROVER', 'ELECTRIC'],
+  vantage: ['ASTON MARTIN', '4.0 V8'], cayenne: ['PORSCHE', '4.0 V8 TURBO'], rr: ['RANGE ROVER', '4.4 V8'],
 };
 
 const v3 = () => new THREE.Vector3();
