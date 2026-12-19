@@ -614,25 +614,10 @@ export function buildVantage(id = 'vantage', len = 4.47) {
   });
 }
 
-// Range Rover Electric (2027): низкополигональная модель с одним атласом, подготовлена tools/prep_rr.mjs —
-// краска в альфе атласа, карта лака/шероховатости/металла (хром, чёрный глянец), отдельные стёкла,
-// круглые колёса с прорезями между спицами, тормозными дисками и суппортами, светящиеся накладки фар и фонарей
+// Range Rover Electric (2027): исходная модель как есть — та же сетка и атлас без переделок (tools/prep_rr_orig.mjs
+// только выносит колёса в WHEEL_xx, чтобы они крутились); заводской цвет Belgravia Green
 export function buildRR(id = 'rr', len = 5.05) {
-  return buildGroupedCar(id, len, 0x34443f, (o, n, K) => {
-    if (ovl(o, n, K)) return;
-    const s = o.material;
-    if (n === 'rr_paint') {
-      const p = K.paint; atlasPaint(p, s.map, 0.0614);
-      p.roughnessMap = s.roughnessMap; p.metalnessMap = s.metalnessMap; p.clearcoatMap = s.metalnessMap;   // R — лак, G — шероховатость, B — металл
-      p.roughness = 1; p.metalness = 1; p.clearcoat = 1; p.clearcoatRoughness = 0.04;
-      o.material = p; return;
-    }
-    const m = o.material = s.clone();
-    if (n === 'rr_glass') { m.color.setScalar(0.4); m.roughness = 0.04; m.metalness = 0; m.envMapIntensity = 1.8; }
-    else if (n === 'rr_wheel') { m.envMapIntensity = 1.3; }
-    else if (n === 'rr_rotor') { m.envMapIntensity = 1.2; }
-    else m.envMapIntensity = 1.1;
-  });
+  return buildGroupedCar(id, len, 0x34443f, (o, n, K) => { o.material = o.material.clone(); });
 }
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 
