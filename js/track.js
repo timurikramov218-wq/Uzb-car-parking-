@@ -7,9 +7,23 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TEX, PHOTO } from './textures.js';
 import { SEA_Y } from './road.js';
 import { STEP, sampleLoop, trackPoints, BRIDGE_H } from './tracks.js';
-import { MODELS } from './cars.js';
+import { MODELS, buildNPC } from './cars.js';
 // набор моделей трассы (models/trackkit.glb): Tecpro и шинные барьеры, трибуны, боксы, мачты света, щиты торможения, светофор старта
 const KIT = {};
+// объект → [[геометрия во float с запечённой матрицей, материал]] (атрибуты моделей сжаты — переводим во float до applyMatrix4)
+function bake(obj, ok = () => true) {
+  obj.updateMatrixWorld(true); const out = [], get = ['getX', 'getY', 'getZ', 'getW'];
+  obj.traverse(o => { if (!o.isMesh || !o.visible || !ok(o)) return; const g = o.geometry.clone();
+    for (const k of Object.keys(g.attributes)) { const A = g.attributes[k], f = new Float32Array(A.count * A.itemSize); for (let i = 0; i < A.count; i++) for (let c = 0; c < A.itemSize; c++) f[i * A.itemSize + c] = A[get[c]](i); g.setAttribute(k, new THREE.BufferAttribute(f, A.itemSize)); }
+    g.applyMatrix4(o.matrixWorld); g.computeBoundingSphere(); out.push([g, o.material]); });
+  return out;
+}
+// припаркованные машины / фуры: модели NPC (одна сборка на тип, дальше экземпляры)
+const NPCB = {};
+function npcParts(key) {
+  if (key in NPCB) return NPCB[key]; const g = buildNPC(key); if (!g) return (NPCB[key] = null);
+  return (NPCB[key] = bake(g, o => o.material.isMeshStandardMaterial && !o.material.isShaderMaterial));
+}
 function kitParts(name) {
   if (KIT[name]) return KIT[name]; const root = MODELS.get('trackkit'), node = root?.getObjectByName(name); if (!node) return null;
   root.updateMatrixWorld(true); const out = [];
@@ -112,9 +126,9 @@ export class Track {
     if (this.built) return; this.built = true; const t0 = performance.now(); seed = 11;
     this.centerline();
     if (this.yas) { this.hotelI = this.near(-110, 252).i; this.tight = [[this.hotelI - 40, this.hotelI + 40]]; }
-    this.walls();
+    this.walls(); this.busy = []; this.occ = [];
     this.buildSurface(); this.buildWalls(); this.buildGround(); if (this.yas) this.buildHotel(); this.buildStands(); if (this.clearAt(this.n - 70, this.n + 90, 1, 36)) this.buildPits(); this.buildPoles(); if (this.elev) this.buildBridges(); this.buildPalms(); this.buildSkyline(); if (this.yas) this.buildMarina();
-    if (!this.yas) { this.buildRunoff(); this.buildRacingLine(); this.buildBarriers(); this.buildBoards(); this.buildGantries(); this.buildMarshals(); this.buildTrees(); }
+    if (!this.yas) { this.buildRunoff(); this.buildRacingLine(); this.buildBarriers(); this.buildBoards(); this.buildGantries(); this.buildMarshals(); this.buildMarkings(); this.buildScenery(); this.buildTrees(); }
     this.lines = [{ pts: this.S.filter((p, i) => i % 4 === 0).flatMap(p => [p.x, p.z]), closed: true, name: this.def.name }];
     const st = this.S[this.n - 6]; this.marina = { x: st.x, z: st.z };
     const lab = (i, name, kind = 'poi') => { const p = this.S[(i + this.n) % this.n]; return { name, x: p.x, z: p.z, kind }; };
@@ -126,8 +140,9 @@ export class Track {
   mat(o) { const m = new THREE.MeshStandardMaterial(o); return m; }
   get kit() { return !this.yas && MODELS.has('trackkit'); }
   // экземпляры модели из набора: list = [[x, y, z, yaw, s]]; кусками по 240 м, дальние куски скрываются (far, м)
-  placeKit(name, list, far = 600, shadow = true) {
-    const parts = kitParts(name); if (!parts || !list.length) return false;
+  placeKit(name, list, far = 600, shadow = true) { return this.placeParts(kitParts(name), list, far, shadow); }
+  placeParts(parts, list, far = 600, shadow = true) {
+    if (!parts || !list.length) return false;
     const cells = new Map(); for (const it of list) { const k = Math.floor(it[0] / 240) * 10007 + Math.floor(it[2] / 240); let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(it); }
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), O = new THREE.Vector3();
     for (const L of cells.values()) { const grp = new THREE.Group(); let cx = 0, cz = 0; for (const it of L) { cx += it[0] / L.length; cz += it[2] / L.length; }
@@ -299,7 +314,7 @@ export class Track {
       const kit = this.kit && kitParts('stadium') && kitParts('stand');
       // модели: главная — модули трибуны «Race Track Stadium» (29 м), у поворотов — «Viewing Stand» (14 м)
       const mod = (i0, i1, sd, rows) => { const big = rows !== 12, off = i => (sd > 0 ? this.WR : this.WL)[i] + 3.5; this.placeKit(big ? 'stadium' : 'stand', this.lineUp(i0, i1, i => sd * (off(i) + (big ? 4.6 : 3.1)), big ? 29.3 : 14.45, big ? 0.5 : 0.15), 1100); };
-      const used = []; const tryStand = (i0, i1, sd, rows) => { if (used.some(([a, b]) => i1 > a - 30 && i0 < b + 30)) return false; if (!this.clearAt(i0, i1, sd, rows * 0.85 + 8)) return false; (kit ? mod : stand)(i0, i1, sd, rows); used.push([i0, i1]); return true; };
+      const used = []; const tryStand = (i0, i1, sd, rows) => { if (used.some(([a, b]) => i1 > a - 30 && i0 < b + 30)) return false; if (!this.clearAt(i0, i1, sd, rows * 0.85 + 8)) return false; (kit ? mod : stand)(i0, i1, sd, rows); used.push([i0, i1]); this.busy.push([i0, i1, sd]); return true; };
       tryStand(n - 80, n + 50, -1, 16) || tryStand(n - 60, n + 30, -1, 10);
       const cand = []; for (let i = 0; i < n; i += 10) cand.push(i); cand.sort((p, q) => Math.abs(S[q].k) - Math.abs(S[p].k));
       let c = 0; for (const i of cand) { if (c >= 3 || Math.abs(S[i].k) < 1 / 300) break; if (tryStand(i - 35, i + 35, -Math.sign(S[i].k) || 1, 12)) c++; }
@@ -322,7 +337,7 @@ export class Track {
     this.group.add(new THREE.Mesh(ribbon(S, range(i0, i1), i => off(i) + 0.5, i => off(i) + 13, Y0 - 0.01, Y0 - 0.01, 1, 8), pl));
     const gt = canvasTex(1024, 128, (g, w, h) => { g.fillStyle = '#e9e9e6'; g.fillRect(0, 0, w, h); for (let k = 0; k < 8; k++) { const x = k * 128 + 10; g.fillStyle = '#25272c'; g.fillRect(x, 40, 108, 88); g.fillStyle = '#3a3d44'; for (let y = 44; y < 128; y += 8) g.fillRect(x + 4, y, 100, 3); g.fillStyle = '#d2151b'; g.fillRect(x, 26, 108, 10); g.fillStyle = '#fff'; g.font = '700 16px system-ui'; g.fillText(String(k + 1), x + 4, 22); } g.fillStyle = '#5c7891'; g.fillRect(0, 0, w, 18); });
     // модели боксов (гараж на два бокса, 59 м) — если за пит-лейном хватает места
-    const gk = this.kit && kitParts('garage') && this.clearAt(i0, i1, 1, 54);
+    const gk = this.kit && kitParts('garage') && this.clearAt(i0, i1, 1, 54); this.gk = gk; this.busy.push([i0, i1, 1]);
     if (gk) this.placeKit('garage', this.lineUp(i0 + 4, i1 - 22, i => off(i) + 32, 58.85, 0.1), 1400);
     const fr = ribbon(S, range(i0, i1), i => off(i) + 14, i => off(i) + 14, Y0, Y0 + 11, 1); if (!gk) { { const u = fr.attributes.uv; for (let q = 0; q < u.count; q++) u.setXY(q, Math.floor(q / 2) * STEP / 32, q % 2); }
     const fm = this.mat({ map: gt, roughness: 0.6 }); const fmesh = new THREE.Mesh(fr, fm); fmesh.castShadow = true; this.group.add(fmesh);
@@ -337,7 +352,7 @@ export class Track {
     if (this.kit && kitParts('mast')) {   // мачты освещения (модель): через ~120 м, по очереди с двух сторон
       const L = []; for (let i = 10, sd = 1; i < n; i += 60, sd = -sd) { const p = S[i]; if (p.y > 0.2 || S[(i + 6) % n].y > 0.2 || S[(i - 6 + n) % n].y > 0.2) continue; const w = sd * ((sd > 0 ? this.WR : this.WL)[i] + 3.2), x = p.x + p.rx * w, z = p.z + p.rz * w, q = this.near(x, z), di = Math.abs(q.i - i); if (Math.min(di, n - di) > 20) continue;
         L.push([x, Y0 - 0.05, z, Math.atan2(-p.rx * sd, -p.rz * sd), 1.25]); }
-      this.placeKit('mast', L, 1300); return;
+      this.placeKit('mast', L, 700); return;
     }
     for (let i = 0, sd = 1; i < n; i += 26, sd = -sd) { if (S[i].y > 0.2 || S[(i + 6) % n].y > 0.2 || S[(i - 6 + n) % n].y > 0.2) continue; const w = sd * ((sd > 0 ? this.WR : this.WL)[i] + 2.2), p = S[i]; list.push([p.x + p.rx * w, p.z + p.rz * w, Math.atan2(p.tx, p.tz) + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)]); }
     const pg = new THREE.CylinderGeometry(0.16, 0.24, 18, 8); pg.translate(0, Y0 + 9, 0);
@@ -525,7 +540,7 @@ export class Track {
     const B = this.box, R = B.r + 1200, N = Math.round(9000 * E.dens), per = types.map(() => []); let tries = 0;
     while (per.reduce((a, l) => a + l.length, 0) < N && tries++ < N * 4) {
       const x = B.cx + rr(-1, 1) * R, z = B.cz + rr(-1, 1) * R, d = this.dist(x, z); if (d < 64 || d > 1250) continue;
-      const f = noise2(x, z), edge = d < 140 ? 0.35 : 0; if (rnd() > Math.max(edge, (f - 0.32) * 2.1)) continue;
+      const f = noise2(x, z), edge = d < 140 ? 0.35 : 0; if (rnd() > Math.max(edge, (f - 0.32) * 2.1)) continue; if (this.occ.some(([cx, cz, r]) => (x - cx) ** 2 + (z - cz) ** 2 < r * r)) continue;
       let w = rnd() * tw, t = 0; while (w > types[t][1]) w -= types[t++][1];
       per[t].push([x, this.groundH(x, z, d) - 0.15, z, 0.8 + rnd() * 0.55, rnd() * 6.28]); }
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), U = new THREE.Vector3(0, 1, 0), V = new THREE.Vector3(), O = new THREE.Vector3();
@@ -543,6 +558,130 @@ export class Track {
       for (const q of T.full) if (!set.has(q)) { const [tx, ty, tz, s, a] = T.L[q]; M.compose(V.set(tx, ty, tz), Q.setFromAxisAngle(U, a), O.set(s, s, s)); T.imp.setMatrixAt(q, M); ch = true; }
       const old = new Set(T.full); nw.forEach((q, k) => { const [tx, ty, tz, s, a] = T.L[q]; M.compose(V.set(tx, ty, tz), Q.setFromAxisAngle(U, a), O.set(s, s, s)); T.bark.setMatrixAt(k, M); T.leaf.setMatrixAt(k, M); if (!old.has(q)) { T.imp.setMatrixAt(q, Z); ch = true; } });
       T.full = nw; T.bark.count = T.leaf.count = nw.length; T.bark.instanceMatrix.needsUpdate = T.leaf.instanceMatrix.needsUpdate = true; if (ch) T.imp.instanceMatrix.needsUpdate = true; }
+  }
+  // ---------- разметка: следы торможений, заплатки, пит-лейн, линии DRS ----------
+  buildMarkings() {
+    const S = this.S, n = this.n, HW = this.hw, G = this.group, ks = this.ks;
+    const po = k => ({ polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -2 * k });
+    const along = g => { const u = g.attributes.uv, R = u.count / 2; for (let q = 0; q < u.count; q++) u.setY(q, Math.floor(q / 2) / Math.max(1, R - 1)); return g; };
+    const flat = i => S[(i + n) % n].y < 0.2;
+    // вершины поворотов (как у щитов торможения)
+    const peaks = []; for (let i = 0; i < n; i++) { const a = Math.abs(ks[i]); if (a < 1 / 140) continue; let pk = true; for (let j = -40; j <= 40 && pk; j++) if (Math.abs(ks[(i + j + n) % n]) > a) pk = false; if (pk && !peaks.some(q => Math.abs(q - i) < 60)) peaks.push(i); }
+    this.peaks = peaks;
+    // следы шин: перед поворотом (торможение) и на выходе у внешнего края
+    const skT = canvasTex(256, 512, (g, w, h) => { g.clearRect(0, 0, w, h);
+      for (let k = 0; k < 120; k++) { const x = w * (0.08 + Math.random() * 0.84), l = h * (0.2 + Math.random() * 0.8), y = Math.random() * (h - l), a = 0.12 + Math.random() * 0.4, gr = g.createLinearGradient(0, y, 0, y + l);
+        gr.addColorStop(0, 'rgba(8,8,8,0)'); gr.addColorStop(0.25, `rgba(8,8,8,${a})`); gr.addColorStop(0.8, `rgba(8,8,8,${a * 0.7})`); gr.addColorStop(1, 'rgba(8,8,8,0)'); g.fillStyle = gr; g.fillRect(x, y, 1.5 + Math.random() * 2.5, l); g.fillRect(x + 9 + Math.random() * 3, y + 4, 1.5 + Math.random() * 2, l * 0.9); } });
+    const sk = [];
+    for (const i of peaks) { if (!flat(i - 60) || !flat(i)) continue; const sd = Math.sign(ks[i]) || 1;
+      sk.push(along(ribbon(S, range(i - 75, i - 8), () => -HW + 0.6, () => HW - 0.6, Y0 + 0.007, Y0 + 0.007, 1)));
+      sk.push(along(ribbon(S, range(i + 4, i + 45), sd > 0 ? () => -HW + 0.2 : () => HW - 4.5, sd > 0 ? () => -HW + 4.5 : () => HW - 0.2, Y0 + 0.007, Y0 + 0.007, 1))); }
+    if (sk.length) G.add(new THREE.Mesh(mergeGeometries(sk), this.mat({ map: skT, color: 0x222222, transparent: true, depthWrite: false, roughness: 0.95, ...po(4) })));
+    // заплатки свежего и старого асфальта
+    const paT = canvasTex(128, 128, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w * 0.72); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); grain(g, w, h, 2500, 0.25); }, { srgb: false });
+    const pa = [[], []];
+    for (let k = 0; k < Math.round(n / 70); k++) { const i = Math.floor(rnd() * n), L = 3 + Math.floor(rnd() * 8); if (!flat(i) || !flat(i + L)) continue; const a = rr(-HW + 0.4, HW - 4.5), b = a + rr(2, 4.2); pa[k % 2].push(along(ribbon(S, range(i, i + L), () => a, () => b, Y0 + 0.005, Y0 + 0.005, 1))); }
+    pa.forEach((L, k) => { if (L.length) G.add(new THREE.Mesh(mergeGeometries(L), this.mat({ color: k ? 0x18191c : 0x45464b, alphaMap: paT, transparent: true, opacity: 0.55, depthWrite: false, roughness: 0.9, ...po(3) }))); });
+    // DRS: две пунктирные линии поперёк самой длинной прямой
+    let best = null; for (let i = 0; i < n;) { if (Math.abs(ks[i]) > 1 / 400 || !flat(i)) { i++; continue; } let j = i; while (j < n - 1 && Math.abs(ks[j + 1]) <= 1 / 400 && flat(j + 1)) j++; if (!best || j - i > best[1] - best[0]) best = [i, j]; i = j + 1; }
+    const lines = [], txt = [];
+    const dash = canvasTex(256, 8, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#f2f2ee'; for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 20, h); }, { srgb: false }); dash.wrapT = THREE.ClampToEdgeWrapping;
+    if (best && best[1] - best[0] > 90) for (const i of [best[0] + 8, best[0] + 40]) { const p = S[i], g = new THREE.PlaneGeometry(2 * HW - 0.6, 0.3).rotateX(-Math.PI / 2).rotateY(Math.atan2(p.tx, p.tz) + Math.PI / 2); g.translate(p.x, Y0 + 0.008 + (p.y || 0), p.z); const u = g.attributes.uv; for (let q = 0; q < u.count; q++) u.setXY(q, u.getX(q) * (2 * HW) / 1.6, 0.5); lines.push(g); txt.push([i - 3, 'DRS']); }
+    // пит-лейн: сплошная линия от трассы, пунктир между быстрой и рабочей полосой, боксы, «60»
+    const lane = [], boxes = [];
+    if (this.pits) { const i0 = n - 70, i1 = n + 90, off = i => this.WR[i % n];
+      lane.push(ribbon(S, range(i0, i1), i => off(i) + 0.55, i => off(i) + 0.8, Y0 - 0.004, Y0 - 0.004, 1));
+      const dl = ribbon(S, range(i0 + 4, i1 - 4), i => off(i) + 6.4, i => off(i) + 6.6, Y0 - 0.004, Y0 - 0.004, 1); { const u = dl.attributes.uv; for (let q = 0; q < u.count; q++) u.setXY(q, Math.floor(q / 2) * STEP / 6, 0.5); } lines.push(dl);
+      for (let i = i0 + 12, k = 1; i < i1 - 14; i += 7, k++) boxes.push([along(ribbon(S, range(i, i + 4), i => off(i) + 7.1, i => off(i) + 12.6, Y0 - 0.003, Y0 - 0.003, 1)), k]);
+      txt.push([i0 + 3, '60', off(i0 + 3) + 3.5], [i1 - 8, 'PIT', off(i1 - 8) + 3.5]); }
+    if (lane.length) G.add(new THREE.Mesh(mergeGeometries(lane), this.mat({ color: 0xf2f2ee, roughness: 0.7, ...po(3) })));
+    if (lines.length) { G.add(new THREE.Mesh(mergeGeometries(lines), this.mat({ map: dash, transparent: true, alphaTest: 0.4, roughness: 0.7, ...po(4) }))); }
+    if (boxes.length) { const bt = canvasTex(256, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.strokeStyle = '#f2c200'; g.lineWidth = 7; g.strokeRect(6, 6, w - 12, h - 12); g.strokeStyle = 'rgba(242,242,238,0.9)'; g.lineWidth = 3; g.strokeRect(36, 24, w - 72, h - 48); }); bt.wrapS = bt.wrapT = THREE.ClampToEdgeWrapping;
+      G.add(new THREE.Mesh(mergeGeometries(boxes.map(b => b[0])), this.mat({ map: bt, transparent: true, alphaTest: 0.4, roughness: 0.7, ...po(4) }))); }
+    // надписи на асфальте
+    for (const [i, t, lat] of txt) { const p = S[(i + n) % n], c = canvasTex(256, 128, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = '#f2f2ee'; g.font = '900 104px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, w / 2, h / 2 + 6, w - 10); }); c.wrapS = c.wrapT = THREE.ClampToEdgeWrapping;
+      const gq = new THREE.PlaneGeometry(4.2, 2.1).rotateX(-Math.PI / 2).rotateY(Math.atan2(p.tx, p.tz) + Math.PI), l = lat ?? (t === 'DRS' ? HW - 2.6 : 0); gq.translate(p.x + p.rx * l, Y0 + 0.009 + (p.y || 0) - (lat ? 0.012 : 0), p.z + p.rz * l);
+      G.add(new THREE.Mesh(gq, this.mat({ map: c, transparent: true, alphaTest: 0.4, roughness: 0.7, ...po(5) }))); }
+  }
+  // ---------- вокруг трассы: рекламные щиты, паддок с фурами и шатрами, парковки, зрители, телевышки, флаги, экран ----------
+  buildScenery() {
+    const S = this.S, n = this.n, ks = this.ks, G = this.group, W = (i, sd) => (sd > 0 ? this.WR : this.WL)[((i % n) + n) % n];
+    const face = (p, sd) => Math.atan2(-p.tz, p.tx) + (sd > 0 ? Math.PI : 0);   // +Z модели — к трассе
+    const busy = (i0, i1, sd, m = 20) => this.busy.some(([a, b, s]) => s === sd && i1 > a - m && i0 < b + m) || this.busy.some(([a, b, s]) => s === sd && i1 + n > a - m && i0 + n < b + m);
+    const occ = (i0, i1, sd, l0, l1) => { for (let i = i0; i <= i1; i += 10) { const p = S[(i + n) % n], l = sd * (W(i, sd) + (l0 + l1) / 2); this.occ.push([p.x + p.rx * l, p.z + p.rz * l, (l1 - l0) / 2 + 14]); } };
+    const steel = this.mat({ color: 0x8c9096, metalness: 0.6, roughness: 0.4 }), dark = this.mat({ color: 0x2b2d31, roughness: 0.7 }), white = this.mat({ color: 0xefefec, roughness: 0.75 });
+    const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z);
+    // --- рекламные щиты 12×3 м на опорах за отбойником на прямых ---
+    const ban = {}; if (this.kit) MODELS.get('trackkit').getObjectByName('banners')?.traverse(o => { if (o.isMesh && o.material.map) ban[o.material.name.split('_')[0]] = o.material.map; });
+    const adTex = (t, c, sub) => canvasTex(1024, 256, (g, w, h) => { g.fillStyle = c; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.font = 'italic 900 128px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, w / 2, sub ? h * 0.42 : h / 2 + 6, w - 60); if (sub) { g.font = '600 40px system-ui, sans-serif'; g.fillText(sub, w / 2, h * 0.8, w - 60); } });
+    const ads = [ban.pirreli, ban.rolex, ban.fanatec, adTex('ШАШКОМАНИЯ', '#d2151b', 'ОНЛАЙН-ГОНКИ С ДРУЗЬЯМИ'), adTex(this.def.name.toUpperCase(), '#0d3b66', 'ГОНОЧНАЯ ТРАССА'), adTex('СВОИ ТРАССЫ', '#111318', 'СТРОЙ В КОНСТРУКТОРЕ')].filter(Boolean);
+    const bbFrame = mergeGeometries([box(12.3, 3.3, 0.25, 0, 2.45, -0.14), box(0.25, 2.6, 0.25, -4, 0, -0.14), box(0.25, 2.6, 0.25, 4, 0, -0.14)]);
+    const bbPanel = new THREE.PlaneGeometry(12, 3).translate(0, 4.1, 0);
+    const bbs = ads.map(() => []); let ak = 0;
+    for (let i = 20, sd = 1; i < n; i += 4) { if (Math.abs(ks[i]) > 1 / 500 || S[i].y > 0.2) continue; let ok = true; for (let j = -12; j <= 12 && ok; j++) if (Math.abs(ks[(i + j) % n] || 0) > 1 / 300) ok = false;
+      if (!ok || busy(i - 8, i + 8, sd, 6) || !this.clearAt(i - 4, i + 4, sd, 9)) { sd = -sd; continue; }
+      const p = S[i], l = sd * (W(i, sd) + 4.2); bbs[ak++ % ads.length].push([p.x + p.rx * l, Y0 - 0.05, p.z + p.rz * l, face(p, sd)]); i += 38; sd = -sd; }
+    ads.forEach((t, k) => this.placeParts([[bbPanel, this.mat({ map: t, roughness: 0.55, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.12 })], [bbFrame, dark]], bbs[k], 900));
+    // --- паддок за боксами: асфальт, фуры команд, шатры гостеприимства ---
+    if (this.gk && this.clearAt(n - 70, n + 90, 1, 110)) { const i0 = n - 70, i1 = n + 90, off = i => this.WR[i % n];
+      const pad = ribbon(S, range(i0, i1), i => off(i) + 50.5, i => off(i) + 104, Y0 - 0.03, Y0 - 0.03, 1, 9);
+      G.add(new THREE.Mesh(pad, this.mat({ map: canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#4a4b4f'; g.fillRect(0, 0, w, h); grain(g, w, h, 14000, 0.12); }), roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
+      const tr = { Scania: [], Tir: [] }; this.lineUp(i0 + 6, i1 - 24, i => off(i) + 61, 18.5, 0.6).forEach((it, k) => { it[3] += Math.PI / 2; tr[k % 2 ? 'Tir' : 'Scania'].push(it); });
+      for (const k in tr) this.placeParts(npcParts(k), tr[k], 380);
+      const vans = this.lineUp(i0 + 10, i1 - 30, i => off(i) + 72, 7.5, 1.5).filter(() => rnd() < 0.7); vans.forEach(it => it[3] += Math.PI / 2); this.placeParts(npcParts('Mb_Sprinter'), vans, 280);
+      const tent = (() => { const sh = new THREE.Shape([new THREE.Vector2(-5, 0), new THREE.Vector2(5, 0), new THREE.Vector2(0, 2.4)]); const r = new THREE.ExtrudeGeometry(sh, { depth: 14, bevelEnabled: false }); r.rotateY(Math.PI / 2); r.translate(-7, 3.2, 0); return [[box(13.6, 3.2, 9.6), white], [r, this.mat({ color: 0xfafaf8, roughness: 0.6, side: THREE.DoubleSide })], [box(13.7, 0.5, 9.7, 0, 2.7), this.mat({ color: 0xd2151b, roughness: 0.6 })]]; })();
+      this.placeParts(tent, this.lineUp(i0 + 8, i1 - 26, i => off(i) + 92, 15.5, 3), 900);
+      occ(i0, i1, 1, 48, 106); }
+    // --- парковки зрителей с машинами ---
+    const carKeys = ['Bmw4', 'Clio', 'Cruze', 'Golf7', 'Kia_Ceed', 'Mazda2', 'Mazda3', 'Skoda_Octavia', 'Freelander', 'Ford_Transit'].filter(k => npcParts(k));
+    let lots = 0; const lotTex = canvasTex(512, 64, (g, w, h) => { g.fillStyle = '#505155'; g.fillRect(0, 0, w, h); grain(g, w, h, 5000, 0.12); g.fillStyle = '#e8e8e4'; const m = x => x / 33 * w;
+      for (const [a, b] of [[2, 7.6], [8.4, 14], [20.4, 26], [26.8, 32.4]]) g.fillRect(m(a), 0, m(b) - m(a), 3); for (const x of [8, 26.4]) g.fillRect(m(x) - 1, 0, 3, h); });
+    for (let i = 30; i < n - 30 && lots < 3 && carKeys.length; i += 20) for (const sd of [1, -1]) { if (lots >= 3) break; let ok = true; for (let j = -34; j <= 34 && ok; j += 2) if (Math.abs(ks[(i + j + n) % n]) > 1 / 350 || S[(i + j + n) % n].y > 0.2) ok = false;
+      if (!ok || busy(i - 34, i + 34, sd, 10) || !this.clearAt(i - 32, i + 32, sd, 64)) continue;
+      const base = i => W(i, sd) + 23, L = (a, b) => sd > 0 ? [i => base(i) + a, i => base(i) + b] : [i => -base(i) - b, i => -base(i) - a];
+      const lot = ribbon(S, range(i - 30, i + 30), ...L(0, 33), Y0 - 0.03, Y0 - 0.03, 1); { const u = lot.attributes.uv; for (let q = 0; q < u.count; q++) u.setXY(q, sd > 0 ? q % 2 : 1 - q % 2, Math.floor(q / 2) * STEP / 2.8); }
+      G.add(new THREE.Mesh(lot, this.mat({ map: lotTex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })));
+      const per = Object.fromEntries(carKeys.map(k => [k, []]));
+      const c0 = Math.ceil((i - 29) / 7) * 7; [[4.8, 0], [11.2, Math.PI], [23.2, 0], [29.6, Math.PI]].forEach(([d, r]) => this.lineUp(c0, i + 29, j => sd * (base(j) + d), 2.8, 0.02).forEach(it => { if (rnd() < 0.18) return; it[3] += r + rr(-0.04, 0.04); per[carKeys[Math.floor(rnd() * carKeys.length)]].push(it); }));
+      for (const k in per) this.placeParts(npcParts(k), per[k], 340);
+      this.busy.push([i - 34, i + 34, sd]); occ(i - 30, i + 30, sd, 20, 58); lots++; i += 80; }
+    // --- зрители на травяных склонах снаружи поворотов (где нет трибун) ---
+    const crowdT = canvasTex(1024, 128, (g, w, h) => { g.clearRect(0, 0, w, h); const C = ['#d2151b', '#f2f2ee', '#1c4fa0', '#f5b700', '#111', '#2e8b57', '#e85d04', '#ff6fa8', '#6b7a8f', '#7a4b2a'], Sk = ['#e9c39b', '#c99a6b', '#8d5a3b', '#f1d2b4'];
+      for (let k = 0; k < 2; k++) for (let x = 6 + k * 13; x < w - 10; x += 22 + Math.random() * 10) { const y = 40 + k * 10 + Math.random() * 12, c = C[Math.random() * C.length | 0];
+        g.fillStyle = c; g.fillRect(x - 9, y, 18, h - y); g.fillRect(x - 7, y - 4, 14, 6); g.fillStyle = Sk[Math.random() * Sk.length | 0]; g.beginPath(); g.arc(x, y - 12, 7.5, 0, 7); g.fill();
+        if (Math.random() < 0.15) { g.fillStyle = c; g.fillRect(x + 7, y - 26, 5, 26); } if (Math.random() < 0.06) { g.fillStyle = C[Math.random() * C.length | 0]; g.fillRect(x + 8, y - 48, 26, 16); g.fillStyle = '#ddd'; g.fillRect(x + 7, y - 48, 2, 40); } } });
+    const bank = [], crowd = [];
+    let cz = 0; for (const i of [...(this.peaks || [])].sort((a, b) => Math.abs(ks[b]) - Math.abs(ks[a]))) { if (cz >= 5) break; const sd = -Math.sign(ks[i]) || 1, i0 = i - 28, i1 = i + 28;
+      if (busy(i0, i1, sd, 8) || !this.clearAt(i0, i1, sd, 22)) continue;
+      const b0 = j => W(j, sd) + 2.5, L = (a, b) => sd > 0 ? [j => b0(j) + a, j => b0(j) + b] : [j => -b0(j) - b, j => -b0(j) - a];
+      const bk = ribbon(S, range(i0 - 6, i1 + 6), ...L(0, 15), sd > 0 ? Y0 - 0.05 : Y0 + 2.9, sd > 0 ? Y0 + 2.9 : Y0 - 0.05, 1, 12); bank.push(bk);
+      for (let r = 0; r < 6; r++) { const l = j => sd * (b0(j) + 1.6 + r * 2.1), y = Y0 + (1.6 + r * 2.1) / 15 * 2.95 - 0.1, g = ribbon(S, range(i0 + r % 2 * 2, i1 - r % 3), l, l, y, y + 1.8, 1), u = g.attributes.uv, sh = rnd();
+        for (let q = 0; q < u.count; q++) u.setXY(q, sh + Math.floor(q / 2) * STEP / 11, q % 2); crowd.push(g); }
+      this.busy.push([i0, i1, sd]); occ(i0, i1, sd, 0, 18); cz++; }
+    if (bank.length) G.add(new THREE.Mesh(mergeGeometries(bank), this.mat({ map: PHOTO.grass_d || null, color: PHOTO.grass_d ? 0xbfcf9a : 0x557a35, roughness: 1, side: THREE.DoubleSide })));
+    if (crowd.length) G.add(new THREE.Mesh(mergeGeometries(crowd), this.mat({ map: crowdT, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 })));
+    // --- телевышки (леса, площадка, оператор с камерой, зонт) у поворотов ---
+    const tower = [[mergeGeometries([box(0.12, 6, 0.12, -0.9, 0, -0.9), box(0.12, 6, 0.12, 0.9, 0, -0.9), box(0.12, 6, 0.12, -0.9, 0, 0.9), box(0.12, 6, 0.12, 0.9, 0, 0.9), box(1.9, 0.08, 0.08, 0, 2, -0.9), box(1.9, 0.08, 0.08, 0, 2, 0.9), box(0.08, 0.08, 1.9, -0.9, 4, 0), box(0.08, 0.08, 1.9, 0.9, 4, 0), box(0.12, 7.4, 0.12, -0.9, 0, -0.9).rotateZ(0)]), steel],
+      [box(2.3, 0.15, 2.3, 0, 6), this.mat({ color: 0x5a4632, roughness: 0.9 })], [mergeGeometries([box(0.5, 0.9, 0.35, -0.2, 6.15, -0.3), box(0.36, 0.3, 0.3, -0.2, 7.05, -0.3)]), this.mat({ color: 0x1f3a6b, roughness: 0.8 })],
+      [mergeGeometries([box(0.3, 0.32, 0.7, 0.35, 7.0, 0.05), new THREE.CylinderGeometry(0.11, 0.13, 0.3, 10).rotateX(Math.PI / 2).translate(0.35, 7.16, 0.5), box(0.06, 0.9, 0.06, 0.35, 6.15, -0.1)]), this.mat({ color: 0x18191b, roughness: 0.4, metalness: 0.4 })],
+      [new THREE.ConeGeometry(1.4, 0.6, 12, 1, true).translate(0, 8.6, 0), this.mat({ color: 0xd2151b, roughness: 0.6, side: THREE.DoubleSide })], [box(0.05, 1.6, 0.05, 0, 7.1, 0), steel]];
+    const tw = []; for (const i of this.peaks || []) { if (tw.length >= 7) break; const sd = Math.sign(ks[i]) || 1, p = S[i], l = sd * (W(i, sd) + 3.5); if (p.y > 0.2 || busy(i - 4, i + 4, sd, 4) || !this.clearAt(i - 2, i + 2, sd, 6)) continue; tw.push([p.x + p.rx * l, Y0 - 0.05, p.z + p.rz * l, face(p, sd)]); }
+    this.placeParts(tower, tw, 700);
+    // --- флаги на флагштоках вдоль стартовой прямой ---
+    const flagT = ['#d2151b|#f2f2ee', '#0d3b66|#f5b700', '#111|#f2f2ee|chk', '#2e8b57|#f2f2ee', '#e85d04|#111'].map(s => { const [a, b, chk] = s.split('|'); return canvasTex(128, 80, (g, w, h) => { g.fillStyle = a; g.fillRect(0, 0, w, h); g.fillStyle = b; if (chk) { for (let x = 0; x < 8; x++) for (let y = 0; y < 5; y++) if ((x + y) % 2) g.fillRect(x * 16, y * 16, 16, 16); } else g.fillRect(0, h / 3, w, h / 3); }); });
+    const pole = box(0.09, 9, 0.09), flagG = new THREE.PlaneGeometry(2.1, 1.3, 6, 1); { const p = flagG.attributes.position; for (let q = 0; q < p.count; q++) { const x = p.getX(q) + 1.05; p.setZ(q, Math.sin(x * 2.2) * 0.12 * x); p.setX(q, x + 0.05); p.setY(q, p.getY(q) + 8.2); } flagG.computeVertexNormals(); }
+    const fl = flagT.map(() => []); let fk = 0;
+    for (const sd of [1, -1]) for (let i = n - 60; i < n + 40; i += 9) { const j = i % n; if (busy(j - 2, j + 2, sd, 0) && sd < 0) continue; const p = S[j], l = sd * (W(j, sd) + 1.3); fl[fk++ % fl.length].push([p.x + p.rx * l, Y0 - 0.05, p.z + p.rz * l, Math.atan2(p.tx, p.tz) - Math.PI / 2 + rr(-0.3, 0.3)]); }
+    flagT.forEach((t, k) => this.placeParts([[pole, steel], [flagG, this.mat({ map: t, side: THREE.DoubleSide, roughness: 0.8 })]], fl[k], 600, false));
+    // --- большой экран у первого поворота ---
+    const p1 = (this.peaks || []).find(i => i > 40 && i < n * 0.4); if (p1 != null) { const sd = -Math.sign(ks[p1]) || 1, i = p1 - 30, p = S[i];
+      if (p.y < 0.2 && !busy(i - 12, i + 12, sd, 4) && this.clearAt(i - 10, i + 10, sd, 16)) { const l = sd * (W(i, sd) + 7);
+        const scr = canvasTex(1024, 576, (g, w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#0b1a33'); gr.addColorStop(1, '#3a0a14'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+          g.fillStyle = '#fff'; g.font = 'italic 900 120px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText('ШАШКОМАНИЯ', w / 2, 200, w - 80); g.font = '700 64px system-ui, sans-serif'; g.fillStyle = '#f5b700'; g.fillText(this.def.name.toUpperCase(), w / 2, 300, w - 80);
+          const xs = S.map(q => q.x), zs = S.map(q => q.z), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs), k = Math.min(500 / (x1 - x0 || 1), 220 / (z1 - z0 || 1));
+          g.strokeStyle = '#fff'; g.lineWidth = 7; g.beginPath(); S.forEach((q, j) => { if (j % 6) return; const X = w / 2 + (q.x - (x0 + x1) / 2) * k, Y = 445 + (q.z - (z0 + z1) / 2) * k; j ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.stroke(); });
+        const sg = [[new THREE.PlaneGeometry(14, 7.9).translate(0, 8.6, 0.16), this.mat({ map: scr, emissive: 0xffffff, emissiveMap: scr, emissiveIntensity: 0.9, roughness: 0.4 })], [mergeGeometries([box(14.6, 8.5, 0.3, 0, 4.35, 0), box(0.5, 4.4, 0.5, -4.5, 0, -0.3), box(0.5, 4.4, 0.5, 4.5, 0, -0.3)]), dark]];
+        this.placeParts(sg, [[p.x + p.rx * l, Y0 - 0.05, p.z + p.rz * l, face(p, sd)]], 1500); this.busy.push([i - 12, i + 12, sd]); } }
   }
   // ---------- интерфейс открытого мира ----------
   // высота осевой в точке (мост, подъёмы); hint держит «свой» уровень там, где трасса проходит над собой
