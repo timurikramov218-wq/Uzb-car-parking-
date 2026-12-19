@@ -1,0 +1,6 @@
+{"len":4.80,"wheelNode":"wheels_enkeif|Object_4","wheel":"amdb11_(brake|misc)","cal":"amdb11_caliper",
+ "drop":"M4xNME_(enginebay|engine|intake|intercooler|radiator|radsupport|strut_F|strutbrace_F|spring_R|subframe_[FR]|hub_[FR]|lowerarm_\\w+|upperarm_\\w+|swaybar\\w*|tierod_[FR]|halfshaft_[FR]|driveshaft_\\w+|diff|diff_F|transmission|transmission_support|transfercase|fueltank|heatshield|steeringbox|shock_R|reinforcement_R|unused|brakepedal|gaspedal|trunkint|turn_signal_stalk|exhaust)(?=_M4xNME|_mirror|\\.\\d|/|$)",
+ "interior":"Leather|stitch|Buttons|Colorable|hud|Black\\.00[356]|silver\\.00[14]|Carbon1\\.00[24]|Blackint|^mirror|GlassClear\\.004|red\\.001|Badge",
+ "intRatio":0.3,
+ "mid":"^M4xNME_Black$|Black\\.002|mechanical|Carbon1(\\.001)?$|Lights|taillight_top|^M4xNME_Paint$|Paint2",
+ "midRatio":0.45, "wheelRatio":0.3}

@@ -14,6 +14,7 @@ export const LAYOUT = {
   v8f: ev(90, [0, 1, 0, 1, 0, 1, 0, 1]),     // плоский вал (Ferrari): ряды строго по очереди
   i6: ev(120, [0, 1, 0, 1, 0, 1]),           // рядная шестёрка BMW (1-5-3-6-2-4), двойной выпуск 1-3 / 4-6
   f6: ev(120, [0, 1, 0, 1, 0, 1]),           // оппозитная шестёрка Porsche
+  v10: ev(72, [0, 1, 0, 1, 0, 1, 0, 1, 0, 1]),   // V10 Lamborghini: ровные 72°, высокий визг
   v12: ev(60, [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]),
 };
 
@@ -36,8 +37,18 @@ export const ENGINE = {
   bentayga: { pipes: [2.8, 3], muff: 1800, drone: 80, drive: 1.4, vary: 0.06, jit: 0.06, vol: 0.75 },
   maybach: { pipes: [3, 3.1], muff: 1300, drone: 70, drive: 1.1, vary: 0.04, jit: 0.04, vol: 0.5 },
   smaybach: { lay: 'v12', pipes: [3, 3.1], muff: 1200, drone: 70, drive: 1.05, vary: 0.02, jit: 0.02, vol: 0.45 },
+  vantage: { pipes: [1.9, 2.3], muff: 3100, drone: 105, drive: 2.3, vary: 0.12, jit: 0.12 },
+  cayenne: { pipes: [2.2, 2.5], muff: 2800, drone: 95, drive: 2.1, vary: 0.09, jit: 0.09, vol: 0.9 },
+  dbx: { pipes: [2.0, 2.4], muff: 2900, drone: 95, drive: 2.4, vary: 0.12, jit: 0.12 },
+  urus: { lay: 'v8f', pipes: [1.8, 2.0], muff: 3300, drone: 110, drive: 2.2, vary: 0.07, jit: 0.07, scale: 1.05 },
+  sterrato: { lay: 'v10', pipes: [1.3, 1.35], muff: 5600, drone: 160, drive: 1.8, vary: 0.04, jit: 0.04, scale: 1.2 },
+  m4csl: { lay: 'i6', pipes: [1.7, 1.85], muff: 3400, drone: 130, drive: 2.3, vary: 0.08, jit: 0.08, scale: 1.05 },
+  puro: { lay: 'v12', pipes: [1.5, 1.55], muff: 5800, drone: 175, drive: 1.5, vary: 0.03, jit: 0.04, scale: 1.22 },
+  // электромотор: не цилиндры, а тональный вой (rpm здесь — обороты ротора от скорости)
+  rr: { motor: true, pipes: [1, 1], muff: 9000, drone: 55, drive: 1, vol: 0.55 },
 };
 export const engineCfg = id => { const c = { ...BASE, ...(ENGINE[id] || ENGINE.e63) }; c.ev = LAYOUT[c.lay]; return c; };
+export const isMotor = id => !!ENGINE[id]?.motor;
 
 // сам синтез; класс самодостаточен — его исходник уходит в AudioWorklet как есть
 export class EngineDSP {
@@ -69,8 +80,24 @@ export class EngineDSP {
     this.pa[i] = a; this.pn[i] = nz; this.pt[i] = 0; this.pd[i] = Math.max(14, 38 / er * this.sr * len);   // выпускной клапан открыт ~230° коленвала
   }
   pipe1(p, x) { const j = p.i, d = p.buf[j]; p.lp += 0.38 * (d - p.lp); const y = x + this.c.refl * p.lp; p.buf[j] = y; p.i = j + 1 === p.D ? 0 : j + 1; return y; }
+  // электромотор: гармоники полюсов ротора, свист инвертора под нагрузкой, тихий вой рекуперации на сбросе
+  runEV(A, B, rpmT, loadT) {
+    const n = A.length, c = this.c, r0 = this.rpm, l0 = this.load, sr = this.sr;
+    this.p1 = this.p1 || 0; this.p2 = this.p2 || 0; this.p3 = this.p3 || 0; this.p4 = this.p4 || 0;
+    for (let s = 0; s < n; s++) {
+      const k = (s + 1) / n, rpm = r0 + (rpmT - r0) * k, load = l0 + (loadT - l0) * k, f = 18 + rpm / 60 * 4, sp = Math.min(1, rpm / 2500);
+      this.p1 = (this.p1 + f / sr) % 1; this.p2 = (this.p2 + f * 2.01 / sr) % 1; this.p3 = (this.p3 + f * 6.5 / sr) % 1; this.p4 = (this.p4 + (2600 + f * 1.4) / sr) % 1;
+      const T = 2 * Math.PI, drive = 0.25 + 0.75 * load, regen = (1 - load) * sp * 0.45;
+      this.nf += 0.2 * ((this.rnd() * 2 - 1) - this.nf);
+      const y = sp * (Math.sin(T * this.p1) * 0.5 + Math.sin(T * this.p2) * 0.28 * drive + Math.sin(T * this.p3) * 0.12 * load) * (drive + regen)
+        + Math.sin(T * this.p4) * 0.05 * load * sp;
+      A[s] = y * 0.5 * c.vol; B[s] = this.nf * 0.02 * sp * (0.3 + load) * c.vol;
+    }
+    this.rpm = rpmT; this.load = loadT;
+  }
   run(A, B, rpmT, loadT, cutT, popT, nos = 0) {
     const n = A.length, c = this.c; if (!c) { A.fill(0); B.fill(0); return; }
+    if (c.motor) { this.runEV(A, B, rpmT, loadT); return; }
     const r0 = this.rpm, l0 = this.load, sr = this.sr, N = this.n;
     for (let s = 0; s < n; s++) {
       const k = (s + 1) / n, rpm = r0 + (rpmT - r0) * k, load = l0 + (loadT - l0) * k, er = rpm * c.scale;

@@ -6,13 +6,14 @@ import * as THREE from 'three';
 
 const MID = { porsche: 'rear', sf90: 'rear' };   // мотор сзади: спереди багажник, сзади крышка мотора
 const REAR_LID = { porsche: [-2.12, -1.35], sf90: [-1.98, -0.5] };   // крышка мотора 911 вместе с антикрылом
-const TWO_DOOR = new Set(['porsche', 'm6', 'brabus', 'f812', 'sf90', 'batur']);
-const HATCH = new Set(['maybach', 'g63', 'bentayga', 'x7', 'gle']);   // пятая дверь (подъём вместе со стеклом)
+const TWO_DOOR = new Set(['porsche', 'm6', 'brabus', 'f812', 'sf90', 'batur', 'vantage', 'sterrato', 'm4csl']);
+const HATCH = new Set(['maybach', 'g63', 'bentayga', 'x7', 'gle', 'cayenne', 'rr', 'dbx', 'urus', 'puro']);   // пятая дверь (подъём вместе со стеклом)
 const ENGINE_NAME = {
-  porsche: ['PORSCHE', '4.0 BOXER'], sf90: ['FERRARI', 'V8 HYBRID'], f812: ['FERRARI', 'V12 6.5'], batur: ['BENTLEY', 'W12'],
+  porsche: ['PORSCHE', '4.0 BOXER'], sf90: ['FERRARI', 'V8 HYBRID'], f812: ['FERRARI', 'V12 6.5'], batur: ['BENTLEY', 'W12'], dbx: ['ASTON MARTIN', '4.0 V8'], urus: ['LAMBORGHINI', 'V8 HYBRID'], sterrato: ['LAMBORGHINI', 'V10 5.2'], m4csl: ['BMW M', 'S58 3.0'], puro: ['FERRARI', 'V12 6.5'],
   bentayga: ['BENTLEY', 'V8'], bmw: ['M POWER', 'S58 TWIN TURBO'], m6: ['M POWER', 'S63 V8'], m5: ['M POWER', 'S68 V8 HYBRID'],
   m5cs: ['M POWER', 'S63 V8'], x7: ['BMW', 'N63 V8'], maybach: ['MAYBACH', 'V8 BITURBO'], smaybach: ['MAYBACH', 'V12 BITURBO'],
   g63: ['AMG', 'V8 BITURBO'], gle: ['AMG', 'V8 BITURBO'], e63: ['BRABUS', '800'], brabus: ['AMG', 'V8 BITURBO'],
+  vantage: ['ASTON MARTIN', '4.0 V8'], cayenne: ['PORSCHE', '4.0 V8 TURBO'], rr: ['RANGE ROVER', 'ELECTRIC'],
 };
 
 const v3 = () => new THREE.Vector3();

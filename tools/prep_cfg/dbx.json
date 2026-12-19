@@ -1,0 +1,2 @@
+{"len":5.04,"wheel":"Wheel1A","cal":"Callipers","drop":"Engine_Geo","interior":"Interior","mid":"Coloured_Material","wheelRatio":0.35,
+ "overlays":[{"mat":"LightA|LightB","name":"OVL_TAIL","side":"rear","mask":"bright","lum":0.45,"z":0.4},{"mat":"LightA|LightB","name":"OVL_HEAD","side":"front","mask":"bright","z":0.3}]}

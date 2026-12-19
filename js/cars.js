@@ -521,9 +521,32 @@ export function buildPorsche(id = 'porsche', len = 4.57) {
   });
 }
 
+// светящиеся накладки фар/фонарей (копии треугольников с маской из текстуры): свечение только там, где лампы
+function glow(o, m) {
+  if (!m.userData.glow) {
+    m.userData.glow = 1; m.emissiveMap = o.material.map; m.map = null; m.color.setRGB(0, 0, 0); m.roughness = 1; m.metalness = 0; m.envMapIntensity = 0;
+    m.transparent = true; m.opacity = 1; m.blending = THREE.AdditiveBlending; m.depthWrite = false; m.side = THREE.FrontSide;
+    m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4;
+  }
+  o.material = m; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 2;
+}
+// краска в атласе: альфа текстуры — где краска; там цвет = выбранная краска × светотень атласа (без её собственного оттенка)
+function atlasPaint(m, map, rl) {
+  m.map = map;
+  m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
+    `vec4 tc = texture2D( map, vMapUv ); float shd = clamp( pow( dot( tc.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) / ${rl.toFixed(4)}, 0.4 ), 0.45, 1.6 ); diffuseColor.rgb = mix( tc.rgb, shd * diffuse, tc.a );`); };
+  m.customProgramCacheKey = () => 'atlaspaint' + rl;
+}
+const ovl = (o, n, K) => {
+  if (n === 'OVL_TAIL') { glow(o, K.brake); K.tails.push(o); return true; }
+  if (n === 'OVL_HEAD') { glow(o, K.headM); K.heads.push(o); return true; }
+  return false;
+};
+
 // модели одной схемы материалов (рипы Forza от Ddiaz Design): краска, красное стекло фонарей, общая сетка фар, стёкла, тёмная база
 function buildDdiaz(id, len, paintHex, R) {
   return buildGroupedCar(id, len, paintHex, (o, n, K) => {
+    if (ovl(o, n, K)) return;
     if (R.paint.test(n)) { o.material = K.paint; return; }
     if (R.red.test(n)) { o.material = K.brake; K.tails.push(o); return; }
     const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
@@ -538,6 +561,78 @@ export const buildG63 = (id = 'g63') => fitAMGInterior(buildDdiaz(id, 4.87, 0xe9
 export const buildBentayga = (id = 'bentayga') => buildDdiaz(id, 5.14, 0xe9eaec, { paint: /Paint_Geo/, red: /red_glass/i, glass: /Window/, light: /Light_Geo/, base: /Base_Geo/ });
 export const buildSF90 = (id = 'sf90') => buildDdiaz(id, 4.71, 0xb0120f, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 export const buildF812 = (id = 'f812') => buildDdiaz(id, 4.70, 0xb0120f, { paint: /Paint_Material|phong/, red: /RED_GLASS/, glass: /Window_Material/, light: /LightA/, base: /Base_Material/ });
+// Porsche Cayenne Turbo GT (2022): красного в текстуре фонарей нет — стоп-сигналы светятся по светлым диодам (накладка)
+export const buildCayenne = (id = 'cayenne') => buildDdiaz(id, 4.93, 0x2a2c30, { paint: /Paint_Material/, red: /^$/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
+
+// Aston Martin DBX707 (2023), Lamborghini Urus SE (2025), Huracán Sterrato (2024), Ferrari Purosangue (2023) — Ddiaz Design
+export const buildDBX = (id = 'dbx') => buildDdiaz(id, 5.04, 0x2b3a33, { paint: /Paint_Material/, red: /^$/, glass: /Window/, light: /LightA|LightB/, base: /Base_Material/ });
+export const buildUrus = (id = 'urus') => buildDdiaz(id, 5.12, 0x8aa63a, { paint: /Paint_Material/, red: /Red_Glass/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
+export const buildSterrato = (id = 'sterrato') => buildDdiaz(id, 4.53, 0x4f6b8a, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
+export const buildPuro = (id = 'puro') => buildDdiaz(id, 4.97, 0x7a0d12, { paint: /Paint_Material/, red: /^$/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
+
+// BMW M4 CSL (2023, Black Snow): материалы без текстур — свойства задаются здесь; красные полосы CSL и жёлтые ДХО остаются
+export function buildM4CSL(id = 'm4csl', len = 4.80) {
+  return buildGroupedCar(id, len, 0x8d9296, (o, n, K) => {
+    let wheel = false; for (let p = o.parent; p; p = p.parent) if (/^(WHEEL|CAL)_/.test(p.name || '')) wheel = true;
+    if (n === 'M4xNME_Paint') { o.material = K.paint; return; }
+    if (/taillight_top|M4xNME_brake\.002|LS8|fogred|^M4xNME_brake$/.test(n)) { o.material = K.brake; if (!/fogred|^M4xNME_brake$/.test(n)) K.tails.push(o); return; }
+    if (/highbeam|lowhighbeam|runningY/.test(n)) {
+      if (/runningY/.test(n)) { const m = o.material = K.headM.clone(); m.color.setRGB(1, 0.75, 0.3); m.emissive.setRGB(1, 0.62, 0.15); K.heads.push(o); return; }
+      o.material = K.headM; K.heads.push(o); return;
+    }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
+    const c = m.color;
+    if (/GlassClear\.005/.test(n)) { c.setRGB(0.45, 0.02, 0.02); m.metalness = 0; m.roughness = 0.05; m.opacity = 0.45; m.transparent = true; m.depthWrite = false; }
+    else if (/^M4xNME_GlassClear$/.test(n)) { c.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (/Paint2/.test(n)) { c.setRGB(0.6, 0.02, 0.03); m.metalness = 0.1; m.roughness = 0.3; }   // красные полосы CSL
+    else if (/Scene_-_Root/.test(n)) { c.setRGB(0.035, 0.035, 0.037); m.metalness = 0; m.roughness = 0.85; m.envMapIntensity = 0.5; }   // шины
+    else if (/amdb11_caliper/.test(n)) { c.setRGB(0.55, 0.03, 0.03); m.metalness = 0.2; m.roughness = 0.35; }
+    else if (/amdb11_brake/.test(n)) { c.setRGB(0.3, 0.3, 0.31); m.metalness = 0.9; m.roughness = 0.45; }
+    else if (wheel && /Black$/.test(n)) { c.setRGB(0.05, 0.05, 0.055); m.metalness = 0.8; m.roughness = 0.28; m.envMapIntensity = 1.3; }   // кованые диски
+    else if (/Carbon/.test(n)) { c.setRGB(0.025, 0.025, 0.028); m.metalness = 0.3; m.roughness = 0.22; }
+    else if (/Lights/.test(n)) { c.setRGB(0.12, 0.12, 0.13); m.metalness = 0.9; m.roughness = 0.12; K.lights.push(o); }
+    else if (/silver\.001|^mirror/.test(n)) { c.setRGB(0.7, 0.7, 0.72); m.metalness = 1; m.roughness = 0.12; }
+    else if (/^M4xNME_(Black|Black\.00\d|mechanical|Grille\d(\.\d+)?)$/.test(n)) { c.setRGB(0.02, 0.02, 0.022); m.metalness = 0.15; m.roughness = 0.4; }   // чёрный пластик/глянец
+    else if (/Leather|stitch|Colorable|Blackint/.test(n)) { m.metalness = 0; m.roughness = 0.8; }
+    else if (m.metalness > 0.9 && m.roughness < 0.05) { m.roughness = 0.2; }
+  });
+}
+
+// Aston Martin Vantage 59 AMR (2020): кузов — атлас с ливреей (салатовые полосы и чёрная крыша остаются, серый перекрашивается)
+export function buildVantage(id = 'vantage', len = 4.47) {
+  return buildGroupedCar(id, len, 0x464e4e, (o, n, K) => {
+    if (ovl(o, n, K)) return;
+    if (/mm_ext1$/.test(n)) { atlasPaint(K.paint, o.material.map, 0.0708); o.material = K.paint; return; }
+    const m = o.material = o.material.clone(); m.envMapIntensity = 1.15;
+    if (/mm_windows1$/.test(n)) { m.color.setRGB(0.02, 0.02, 0.025); m.roughness = 0.03; m.metalness = 0; m.opacity = 0.42; m.transparent = true; m.depthWrite = false; m.envMapIntensity = 1.6; }
+    else if (n === 'glass_surr') { m.color.setRGB(0.012, 0.012, 0.014); m.roughness = 0.15; m.metalness = 0.2; }
+    else if (/mm_lights1$/.test(n)) { m.roughness = 0.1; m.metalness = 0.5; }
+    else if (/mm_wheel1$/.test(n)) { m.envMapIntensity = 1.35; }
+    else if (/mm_tyre1$/.test(n)) { m.metalness = 0; m.roughness = 0.88; m.envMapIntensity = 0.5; }
+    else if (n === 'carbon') { m.roughness = 0.25; }
+  });
+}
+
+// Range Rover Electric (2027): низкополигональная модель с одним атласом, подготовлена tools/prep_rr.mjs —
+// краска в альфе атласа, карта лака/шероховатости/металла (хром, чёрный глянец), отдельные стёкла,
+// круглые колёса с прорезями между спицами, тормозными дисками и суппортами, светящиеся накладки фар и фонарей
+export function buildRR(id = 'rr', len = 5.05) {
+  return buildGroupedCar(id, len, 0x34443f, (o, n, K) => {
+    if (ovl(o, n, K)) return;
+    const s = o.material;
+    if (n === 'rr_paint') {
+      const p = K.paint; atlasPaint(p, s.map, 0.0614);
+      p.roughnessMap = s.roughnessMap; p.metalnessMap = s.metalnessMap; p.clearcoatMap = s.metalnessMap;   // R — лак, G — шероховатость, B — металл
+      p.roughness = 1; p.metalness = 1; p.clearcoat = 1; p.clearcoatRoughness = 0.04;
+      o.material = p; return;
+    }
+    const m = o.material = s.clone();
+    if (n === 'rr_glass') { m.color.setScalar(0.4); m.roughness = 0.04; m.metalness = 0; m.envMapIntensity = 1.8; }
+    else if (n === 'rr_wheel') { m.envMapIntensity = 1.3; }
+    else if (n === 'rr_rotor') { m.envMapIntensity = 1.2; }
+    else m.envMapIntensity = 1.1;
+  });
+}
 export const buildBatur = (id = 'batur') => buildDdiaz(id, 4.88, 0xe9eaec, { paint: /Paint_Material/, red: /RED_GLASS/, glass: /Window/, light: /LightA/, base: /Base_Material/ });
 
 // Mercedes-AMG GLE 63 S Coupé (2022, ceron_alex): материалы без имён — по свойствам из исходника
